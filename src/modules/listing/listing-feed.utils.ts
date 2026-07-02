@@ -1,0 +1,59 @@
+import { and, eq, gte, isNull, like, lte, or, type SQL } from "drizzle-orm";
+import type { MySqlColumn } from "drizzle-orm/mysql-core";
+
+export const PUBLISHED_WITHIN = ["today", "yesterday", "older"] as const;
+export type PublishedWithin = (typeof PUBLISHED_WITHIN)[number];
+
+const MS_DAY = 24 * 60 * 60 * 1000;
+
+export function publishedWithinBounds(within?: PublishedWithin): { from?: Date; to?: Date } {
+  if (!within) return {};
+
+  const now = Date.now();
+  const last24h = new Date(now - MS_DAY);
+  const last48h = new Date(now - 2 * MS_DAY);
+
+  if (within === "today") return { from: last24h };
+  if (within === "yesterday") return { from: last48h, to: last24h };
+  return { to: last48h };
+}
+
+type PublishableCols = {
+  status: MySqlColumn;
+  approvalStatus: MySqlColumn;
+  deletedAt: MySqlColumn;
+  publishedAt: MySqlColumn;
+};
+
+export function publishableFeedWhere(cols: PublishableCols, now = new Date()) {
+  return and(
+    eq(cols.status, "ACTIVE"),
+    eq(cols.approvalStatus, "APPROVED"),
+    isNull(cols.deletedAt),
+    or(isNull(cols.publishedAt), lte(cols.publishedAt, now)),
+  );
+}
+
+export function listingSearchWhere(titleCol: MySqlColumn, search?: string) {
+  const term = search?.trim();
+  if (!term) return undefined;
+  return like(titleCol, `%${term}%`);
+}
+
+export function publishedWithinWhere(publishedAtCol: MySqlColumn, within?: PublishedWithin) {
+  const { from, to } = publishedWithinBounds(within);
+  if (from && to) return and(gte(publishedAtCol, from), lte(publishedAtCol, to));
+  if (from) return gte(publishedAtCol, from);
+  if (to) return lte(publishedAtCol, to);
+  return undefined;
+}
+
+export function listingVisibilityWhere(publishedAtCol: MySqlColumn, visibilityDays: number, now = new Date()) {
+  if (visibilityDays <= 0) return undefined;
+  const visibleSince = new Date(now.getTime() - visibilityDays * MS_DAY);
+  return gte(publishedAtCol, visibleSince);
+}
+
+export function mergeWhere(...parts: (SQL | undefined)[]) {
+  return and(...parts.filter(Boolean));
+}

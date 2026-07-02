@@ -1,0 +1,78 @@
+import { FileHelpers, fileHelpers, IMAGE_SIZES } from "@/common";
+import { ApiResponse, catchAsync } from "@/core";
+import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
+
+import { ownerProductServiceInstance, OwnerProductService } from "@modules/owner-product/owner-product.service";
+
+import type {
+  CreateOwnerProductSchemaType,
+  OwnerProductFeedQuerySchemaType,
+  OwnerProductMineQuerySchemaType,
+  UpdateOwnerProductSchemaType,
+} from "@modules/owner-product/owner-product.dto";
+import type { ListingRecentQuerySchemaType } from "@modules/listing/listing-feed.dto";
+
+export class OwnerProductController {
+  constructor(
+    private readonly service: OwnerProductService,
+    private readonly files: FileHelpers,
+  ) {}
+
+  listFeed = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as OwnerProductFeedQuerySchemaType;
+    const result = await this.service.listFeed(query);
+    res.json(ApiResponse.success(result, "فهرست محصولات"));
+  });
+
+  listRecentForLanding = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as ListingRecentQuerySchemaType;
+    const data = await this.service.listRecentForLanding(query.limit);
+    res.json(ApiResponse.success(data));
+  });
+
+  getPublic = catchAsync(async (req, res) => {
+    const data = await this.service.getPublic(Number(req.params.id));
+    res.json(ApiResponse.success(data, "محصول یافت شد"));
+  });
+
+  listMine = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as OwnerProductMineQuerySchemaType;
+    const result = await this.service.listMine(req.userId!, query);
+    res.json(ApiResponse.success(result));
+  });
+
+  getMine = catchAsync(async (req, res) => {
+    const data = await this.service.getMine(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  create = catchAsync<CreateOwnerProductSchemaType>(async (req, res) => {
+    const media = this.files.getFilesByField(req, "media").map((f) => f.path);
+    const data = await this.service.create(req.userId!, req.body, media);
+    res.status(201).json(ApiResponse.success(data, "محصول با موفقیت ثبت شد"));
+  });
+
+  update = catchAsync<UpdateOwnerProductSchemaType>(async (req, res) => {
+    const mediaFiles = this.files.getFilesByField(req, "media");
+    const media = mediaFiles.length > 0 ? mediaFiles.map((f) => f.path) : undefined;
+    const data = await this.service.update(req.userId!, Number(req.params.id), req.body, media);
+    res.json(ApiResponse.success(data, "محصول به‌روزرسانی شد"));
+  });
+
+  remove = catchAsync(async (req, res) => {
+    const data = await this.service.remove(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "محصول حذف شد"));
+  });
+}
+
+export const ownerProductControllerInstance = new OwnerProductController(ownerProductServiceInstance, fileHelpers);
+
+export const ownerProductMediaUpload = uploadMiddleware.multiple(
+  "media",
+  10,
+  {
+    destination: "./public/owner-products",
+    allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
+  },
+  { format: "webp", quality: 82, resize: IMAGE_SIZES.LARGE },
+);

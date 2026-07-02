@@ -1,0 +1,39 @@
+import { ownerProductRegistrations, users } from "@/config";
+
+export const OWNER_PRODUCT_LIST_SELECT = {
+  id: ownerProductRegistrations.id,
+  title: ownerProductRegistrations.title,
+  price: ownerProductRegistrations.price,
+  weight: ownerProductRegistrations.weight,
+  isFixedPrice: ownerProductRegistrations.isFixedPrice,
+  isExchangeable: ownerProductRegistrations.isExchangeable,
+  discount: ownerProductRegistrations.discount,
+  cityId: ownerProductRegistrations.cityId,
+  categoryId: ownerProductRegistrations.categoryId,
+  publishedAt: ownerProductRegistrations.publishedAt,
+  viewCount: ownerProductRegistrations.viewCount,
+  plantedAt: ownerProductRegistrations.plantedAt,
+  harvestedAt: ownerProductRegistrations.harvestedAt,
+  createdAt: ownerProductRegistrations.createdAt,
+};
+
+export const OWNER_PRODUCT_DETAIL_SELECT = {
+  ...OWNER_PRODUCT_LIST_SELECT,
+  userId: ownerProductRegistrations.userId,
+  description: ownerProductRegistrations.description,
+  phone: ownerProductRegistrations.phone,
+  latitude: ownerProductRegistrations.latitude,
+  longitude: ownerProductRegistrations.longitude,
+  address: ownerProductRegistrations.address,
+  district: ownerProductRegistrations.district,
+  status: ownerProductRegistrations.status,
+  approvalStatus: ownerProductRegistrations.approvalStatus,
+  updatedAt: ownerProductRegistrations.updatedAt,
+};
+
+export const OWNER_PRODUCT_ADMIN_LIST_SELECT = {
+  ...OWNER_PRODUCT_DETAIL_SELECT,
+  userPhone: users.phone,
+  userFirstName: users.firstName,
+  userLastName: users.lastName,
+};

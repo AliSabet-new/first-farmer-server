@@ -1,0 +1,39 @@
+import { z } from "zod";
+
+import { NOTIFICATION_STATUSES, NOTIFICATION_TYPES } from "@/config/schema";
+
+const SORTABLE_FIELDS = ["createdAt", "id", "type", "status"] as const;
+
+export const FindNotificationsQuery = z.object({
+  page: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  sort: z.enum(SORTABLE_FIELDS).default("createdAt"),
+  order: z.enum(["asc", "desc"]).default("desc"),
+  search: z.string().trim().min(1).max(100).optional(),
+  type: z.enum(NOTIFICATION_TYPES).optional(),
+  status: z.enum(NOTIFICATION_STATUSES).optional(),
+  userId: z.coerce.number().int().positive().optional(),
+  scope: z.enum(["private", "public"]).optional(),
+});
+
+export const CreateNotificationBody = z.object({
+  userId: z.coerce.number().int().positive().optional().nullable(),
+  type: z.enum(NOTIFICATION_TYPES),
+  title: z.string().trim().min(1).max(255),
+  message: z.string().trim().min(1).max(5000),
+  actionUrl: z.string().trim().max(500).optional().nullable(),
+  metadata: z.record(z.string(), z.unknown()).optional().nullable(),
+});
+
+export const UpdateNotificationBody = z.object({
+  type: z.enum(NOTIFICATION_TYPES).optional(),
+  status: z.enum(NOTIFICATION_STATUSES).optional(),
+  title: z.string().trim().min(1).max(255).optional(),
+  message: z.string().trim().min(1).max(5000).optional(),
+  actionUrl: z.string().trim().max(500).optional().nullable(),
+  metadata: z.record(z.string(), z.unknown()).optional().nullable(),
+});
+
+export type FindNotificationsQueryType = z.infer<typeof FindNotificationsQuery>;
+export type CreateNotificationBodyType = z.infer<typeof CreateNotificationBody>;
+export type UpdateNotificationBodyType = z.infer<typeof UpdateNotificationBody>;

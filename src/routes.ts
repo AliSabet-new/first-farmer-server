@@ -1,0 +1,74 @@
+// 3rd-party lib
+import { Router } from "express";
+
+import { smsServiceInstance } from "@/modules/sms/sms.listener";
+
+import { authRoutes } from "@modules/auth";
+import { healthRoutes } from "@/modules/health/health.route";
+import { notificationRoutes } from "@modules/notification";
+import { adminRoutes } from "@modules/admin/admin.routes";
+import { locationRoutes } from "@modules/location";
+import { categoryRoutes } from "@modules/category";
+import { classifiedListingRoutes } from "@modules/classified-listing";
+import { ownerProductRoutes } from "@modules/owner-product";
+import { eventRoutes } from "@modules/event";
+import { articleRoutes } from "@modules/article";
+import { reportRoutes } from "@modules/report";
+import { ticketRoutes } from "@modules/ticket";
+import { platformSettingsRoutes } from "@modules/platform-settings";
+import { conversationRoutes } from "@modules/conversation";
+import { landingRoutes } from "@modules/landing";
+import { landingControllerInstance } from "@modules/landing/landing.controller";
+import { marketPriceRoutes } from "@modules/market-price";
+
+const rootRouter = Router();
+
+// --- Register Listeners ------------------------------------------------------
+smsServiceInstance.registerListeners();
+
+// ─── Infrastructure ──────────────────────────────────────────────────────────
+rootRouter.use("/health", healthRoutes);
+
+// ─── Auth ────────────────────────────────────────────────────────────────────
+rootRouter.use("/auth", authRoutes);
+
+// ─── Notifications ───────────────────────────────────────────────────────────
+rootRouter.use("/notifications", notificationRoutes);
+
+// ─── Locations (provinces / cities) ──────────────────────────────────────────
+rootRouter.use("/locations", locationRoutes);
+
+// ─── Categories (by domain: CLASSIFIED, ARTICLE, FEED, …) ────────────────────
+rootRouter.use("/categories", categoryRoutes);
+
+// ─── Classified ads & owner products (legacy: advertisements / properties) ───
+rootRouter.use("/classified-listings", classifiedListingRoutes);
+rootRouter.use("/owner-products", ownerProductRoutes);
+
+// ─── Events (legacy: agricultural calendar) ──────────────────────────────────
+rootRouter.use("/events", eventRoutes);
+
+// ─── Articles (news / blog) ──────────────────────────────────────────────────
+rootRouter.use("/articles", articleRoutes);
+
+// ─── Reports & support tickets ───────────────────────────────────────────────
+rootRouter.use("/reports", reportRoutes);
+rootRouter.use("/tickets", ticketRoutes);
+
+// ─── Platform settings (public config: expiry, fees, landing banners) ────────
+rootRouter.use("/platform-settings", platformSettingsRoutes);
+
+// ─── Landing home feed (banners, counts, recent listings, prices, news, events) ─
+rootRouter.use("/landing", landingRoutes);
+rootRouter.get("/stats/approved-counts", landingControllerInstance.getCounts);
+
+// ─── Official market prices ───────────────────────────────────────────────────
+rootRouter.use("/market-prices", marketPriceRoutes);
+
+// ─── Conversations (DM + listing chats) ──────────────────────────────────────
+rootRouter.use("/conversations", conversationRoutes);
+
+// ─── Admin ───────────────────────────────────────────────────────────────────
+rootRouter.use("/admin", adminRoutes);
+
+export default rootRouter;

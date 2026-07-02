@@ -1,0 +1,118 @@
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+
+import { classifiedListingMedia, ownerProductRegistrationMedia } from "@/config";
+import type { DbOrTx } from "@/common/types/db.types";
+
+export async function fetchClassifiedCoverMap(tx: DbOrTx, listingIds: number[]) {
+  const uniqueIds = [...new Set(listingIds.filter((id) => id > 0))];
+  const map = new Map<number, { filePath: string; mediaKind: string }>();
+  if (uniqueIds.length === 0) return map;
+
+  const rows = await tx
+    .select({
+      listingId: classifiedListingMedia.listingId,
+      filePath: classifiedListingMedia.filePath,
+      mediaKind: classifiedListingMedia.mediaKind,
+      sortOrder: classifiedListingMedia.sortOrder,
+    })
+    .from(classifiedListingMedia)
+    .where(and(inArray(classifiedListingMedia.listingId, uniqueIds), isNull(classifiedListingMedia.deletedAt)))
+    .orderBy(asc(classifiedListingMedia.sortOrder));
+
+  for (const row of rows) {
+    if (!map.has(row.listingId)) {
+      map.set(row.listingId, { filePath: row.filePath, mediaKind: row.mediaKind });
+    }
+  }
+
+  return map;
+}
+
+export async function fetchClassifiedMediaList(tx: DbOrTx, listingId: number) {
+  return tx
+    .select({
+      id: classifiedListingMedia.id,
+      filePath: classifiedListingMedia.filePath,
+      mediaKind: classifiedListingMedia.mediaKind,
+      sortOrder: classifiedListingMedia.sortOrder,
+    })
+    .from(classifiedListingMedia)
+    .where(and(eq(classifiedListingMedia.listingId, listingId), isNull(classifiedListingMedia.deletedAt)))
+    .orderBy(asc(classifiedListingMedia.sortOrder));
+}
+
+export async function replaceClassifiedMedia(tx: DbOrTx, listingId: number, mediaPaths: string[]) {
+  await tx.delete(classifiedListingMedia).where(eq(classifiedListingMedia.listingId, listingId));
+  if (mediaPaths.length === 0) return;
+
+  await tx.insert(classifiedListingMedia).values(
+    mediaPaths.map((filePath, sortOrder) => ({
+      listingId,
+      filePath,
+      sortOrder,
+      mediaKind: "IMAGE" as const,
+    })),
+  );
+}
+
+export async function fetchOwnerProductCoverMap(tx: DbOrTx, registrationIds: number[]) {
+  const uniqueIds = [...new Set(registrationIds.filter((id) => id > 0))];
+  const map = new Map<number, { filePath: string; mediaKind: string }>();
+  if (uniqueIds.length === 0) return map;
+
+  const rows = await tx
+    .select({
+      registrationId: ownerProductRegistrationMedia.registrationId,
+      filePath: ownerProductRegistrationMedia.filePath,
+      mediaKind: ownerProductRegistrationMedia.mediaKind,
+      sortOrder: ownerProductRegistrationMedia.sortOrder,
+    })
+    .from(ownerProductRegistrationMedia)
+    .where(
+      and(
+        inArray(ownerProductRegistrationMedia.registrationId, uniqueIds),
+        isNull(ownerProductRegistrationMedia.deletedAt),
+      ),
+    )
+    .orderBy(asc(ownerProductRegistrationMedia.sortOrder));
+
+  for (const row of rows) {
+    if (!map.has(row.registrationId)) {
+      map.set(row.registrationId, { filePath: row.filePath, mediaKind: row.mediaKind });
+    }
+  }
+
+  return map;
+}
+
+export async function fetchOwnerProductMediaList(tx: DbOrTx, registrationId: number) {
+  return tx
+    .select({
+      id: ownerProductRegistrationMedia.id,
+      filePath: ownerProductRegistrationMedia.filePath,
+      mediaKind: ownerProductRegistrationMedia.mediaKind,
+      sortOrder: ownerProductRegistrationMedia.sortOrder,
+    })
+    .from(ownerProductRegistrationMedia)
+    .where(
+      and(
+        eq(ownerProductRegistrationMedia.registrationId, registrationId),
+        isNull(ownerProductRegistrationMedia.deletedAt),
+      ),
+    )
+    .orderBy(asc(ownerProductRegistrationMedia.sortOrder));
+}
+
+export async function replaceOwnerProductMedia(tx: DbOrTx, registrationId: number, mediaPaths: string[]) {
+  await tx.delete(ownerProductRegistrationMedia).where(eq(ownerProductRegistrationMedia.registrationId, registrationId));
+  if (mediaPaths.length === 0) return;
+
+  await tx.insert(ownerProductRegistrationMedia).values(
+    mediaPaths.map((filePath, sortOrder) => ({
+      registrationId,
+      filePath,
+      sortOrder,
+      mediaKind: "IMAGE" as const,
+    })),
+  );
+}

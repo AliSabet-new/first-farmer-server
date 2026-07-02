@@ -1,0 +1,44 @@
+{
+  "name": "bun-ts",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun --watch src/server.ts",
+    "start": "bun src/server.ts",
+    "db:migrate": "bun x drizzle-kit migrate",
+    "db:sync-migrations": "bun scripts/fix-migration-journal.ts",
+    "db:generate": "bun x drizzle-kit generate",
+    "db:seed": "bun scripts/seed-reference.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.3",
+    "@types/morgan": "^1.9.10",
+    "@types/multer": "^2.0.0",
+    "drizzle-kit": "^0.31.10"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "axios": "^1.13.2",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "drizzle-orm": "^0.45.2",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.2.1",
+    "helmet": "^8.1.0",
+    "jose": "^6.1.0",
+    "morgan": "^1.10.0",
+    "multer": "^2.0.2",
+    "mysql2": "^3.22.2",
+    "sharp": "^0.34.4",
+    "socket.io": "^4.8.1",
+    "superjson": "^2.2.5",
+    "xlsx": "^0.18.5",
+    "zod": "^4.1.12"
+  }
+}

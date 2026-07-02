@@ -1,0 +1,50 @@
+import { z } from "zod";
+
+import { iranPhoneSchema } from "@/common/utils/phone";
+import { LISTING_TYPES } from "@/config/schema/enums";
+
+import {
+  ListingFeedQuerySchema,
+  ListingIdParamSchema,
+  ListingMineQuerySchema,
+} from "@modules/listing/listing-feed.dto";
+
+const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
+const optionalDecimal = z.coerce.number().nonnegative().optional();
+
+const locationFields = {
+  provinceId: positiveInt("انتخاب استان الزامی است"),
+  cityId: positiveInt("انتخاب شهر الزامی است"),
+  categoryId: positiveInt("انتخاب دسته‌بندی الزامی است"),
+  latitude: z.coerce.number().min(-90).max(90).optional(),
+  longitude: z.coerce.number().min(-180).max(180).optional(),
+  address: z.string().trim().max(500).optional(),
+  district: z.string().trim().max(200).optional(),
+};
+
+export const CreateClassifiedListingSchema = z.object({
+  title: z.string().trim().min(3, "عنوان باید حداقل ۳ کاراکتر باشد").max(255),
+  description: z.string().trim().max(5000).optional(),
+  listingType: z.enum(LISTING_TYPES).default("SALE"),
+  price: optionalDecimal,
+  isFixedPrice: z.coerce.boolean().default(true),
+  isExchangeable: z.coerce.boolean().default(false),
+  discount: z.coerce.number().min(0).max(100).optional(),
+  contactPhone: iranPhoneSchema.optional(),
+  attributes: z.record(z.string(), z.unknown()).optional(),
+  ...locationFields,
+});
+
+export type CreateClassifiedListingSchemaType = z.infer<typeof CreateClassifiedListingSchema>;
+
+export const UpdateClassifiedListingSchema = CreateClassifiedListingSchema.partial();
+export type UpdateClassifiedListingSchemaType = z.infer<typeof UpdateClassifiedListingSchema>;
+
+export const ClassifiedFeedQuerySchema = ListingFeedQuerySchema;
+export type ClassifiedFeedQuerySchemaType = z.infer<typeof ClassifiedFeedQuerySchema>;
+
+export const ClassifiedMineQuerySchema = ListingMineQuerySchema;
+export type ClassifiedMineQuerySchemaType = z.infer<typeof ClassifiedMineQuerySchema>;
+
+export const ClassifiedIdParamSchema = ListingIdParamSchema;
+export type ClassifiedIdParamSchemaType = z.infer<typeof ClassifiedIdParamSchema>;

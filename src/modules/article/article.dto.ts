@@ -1,0 +1,50 @@
+import { z } from "zod";
+
+import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
+import { APPROVAL_STATUSES, CONTENT_STATUSES } from "@/config/schema/enums";
+
+import { PUBLISHED_WITHIN } from "@modules/listing/listing-feed.utils";
+
+const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
+
+export const ArticleFeedQuerySchema = PaginationQuerySchema.extend({
+  search: z.string().trim().min(1).max(100).optional(),
+  categoryId: positiveInt("شناسه دسته‌بندی نامعتبر است").optional(),
+  publishedWithin: z.enum(PUBLISHED_WITHIN).optional(),
+  sort: z.enum(["newest", "oldest"]).default("newest"),
+});
+
+export const ArticleMineQuerySchema = PaginationQuerySchema.extend({
+  approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
+  status: z.enum(CONTENT_STATUSES).optional(),
+});
+
+export const ArticleIdParamSchema = z.object({
+  id: z.coerce.number().int().positive(),
+});
+
+export const ArticleSlugParamSchema = z.object({
+  slug: z.string().trim().min(1).max(255),
+});
+
+const articleBodyFields = {
+  title: z.string().trim().min(3, "عنوان باید حداقل ۳ کاراکتر باشد").max(255),
+  excerpt: z.string().trim().max(500).optional(),
+  body: z.string().trim().min(10, "متن مقاله باید حداقل ۱۰ کاراکتر باشد").max(50000),
+  categoryId: positiveInt("انتخاب دسته‌بندی الزامی است").optional(),
+  slug: z
+    .string()
+    .trim()
+    .min(3)
+    .max(255)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "اسلاگ فقط می‌تواند شامل حروف کوچک انگلیسی، اعداد و خط تیره باشد")
+    .optional(),
+};
+
+export const CreateArticleSchema = z.object(articleBodyFields);
+export const UpdateArticleSchema = CreateArticleSchema.partial();
+
+export type ArticleFeedQuerySchemaType = z.infer<typeof ArticleFeedQuerySchema>;
+export type ArticleMineQuerySchemaType = z.infer<typeof ArticleMineQuerySchema>;
+export type CreateArticleSchemaType = z.infer<typeof CreateArticleSchema>;
+export type UpdateArticleSchemaType = z.infer<typeof UpdateArticleSchema>;

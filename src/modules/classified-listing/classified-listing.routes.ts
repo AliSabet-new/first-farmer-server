@@ -1,0 +1,66 @@
+import { Router } from "express";
+
+import { authMiddlewareInstance, validate } from "@/core";
+
+import {
+  classifiedListingControllerInstance,
+  classifiedListingMediaUpload,
+} from "@modules/classified-listing/classified-listing.controller";
+import {
+  ClassifiedFeedQuerySchema,
+  ClassifiedIdParamSchema,
+  ClassifiedMineQuerySchema,
+  CreateClassifiedListingSchema,
+  UpdateClassifiedListingSchema,
+} from "@modules/classified-listing/classified-listing.dto";
+import { ListingRecentQuerySchema } from "@modules/listing/listing-feed.dto";
+
+const router = Router();
+
+router.get("/", validate({ query: ClassifiedFeedQuerySchema }), classifiedListingControllerInstance.listFeed);
+router.get(
+  "/recent",
+  validate({ query: ListingRecentQuerySchema }),
+  classifiedListingControllerInstance.listRecentForLanding,
+);
+
+router.get(
+  "/mine",
+  authMiddlewareInstance.authenticate,
+  validate({ query: ClassifiedMineQuerySchema }),
+  classifiedListingControllerInstance.listMine,
+);
+
+router.get(
+  "/mine/:id",
+  authMiddlewareInstance.authenticate,
+  validate({ params: ClassifiedIdParamSchema }),
+  classifiedListingControllerInstance.getMine,
+);
+
+router.get("/:id", validate({ params: ClassifiedIdParamSchema }), classifiedListingControllerInstance.getPublic);
+
+router.post(
+  "/",
+  authMiddlewareInstance.authenticate,
+  classifiedListingMediaUpload,
+  validate({ body: CreateClassifiedListingSchema }),
+  classifiedListingControllerInstance.create,
+);
+
+router.patch(
+  "/:id",
+  authMiddlewareInstance.authenticate,
+  classifiedListingMediaUpload,
+  validate({ params: ClassifiedIdParamSchema, body: UpdateClassifiedListingSchema }),
+  classifiedListingControllerInstance.update,
+);
+
+router.delete(
+  "/:id",
+  authMiddlewareInstance.authenticate,
+  validate({ params: ClassifiedIdParamSchema }),
+  classifiedListingControllerInstance.remove,
+);
+
+export { router as classifiedListingRoutes };

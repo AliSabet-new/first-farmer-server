@@ -1,0 +1,39 @@
+import { classifiedListings, users } from "@/config";
+
+export const CLASSIFIED_LIST_SELECT = {
+  id: classifiedListings.id,
+  title: classifiedListings.title,
+  listingType: classifiedListings.listingType,
+  price: classifiedListings.price,
+  isFixedPrice: classifiedListings.isFixedPrice,
+  isExchangeable: classifiedListings.isExchangeable,
+  discount: classifiedListings.discount,
+  cityId: classifiedListings.cityId,
+  provinceId: classifiedListings.provinceId,
+  categoryId: classifiedListings.categoryId,
+  publishedAt: classifiedListings.publishedAt,
+  viewCount: classifiedListings.viewCount,
+  createdAt: classifiedListings.createdAt,
+};
+
+export const CLASSIFIED_DETAIL_SELECT = {
+  ...CLASSIFIED_LIST_SELECT,
+  userId: classifiedListings.userId,
+  description: classifiedListings.description,
+  latitude: classifiedListings.latitude,
+  longitude: classifiedListings.longitude,
+  address: classifiedListings.address,
+  district: classifiedListings.district,
+  contactPhone: classifiedListings.contactPhone,
+  attributes: classifiedListings.attributes,
+  status: classifiedListings.status,
+  approvalStatus: classifiedListings.approvalStatus,
+  updatedAt: classifiedListings.updatedAt,
+};
+
+export const CLASSIFIED_ADMIN_LIST_SELECT = {
+  ...CLASSIFIED_DETAIL_SELECT,
+  userPhone: users.phone,
+  userFirstName: users.firstName,
+  userLastName: users.lastName,
+};

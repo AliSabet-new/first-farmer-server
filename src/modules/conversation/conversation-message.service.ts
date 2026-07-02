@@ -1,0 +1,367 @@
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+
+import { conversationMembers, conversationMessages, conversations } from "@/config";
+import { ErrorDefinitions } from "@/common";
+import type { DbOrTx } from "@/common/types/db.types";
+import { AppError, DBService, dbServiceInstance } from "@/core";
+import { type WebSocketGateway, webSocketGatewayInstance } from "@/gateway";
+
+import {
+  CONVERSATION_WS_EVENTS,
+  MESSAGE_SELECT,
+} from "@modules/conversation/conversation.constants";
+import type { MarkReadSchemaType, MessagesQuerySchemaType, SendMessageSchemaType } from "@modules/conversation/conversation.dto";
+import { buildMessagePreview } from "@modules/conversation/conversation.utils";
+
+type ConversationAccess = {
+  conversationId: number;
+  publicId: string;
+};
+
+export class ConversationMessageService {
+  constructor(
+    private readonly db: DBService,
+    private readonly gateway: WebSocketGateway,
+  ) {}
+
+  async listMessages(userId: number, publicId: string, query: MessagesQuerySchemaType) {
+    const access = await this.requireMembership(userId, publicId);
+    const { before, after, limit } = query;
+
+    if (before != null && after != null) {
+      throw new AppError("فقط یکی از پارامترهای before یا after مجاز است.", 400);
+    }
+
+    const baseWhere = and(
+      eq(conversationMessages.conversationId, access.conversationId),
+      isNull(conversationMessages.deletedAt),
+    );
+
+    if (after != null) {
+      const rows = await this.db.instance
+        .select(MESSAGE_SELECT)
+        .from(conversationMessages)
+        .where(and(baseWhere, gt(conversationMessages.id, after)))
+        .orderBy(asc(conversationMessages.id))
+        .limit(limit);
+
+      return {
+        data: rows,
+        cursor: this.buildCursor(rows, "after"),
+      };
+    }
+
+    const rows = await this.db.instance
+      .select(MESSAGE_SELECT)
+      .from(conversationMessages)
+      .where(before != null ? and(baseWhere, lt(conversationMessages.id, before)) : baseWhere)
+      .orderBy(desc(conversationMessages.id))
+      .limit(limit);
+
+    const ordered = rows.reverse();
+
+    return {
+      data: ordered,
+      cursor: this.buildCursor(ordered, before != null ? "before" : "initial"),
+    };
+  }
+
+  async sendMessage(userId: number, publicId: string, data: SendMessageSchemaType) {
+    const access = await this.requireMembership(userId, publicId);
+
+    if (data.clientMessageId) {
+      const existing = await this.findByClientMessageId(access.conversationId, userId, data.clientMessageId);
+      if (existing) return existing;
+    }
+
+    if (data.replyToId != null) {
+      await this.assertReplyTarget(access.conversationId, data.replyToId);
+    }
+
+    const preview = buildMessagePreview(data.kind, data.body ?? null, data.metadata);
+
+    const message = await this.db.instance.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(conversationMessages)
+        .values({
+          conversationId: access.conversationId,
+          senderUserId: userId,
+          kind: data.kind,
+          body: data.body ?? null,
+          metadata: data.metadata ?? null,
+          replyToId: data.replyToId ?? null,
+          clientMessageId: data.clientMessageId ?? null,
+        })
+        .$returningId();
+
+      await tx
+        .update(conversations)
+        .set({
+          lastMessageId: inserted.id,
+          lastMessageAt: sql`NOW(3)`,
+          lastMessagePreview: preview,
+          messageCount: sql`${conversations.messageCount} + 1`,
+          updatedAt: sql`NOW(3)`,
+        })
+        .where(eq(conversations.id, access.conversationId));
+
+      await tx
+        .update(conversationMembers)
+        .set({
+          unreadCount: sql`${conversationMembers.unreadCount} + 1`,
+          isHidden: false,
+          hiddenAt: null,
+          updatedAt: sql`NOW(3)`,
+        })
+        .where(
+          and(
+            eq(conversationMembers.conversationId, access.conversationId),
+            ne(conversationMembers.userId, userId),
+            isNull(conversationMembers.leftAt),
+          ),
+        );
+
+      await tx
+        .update(conversationMembers)
+        .set({
+          unreadCount: 0,
+          lastReadMessageId: inserted.id,
+          lastReadAt: sql`NOW(3)`,
+          updatedAt: sql`NOW(3)`,
+        })
+        .where(
+          and(eq(conversationMembers.conversationId, access.conversationId), eq(conversationMembers.userId, userId)),
+        );
+
+      const [row] = await tx
+        .select(MESSAGE_SELECT)
+        .from(conversationMessages)
+        .where(eq(conversationMessages.id, inserted.id))
+        .limit(1);
+
+      if (!row) throw new AppError(...ErrorDefinitions.Http.Internal);
+      return row;
+    });
+
+    await this.broadcastMessage(access, message, userId);
+    return message;
+  }
+
+  async sendAttachment(
+    userId: number,
+    publicId: string,
+    file: { path: string; originalName: string; mimeType: string; size: number },
+    data: { body?: string; replyToId?: number; clientMessageId?: string },
+  ) {
+    return this.sendMessage(userId, publicId, {
+      kind: "ATTACHMENT",
+      body: data.body,
+      replyToId: data.replyToId,
+      clientMessageId: data.clientMessageId,
+      metadata: {
+        filePath: file.path,
+        fileName: file.originalName,
+        mimeType: file.mimeType,
+        size: file.size,
+      },
+    });
+  }
+
+  async markRead(userId: number, publicId: string, data: MarkReadSchemaType) {
+    const access = await this.requireMembership(userId, publicId);
+
+    const [message] = await this.db.instance
+      .select({ id: conversationMessages.id })
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.id, data.lastReadMessageId),
+          eq(conversationMessages.conversationId, access.conversationId),
+          isNull(conversationMessages.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!message) throw new AppError("پیام برای علامت‌گذاری خوانده‌شده یافت نشد.", 404);
+
+    const [{ unread }] = await this.db.instance
+      .select({ unread: count() })
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.conversationId, access.conversationId),
+          gt(conversationMessages.id, data.lastReadMessageId),
+          ne(conversationMessages.senderUserId, userId),
+          isNull(conversationMessages.deletedAt),
+        ),
+      );
+
+    await this.db.instance
+      .update(conversationMembers)
+      .set({
+        lastReadMessageId: data.lastReadMessageId,
+        lastReadAt: sql`NOW(3)`,
+        unreadCount: unread,
+        updatedAt: sql`NOW(3)`,
+      })
+      .where(
+        and(eq(conversationMembers.conversationId, access.conversationId), eq(conversationMembers.userId, userId)),
+      );
+
+    this.gateway.emitToUser(String(userId), CONVERSATION_WS_EVENTS.READ, {
+      publicId: access.publicId,
+      lastReadMessageId: data.lastReadMessageId,
+      unreadCount: unread,
+    });
+
+    return { publicId: access.publicId, lastReadMessageId: data.lastReadMessageId, unreadCount: unread };
+  }
+
+  async deleteMessage(userId: number, publicId: string, messageId: number) {
+    const access = await this.requireMembership(userId, publicId);
+
+    const [message] = await this.db.instance
+      .select({
+        id: conversationMessages.id,
+        senderUserId: conversationMessages.senderUserId,
+        deletedAt: conversationMessages.deletedAt,
+      })
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.id, messageId),
+          eq(conversationMessages.conversationId, access.conversationId),
+        ),
+      )
+      .limit(1);
+
+    if (!message || message.deletedAt) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    if (message.senderUserId !== userId) throw new AppError("فقط فرستنده می‌تواند پیام را حذف کند.", 403);
+
+    await this.db.instance
+      .update(conversationMessages)
+      .set({ deletedAt: sql`NOW(3)` })
+      .where(eq(conversationMessages.id, messageId));
+
+    return { id: messageId, deleted: true };
+  }
+
+  async pushUnreadCount(userId: number) {
+    const [{ total }] = await this.db.instance
+      .select({ total: sql<number>`COALESCE(SUM(${conversationMembers.unreadCount}), 0)` })
+      .from(conversationMembers)
+      .where(
+        and(
+          eq(conversationMembers.userId, userId),
+          eq(conversationMembers.isHidden, false),
+          isNull(conversationMembers.leftAt),
+        ),
+      );
+
+    const unread = Number(total) || 0;
+    this.gateway.emitToUser(String(userId), CONVERSATION_WS_EVENTS.UNREAD_COUNT, { unread });
+    return { unread };
+  }
+
+  private buildCursor(rows: { id: number }[], mode: "before" | "after" | "initial") {
+    if (rows.length === 0) {
+      return { oldestId: null, newestId: null, hasMoreBefore: false, hasMoreAfter: false };
+    }
+
+    const oldestId = rows[0]!.id;
+    const newestId = rows[rows.length - 1]!.id;
+
+    return {
+      oldestId,
+      newestId,
+      hasMoreBefore: mode !== "after",
+      hasMoreAfter: mode === "after",
+    };
+  }
+
+  private async findByClientMessageId(conversationId: number, userId: number, clientMessageId: string) {
+    const [row] = await this.db.instance
+      .select(MESSAGE_SELECT)
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.conversationId, conversationId),
+          eq(conversationMessages.senderUserId, userId),
+          eq(conversationMessages.clientMessageId, clientMessageId),
+          isNull(conversationMessages.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    return row ?? null;
+  }
+
+  private async assertReplyTarget(conversationId: number, replyToId: number) {
+    const [row] = await this.db.instance
+      .select({ id: conversationMessages.id })
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.id, replyToId),
+          eq(conversationMessages.conversationId, conversationId),
+          isNull(conversationMessages.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!row) throw new AppError("پیام مورد نظر برای پاسخ یافت نشد.", 404);
+  }
+
+  private async requireMembership(userId: number, publicId: string): Promise<ConversationAccess> {
+    const [row] = await this.db.instance
+      .select({
+        conversationId: conversations.id,
+        publicId: conversations.publicId,
+        leftAt: conversationMembers.leftAt,
+        isHidden: conversationMembers.isHidden,
+      })
+      .from(conversations)
+      .innerJoin(conversationMembers, eq(conversationMembers.conversationId, conversations.id))
+      .where(and(eq(conversations.publicId, publicId), eq(conversationMembers.userId, userId), eq(conversations.isActive, true)))
+      .limit(1);
+
+    if (!row || row.leftAt) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    if (row.isHidden) {
+      await this.db.instance
+        .update(conversationMembers)
+        .set({ isHidden: false, hiddenAt: null, updatedAt: sql`NOW(3)` })
+        .where(and(eq(conversationMembers.conversationId, row.conversationId), eq(conversationMembers.userId, userId)));
+    }
+
+    return { conversationId: row.conversationId, publicId: row.publicId };
+  }
+
+  private async broadcastMessage(
+    access: ConversationAccess,
+    message: (typeof MESSAGE_SELECT extends infer _T ? Record<string, unknown> : never),
+    senderUserId: number,
+  ) {
+    const recipients = await this.db.instance
+      .select({ userId: conversationMembers.userId })
+      .from(conversationMembers)
+      .where(
+        and(
+          eq(conversationMembers.conversationId, access.conversationId),
+          ne(conversationMembers.userId, senderUserId),
+          isNull(conversationMembers.leftAt),
+        ),
+      );
+
+    const payload = { publicId: access.publicId, message };
+
+    await Promise.all(
+      recipients.map(async (member) => {
+        this.gateway.emitToUser(String(member.userId), CONVERSATION_WS_EVENTS.MESSAGE, payload);
+        await this.pushUnreadCount(member.userId);
+      }),
+    );
+  }
+}
+
+export const conversationMessageServiceInstance = new ConversationMessageService(dbServiceInstance, webSocketGatewayInstance);

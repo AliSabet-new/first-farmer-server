@@ -1,0 +1,29 @@
+import { Router } from "express";
+
+import { authMiddlewareInstance } from "@/core";
+
+import { adminNotificationRoutes } from "@modules/admin/notifications";
+import { adminClassifiedListingRoutes } from "@modules/admin/classified-listings/admin-classified-listing.routes";
+import { adminOwnerProductRoutes } from "@modules/admin/owner-products/admin-owner-product.routes";
+import { adminEventRoutes } from "@modules/admin/events/admin-event.routes";
+import { adminArticleRoutes } from "@modules/admin/articles/admin-article.routes";
+import { adminCategoryRoutes } from "@modules/admin/categories/admin-category.routes";
+import { adminReportRoutes } from "@modules/admin/reports/admin-report.routes";
+import { adminTicketRoutes } from "@modules/admin/tickets/admin-ticket.routes";
+import { adminPlatformSettingsRoutes } from "@modules/admin/platform-settings";
+
+const router = Router();
+
+router.use(authMiddlewareInstance.authenticate, authMiddlewareInstance.authorization(["ADMIN", "SUPER_ADMIN"]));
+
+router.use("/notifications", adminNotificationRoutes);
+router.use("/classified-listings", adminClassifiedListingRoutes);
+router.use("/owner-products", adminOwnerProductRoutes);
+router.use("/events", adminEventRoutes);
+router.use("/articles", adminArticleRoutes);
+router.use("/categories", adminCategoryRoutes);
+router.use("/reports", adminReportRoutes);
+router.use("/tickets", adminTicketRoutes);
+router.use("/platform-settings", adminPlatformSettingsRoutes);
+
+export { router as adminRoutes };

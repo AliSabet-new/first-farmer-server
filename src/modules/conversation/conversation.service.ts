@@ -1,0 +1,505 @@
+import { and, count, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+
+import {
+  classifiedListings,
+  conversationMembers,
+  conversations,
+  ownerProductRegistrations,
+  users,
+} from "@/config";
+import { ErrorDefinitions } from "@/common";
+import { buildPagePagination } from "@/common/dto/pagination-query.dto";
+import type { DbOrTx } from "@/common/types/db.types";
+import { AppError, DBService, dbServiceInstance } from "@/core";
+import { type WebSocketGateway, webSocketGatewayInstance } from "@/gateway";
+
+import {
+  CONVERSATION_DETAIL_SELECT,
+  CONVERSATION_WS_EVENTS,
+  INBOX_ROW_SELECT,
+  MEMBER_STATE_SELECT,
+  USER_PEER_SELECT,
+} from "@modules/conversation/conversation.constants";
+import type {
+  CreateContextConversationSchemaType,
+  CreateDirectConversationSchemaType,
+  InboxQuerySchemaType,
+  UpdatePreferencesSchemaType,
+} from "@modules/conversation/conversation.dto";
+import { assertNotSelf, generateConversationPublicId } from "@modules/conversation/conversation.utils";
+import {
+  conversationMessageServiceInstance,
+  type ConversationMessageService,
+} from "@modules/conversation/conversation-message.service";
+
+type PeerMap = Map<number, { id: number; firstName: string | null; lastName: string | null; avatar: string }>;
+type ContextMap = Map<string, { id: number; title: string }>;
+
+export class ConversationService {
+  constructor(
+    private readonly db: DBService,
+    private readonly messages: ConversationMessageService,
+    private readonly gateway: WebSocketGateway,
+  ) {}
+
+  listInbox(userId: number, query: InboxQuerySchemaType) {
+    return this.fetchInbox(userId, query);
+  }
+
+  getUnreadCount(userId: number) {
+    return this.messages.pushUnreadCount(userId);
+  }
+
+  async getMine(userId: number, publicId: string) {
+    const row = await this.requireConversationRow(userId, publicId);
+    const [members, memberState] = await Promise.all([
+      this.fetchMembers(row.conversationId, userId),
+      this.fetchMemberState(row.conversationId, userId),
+    ]);
+
+    const context =
+      row.contextType !== "NONE" && row.contextId != null
+        ? await this.fetchContextSummary(row.contextType, row.contextId)
+        : null;
+
+    return {
+      ...row,
+      ...memberState,
+      members,
+      context,
+    };
+  }
+
+  async findOrCreateDirect(userId: number, data: CreateDirectConversationSchemaType) {
+    assertNotSelf(userId, data.targetUserId);
+    await this.assertActiveUser(data.targetUserId);
+
+    const existing = await this.findExistingDirect(userId, data.targetUserId);
+    if (existing) {
+      await this.unhideMembership(existing.conversationId, userId);
+      return this.getMine(userId, existing.publicId);
+    }
+
+    const publicId = generateConversationPublicId();
+
+    await this.db.instance.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(conversations)
+        .values({
+          publicId,
+          kind: "DIRECT",
+          contextType: "NONE",
+          createdByUserId: userId,
+          memberCount: 2,
+        })
+        .$returningId();
+
+      await tx.insert(conversationMembers).values([
+        { conversationId: inserted.id, userId, role: "OWNER" },
+        { conversationId: inserted.id, userId: data.targetUserId, role: "MEMBER" },
+      ]);
+    });
+
+    return this.getMine(userId, publicId);
+  }
+
+  async findOrCreateContext(userId: number, data: CreateContextConversationSchemaType) {
+    assertNotSelf(userId, data.targetUserId);
+    await this.assertActiveUser(data.targetUserId);
+
+    const listing = await this.assertListingContext(data.contextType, data.contextId);
+    if (listing.ownerUserId !== data.targetUserId) {
+      throw new AppError("کاربر هدف مالک این آگهی نیست.", 400);
+    }
+
+    const existing = await this.findExistingContext(
+      userId,
+      data.targetUserId,
+      data.contextType,
+      data.contextId,
+    );
+    if (existing) {
+      await this.unhideMembership(existing.conversationId, userId);
+      return this.getMine(userId, existing.publicId);
+    }
+
+    const publicId = generateConversationPublicId();
+
+    await this.db.instance.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(conversations)
+        .values({
+          publicId,
+          kind: "LISTING",
+          title: listing.title,
+          contextType: data.contextType,
+          contextId: data.contextId,
+          createdByUserId: userId,
+          memberCount: 2,
+        })
+        .$returningId();
+
+      await tx.insert(conversationMembers).values([
+        { conversationId: inserted.id, userId, role: "MEMBER" },
+        { conversationId: inserted.id, userId: data.targetUserId, role: "OWNER" },
+      ]);
+    });
+
+    return this.getMine(userId, publicId);
+  }
+
+  async hideConversation(userId: number, publicId: string) {
+    const access = await this.requireConversationRow(userId, publicId);
+
+    await this.db.instance
+      .update(conversationMembers)
+      .set({ isHidden: true, hiddenAt: sql`NOW(3)`, updatedAt: sql`NOW(3)` })
+      .where(
+        and(eq(conversationMembers.conversationId, access.conversationId), eq(conversationMembers.userId, userId)),
+      );
+
+    await this.messages.pushUnreadCount(userId);
+    return { publicId, hidden: true };
+  }
+
+  async updatePreferences(userId: number, publicId: string, data: UpdatePreferencesSchemaType) {
+    const access = await this.requireConversationRow(userId, publicId);
+
+    const patch: Partial<typeof conversationMembers.$inferInsert> = { updatedAt: new Date() };
+    if (data.isPinned !== undefined) patch.isPinned = data.isPinned;
+    if (data.notificationLevel !== undefined) patch.notificationLevel = data.notificationLevel;
+    if (data.mutedUntil !== undefined) patch.mutedUntil = data.mutedUntil;
+
+    await this.db.instance
+      .update(conversationMembers)
+      .set(patch)
+      .where(
+        and(eq(conversationMembers.conversationId, access.conversationId), eq(conversationMembers.userId, userId)),
+      );
+
+    return this.getMine(userId, publicId);
+  }
+
+  registerSocketHandlers() {
+    const io = this.gateway.server();
+
+    io.on("connection", (socket) => {
+      const userId = Number(socket.data.userId);
+      if (!userId) return;
+
+      this.messages.pushUnreadCount(userId).then((data) => {
+        socket.emit(CONVERSATION_WS_EVENTS.UNREAD_COUNT, data);
+      });
+
+      socket.on(CONVERSATION_WS_EVENTS.UNREAD_COUNT, async () => {
+        try {
+          await this.messages.pushUnreadCount(userId);
+        } catch {
+          socket.emit(CONVERSATION_WS_EVENTS.ERROR, { message: "خطا در دریافت تعداد خوانده‌نشده." });
+        }
+      });
+    });
+  }
+
+  private async fetchInbox(userId: number, query: InboxQuerySchemaType) {
+    const { page, limit } = query;
+    const offset = page * limit;
+
+    const memberWhere = and(
+      eq(conversationMembers.userId, userId),
+      eq(conversationMembers.isHidden, false),
+      isNull(conversationMembers.leftAt),
+      eq(conversations.isActive, true),
+    );
+
+    const [rows, [{ total }]] = await Promise.all([
+      this.db.instance
+        .select(INBOX_ROW_SELECT)
+        .from(conversationMembers)
+        .innerJoin(conversations, eq(conversations.id, conversationMembers.conversationId))
+        .where(memberWhere)
+        .orderBy(desc(conversationMembers.isPinned), desc(conversations.lastMessageAt), desc(conversations.id))
+        .limit(limit)
+        .offset(offset),
+      this.db.instance
+        .select({ total: count() })
+        .from(conversationMembers)
+        .innerJoin(conversations, eq(conversations.id, conversationMembers.conversationId))
+        .where(memberWhere),
+    ]);
+
+    const directConversationIds = rows.filter((row) => row.kind === "DIRECT").map((row) => row.conversationId);
+
+    const [peerMap, contextMap] = await Promise.all([
+      this.fetchPeerMap(userId, directConversationIds),
+      this.fetchContextMap(rows),
+    ]);
+
+    const data = rows.map((row) => {
+      const peer = row.kind === "DIRECT" ? peerMap.get(row.conversationId) ?? null : null;
+      const context =
+        row.contextType !== "NONE" && row.contextId != null
+          ? contextMap.get(`${row.contextType}:${row.contextId}`) ?? { id: row.contextId, title: row.title }
+          : null;
+
+      return { ...row, peer, context };
+    });
+
+    return {
+      data,
+      pagination: buildPagePagination(page, limit, total),
+    };
+  }
+
+  private async fetchPeerMap(userId: number, conversationIds: number[]): Promise<PeerMap> {
+    const map: PeerMap = new Map();
+    if (conversationIds.length === 0) return map;
+
+    const rows = await this.db.instance
+      .select({
+        conversationId: conversationMembers.conversationId,
+        ...USER_PEER_SELECT,
+      })
+      .from(conversationMembers)
+      .innerJoin(users, eq(users.id, conversationMembers.userId))
+      .where(
+        and(
+          inArray(conversationMembers.conversationId, conversationIds),
+          ne(conversationMembers.userId, userId),
+          isNull(conversationMembers.leftAt),
+        ),
+      );
+
+    for (const row of rows) {
+      map.set(row.conversationId, {
+        id: row.id,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        avatar: row.avatar,
+      });
+    }
+
+    return map;
+  }
+
+  private async fetchContextMap(
+    rows: { contextType: string; contextId: number | null; title: string | null }[],
+  ): Promise<ContextMap> {
+    const map: ContextMap = new Map();
+    const classifiedIds: number[] = [];
+    const ownerProductIds: number[] = [];
+
+    for (const row of rows) {
+      if (row.contextId == null || row.contextType === "NONE") continue;
+      if (row.contextType === "CLASSIFIED") classifiedIds.push(row.contextId);
+      if (row.contextType === "OWNER_PRODUCT") ownerProductIds.push(row.contextId);
+    }
+
+    const [classifiedRows, ownerRows] = await Promise.all([
+      classifiedIds.length
+        ? this.db.instance
+            .select({ id: classifiedListings.id, title: classifiedListings.title })
+            .from(classifiedListings)
+            .where(inArray(classifiedListings.id, classifiedIds))
+        : Promise.resolve([]),
+      ownerProductIds.length
+        ? this.db.instance
+            .select({ id: ownerProductRegistrations.id, title: ownerProductRegistrations.title })
+            .from(ownerProductRegistrations)
+            .where(inArray(ownerProductRegistrations.id, ownerProductIds))
+        : Promise.resolve([]),
+    ]);
+
+    for (const row of classifiedRows) map.set(`CLASSIFIED:${row.id}`, row);
+    for (const row of ownerRows) map.set(`OWNER_PRODUCT:${row.id}`, row);
+
+    return map;
+  }
+
+  private async fetchMembers(conversationId: number, currentUserId: number) {
+    return this.db.instance
+      .select({
+        ...USER_PEER_SELECT,
+        role: conversationMembers.role,
+        isSelf: sql<boolean>`${conversationMembers.userId} = ${currentUserId}`,
+      })
+      .from(conversationMembers)
+      .innerJoin(users, eq(users.id, conversationMembers.userId))
+      .where(and(eq(conversationMembers.conversationId, conversationId), isNull(conversationMembers.leftAt)));
+  }
+
+  private async fetchMemberState(conversationId: number, userId: number) {
+    const [row] = await this.db.instance
+      .select(MEMBER_STATE_SELECT)
+      .from(conversationMembers)
+      .where(and(eq(conversationMembers.conversationId, conversationId), eq(conversationMembers.userId, userId)))
+      .limit(1);
+
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    return row;
+  }
+
+  private async requireConversationRow(userId: number, publicId: string) {
+    const [row] = await this.db.instance
+      .select({
+        conversationId: conversations.id,
+        ...CONVERSATION_DETAIL_SELECT,
+      })
+      .from(conversations)
+      .innerJoin(conversationMembers, eq(conversationMembers.conversationId, conversations.id))
+      .where(
+        and(
+          eq(conversations.publicId, publicId),
+          eq(conversationMembers.userId, userId),
+          eq(conversations.isActive, true),
+          isNull(conversationMembers.leftAt),
+        ),
+      )
+      .limit(1);
+
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    return row;
+  }
+
+  private async assertActiveUser(targetUserId: number) {
+    const [row] = await this.db.instance
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, targetUserId), eq(users.status, "ACTIVE"), isNull(users.deletedAt)))
+      .limit(1);
+
+    if (!row) throw new AppError("کاربر یافت نشد.", 404);
+  }
+
+  private async assertListingContext(contextType: "CLASSIFIED" | "OWNER_PRODUCT", contextId: number) {
+    if (contextType === "CLASSIFIED") {
+      const [row] = await this.db.instance
+        .select({
+          id: classifiedListings.id,
+          title: classifiedListings.title,
+          ownerUserId: classifiedListings.userId,
+        })
+        .from(classifiedListings)
+        .where(and(eq(classifiedListings.id, contextId), isNull(classifiedListings.deletedAt)))
+        .limit(1);
+
+      if (!row) throw new AppError("آگهی یافت نشد.", 404);
+      return row;
+    }
+
+    const [row] = await this.db.instance
+      .select({
+        id: ownerProductRegistrations.id,
+        title: ownerProductRegistrations.title,
+        ownerUserId: ownerProductRegistrations.userId,
+      })
+      .from(ownerProductRegistrations)
+      .where(and(eq(ownerProductRegistrations.id, contextId), isNull(ownerProductRegistrations.deletedAt)))
+      .limit(1);
+
+    if (!row) throw new AppError("محصول یافت نشد.", 404);
+    return row;
+  }
+
+  private async findExistingDirect(userId: number, targetUserId: number, tx: DbOrTx = this.db.instance) {
+    const myConversationIds = tx
+      .select({ id: conversationMembers.conversationId })
+      .from(conversationMembers)
+      .where(and(eq(conversationMembers.userId, userId), isNull(conversationMembers.leftAt)));
+
+    const [row] = await tx
+      .select({ conversationId: conversations.id, publicId: conversations.publicId })
+      .from(conversations)
+      .innerJoin(
+        conversationMembers,
+        and(
+          eq(conversationMembers.conversationId, conversations.id),
+          eq(conversationMembers.userId, targetUserId),
+          isNull(conversationMembers.leftAt),
+        ),
+      )
+      .where(
+        and(
+          eq(conversations.kind, "DIRECT"),
+          eq(conversations.contextType, "NONE"),
+          eq(conversations.isActive, true),
+          inArray(conversations.id, myConversationIds),
+        ),
+      )
+      .limit(1);
+
+    return row ?? null;
+  }
+
+  private async findExistingContext(
+    userId: number,
+    targetUserId: number,
+    contextType: "CLASSIFIED" | "OWNER_PRODUCT",
+    contextId: number,
+    tx: DbOrTx = this.db.instance,
+  ) {
+    const myConversationIds = tx
+      .select({ id: conversationMembers.conversationId })
+      .from(conversationMembers)
+      .where(and(eq(conversationMembers.userId, userId), isNull(conversationMembers.leftAt)));
+
+    const [row] = await tx
+      .select({ conversationId: conversations.id, publicId: conversations.publicId })
+      .from(conversations)
+      .innerJoin(
+        conversationMembers,
+        and(
+          eq(conversationMembers.conversationId, conversations.id),
+          eq(conversationMembers.userId, targetUserId),
+          isNull(conversationMembers.leftAt),
+        ),
+      )
+      .where(
+        and(
+          eq(conversations.kind, "LISTING"),
+          eq(conversations.contextType, contextType),
+          eq(conversations.contextId, contextId),
+          eq(conversations.isActive, true),
+          inArray(conversations.id, myConversationIds),
+        ),
+      )
+      .limit(1);
+
+    return row ?? null;
+  }
+
+  private async unhideMembership(conversationId: number, userId: number) {
+    await this.db.instance
+      .update(conversationMembers)
+      .set({ isHidden: false, hiddenAt: null, updatedAt: sql`NOW(3)` })
+      .where(and(eq(conversationMembers.conversationId, conversationId), eq(conversationMembers.userId, userId)));
+  }
+
+  private async fetchContextSummary(contextType: string, contextId: number) {
+    if (contextType === "CLASSIFIED") {
+      const [row] = await this.db.instance
+        .select({ id: classifiedListings.id, title: classifiedListings.title })
+        .from(classifiedListings)
+        .where(eq(classifiedListings.id, contextId))
+        .limit(1);
+      return row ?? null;
+    }
+
+    if (contextType === "OWNER_PRODUCT") {
+      const [row] = await this.db.instance
+        .select({ id: ownerProductRegistrations.id, title: ownerProductRegistrations.title })
+        .from(ownerProductRegistrations)
+        .where(eq(ownerProductRegistrations.id, contextId))
+        .limit(1);
+      return row ?? null;
+    }
+
+    return null;
+  }
+}
+
+export const conversationServiceInstance = new ConversationService(
+  dbServiceInstance,
+  conversationMessageServiceInstance,
+  webSocketGatewayInstance,
+);
