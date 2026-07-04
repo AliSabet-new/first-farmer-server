@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, inArray, isNull } from "drizzle-orm";
 
 import { categories, cities, ownerProductRegistrationMedia, ownerProductRegistrations } from "@/config";
 import { assertFound, ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
@@ -397,17 +397,28 @@ export class OwnerProductService {
       }));
   }
 
-  private async packList<T extends { id: number; cityId: number | null }>(rows: T[]) {
-    const [covers, labels] = await Promise.all([
-      fetchOwnerProductCoverMap(
-        this.db.instance,
-        rows.map((r) => r.id),
-      ),
+  private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null }>(
+    rows: T[],
+  ) {
+    const categoryIds = [...new Set(rows.map((row) => row.categoryId).filter((id): id is number => id != null))];
+    const registrationIds = rows.map((row) => row.id);
+
+    const [covers, labels, hasVideoSet, categoryRows] = await Promise.all([
+      fetchOwnerProductCoverMap(this.db.instance, registrationIds),
       this.location.getLabelsByCityIds(
         this.db.instance,
         rows.map((r) => r.cityId).filter((id): id is number => id != null),
       ),
+      fetchOwnerProductHasVideoSet(this.db.instance, registrationIds),
+      categoryIds.length > 0
+        ? this.db.instance
+            .select({ id: categories.id, name: categories.name })
+            .from(categories)
+            .where(inArray(categories.id, categoryIds))
+        : Promise.resolve([]),
     ]);
+
+    const categoryNameById = new Map(categoryRows.map((row) => [row.id, row.name]));
 
     return rows.map((row) => {
       const cover = covers.get(row.id);
@@ -418,6 +429,8 @@ export class OwnerProductService {
         cityName: location?.cityName ?? null,
         provinceName: location?.provinceName ?? null,
         locationLabel: location?.label ?? null,
+        hasVideo: hasVideoSet.has(row.id),
+        categoryName: row.categoryId != null ? (categoryNameById.get(row.categoryId) ?? null) : null,
       });
     });
   }

@@ -280,7 +280,7 @@ export const DEFAULT_LANDING_SERVICE_ITEMS: LandingShortcutItem[] = [
   {
     id: "products",
     title: "بازار محصولات",
-    href: "/land/all",
+    href: "/products",
     iconKey: "product",
     countKey: "ownerProducts",
     sortOrder: 0,
