@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull } from "drizzle-orm";
 
 import { classifiedListingMedia, ownerProductRegistrationMedia } from "@/config";
 import type { DbOrTx } from "@/common/types/db.types";
@@ -29,6 +29,33 @@ export async function fetchClassifiedCoverMap(tx: DbOrTx, listingIds: number[]) 
     if (existing.mediaKind !== "IMAGE" && row.mediaKind === "IMAGE") {
       map.set(row.listingId, { filePath: row.filePath, mediaKind: row.mediaKind });
     }
+  }
+
+  return map;
+}
+
+export async function fetchClassifiedImageCountMap(tx: DbOrTx, listingIds: number[]) {
+  const uniqueIds = [...new Set(listingIds.filter((id) => id > 0))];
+  const map = new Map<number, number>();
+  if (uniqueIds.length === 0) return map;
+
+  const rows = await tx
+    .select({
+      listingId: classifiedListingMedia.listingId,
+      imageCount: count(),
+    })
+    .from(classifiedListingMedia)
+    .where(
+      and(
+        inArray(classifiedListingMedia.listingId, uniqueIds),
+        eq(classifiedListingMedia.mediaKind, "IMAGE"),
+        isNull(classifiedListingMedia.deletedAt),
+      ),
+    )
+    .groupBy(classifiedListingMedia.listingId);
+
+  for (const row of rows) {
+    map.set(row.listingId, Number(row.imageCount));
   }
 
   return map;
@@ -110,6 +137,33 @@ export async function fetchOwnerProductCoverMap(tx: DbOrTx, registrationIds: num
     if (existing.mediaKind !== "IMAGE" && row.mediaKind === "IMAGE") {
       map.set(row.registrationId, { filePath: row.filePath, mediaKind: row.mediaKind });
     }
+  }
+
+  return map;
+}
+
+export async function fetchOwnerProductImageCountMap(tx: DbOrTx, registrationIds: number[]) {
+  const uniqueIds = [...new Set(registrationIds.filter((id) => id > 0))];
+  const map = new Map<number, number>();
+  if (uniqueIds.length === 0) return map;
+
+  const rows = await tx
+    .select({
+      registrationId: ownerProductRegistrationMedia.registrationId,
+      imageCount: count(),
+    })
+    .from(ownerProductRegistrationMedia)
+    .where(
+      and(
+        inArray(ownerProductRegistrationMedia.registrationId, uniqueIds),
+        eq(ownerProductRegistrationMedia.mediaKind, "IMAGE"),
+        isNull(ownerProductRegistrationMedia.deletedAt),
+      ),
+    )
+    .groupBy(ownerProductRegistrationMedia.registrationId);
+
+  for (const row of rows) {
+    map.set(row.registrationId, Number(row.imageCount));
   }
 
   return map;

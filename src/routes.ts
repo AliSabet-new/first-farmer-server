@@ -14,6 +14,7 @@ import { ownerProductRoutes } from "@modules/owner-product";
 import { eventRoutes } from "@modules/event";
 import { articleRoutes } from "@modules/article";
 import { reportRoutes } from "@modules/report";
+import { savedItemRoutes } from "@modules/saved-item";
 import { ticketRoutes } from "@modules/ticket";
 import { platformSettingsRoutes } from "@modules/platform-settings";
 import { conversationRoutes } from "@modules/conversation";
@@ -57,6 +58,7 @@ rootRouter.use("/articles", articleRoutes);
 
 // ─── Reports & support tickets ───────────────────────────────────────────────
 rootRouter.use("/reports", reportRoutes);
+rootRouter.use("/saves", savedItemRoutes);
 rootRouter.use("/tickets", ticketRoutes);
 
 // ─── Platform settings (public config: expiry, fees, landing banners) ────────

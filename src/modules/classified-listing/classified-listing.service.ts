@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, exists, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, inArray, isNull, ne, sql } from "drizzle-orm";
 
-import { categories, classifiedListings, classifiedListingMedia, users } from "@/config";
+import { categories, classifiedListings, classifiedListingMedia, listingReviews, users } from "@/config";
 import { assertFound, ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
@@ -20,9 +20,11 @@ import type {
   CreateClassifiedListingSchemaType,
   UpdateClassifiedListingSchemaType,
 } from "@modules/classified-listing/classified-listing.dto";
+import type { CreateClassifiedReviewSchemaType } from "@modules/classified-listing/classified-listing-review.dto";
 import {
   fetchClassifiedCoverMap,
   fetchClassifiedHasVideoSet,
+  fetchClassifiedImageCountMap,
   fetchClassifiedMediaList,
   replaceClassifiedMedia,
 } from "@modules/listing/listing-media.utils";
@@ -42,8 +44,7 @@ export class ClassifiedListingService {
   ) {}
 
   async listFeed(query: ClassifiedFeedQuerySchemaType) {
-    const { page, limit, sort, search, categoryId, provinceId, cityId, listingType, publishedWithin, promotion } =
-      query;
+    const { page, limit, sort, search, categoryId, provinceId, cityId, listingType, publishedWithin, promotion } = query;
     const offset = page * limit;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const now = new Date();
@@ -57,9 +58,7 @@ export class ClassifiedListingService {
       cityId ? eq(classifiedListings.cityId, cityId) : undefined,
       listingType ? eq(classifiedListings.listingType, listingType) : undefined,
       publishedWithinWhere(classifiedListings.publishedAt, publishedWithin),
-      promotion === "quick_sale"
-        ? quickSaleWhere(classifiedListings)
-        : excludeActiveSpecialSaleWhere(classifiedListings, now),
+      promotion === "quick_sale" ? quickSaleWhere(classifiedListings) : excludeActiveSpecialSaleWhere(classifiedListings, now),
     );
 
     const orderBy =
@@ -169,7 +168,173 @@ export class ClassifiedListingService {
 
   async getPublic(id: number) {
     const row = await this.findApprovedRow(id);
+    void this.incrementViewCount(id);
     return this.packDetail(row);
+  }
+
+  async listSimilarPublic(id: number, limit = 8) {
+    const source = await this.findApprovedRow(id);
+    const strategies: Array<{ categoryId?: number; cityId?: number; provinceId?: number }> = [];
+
+    if (source.categoryId != null) strategies.push({ categoryId: source.categoryId });
+    if (source.cityId != null) strategies.push({ cityId: source.cityId });
+    if (source.provinceId != null) strategies.push({ provinceId: source.provinceId });
+    strategies.push({});
+
+    const seen = new Set<number>([id]);
+    const collected: Awaited<ReturnType<typeof this.fetchSimilarClassifiedRows>> = [];
+
+    for (const strategy of strategies) {
+      if (collected.length >= limit) break;
+      const rows = await this.fetchSimilarClassifiedRows(source.id, limit - collected.length + 3, strategy);
+      for (const row of rows) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        collected.push(row);
+        if (collected.length >= limit) break;
+      }
+    }
+
+    return this.packList(collected);
+  }
+
+  async listPublicReviews(listingId: number) {
+    await this.findApprovedRow(listingId);
+
+    const rows = await this.db.instance
+      .select({
+        id: listingReviews.id,
+        score: listingReviews.score,
+        body: listingReviews.body,
+        replyToId: listingReviews.replyToId,
+        createdAt: listingReviews.createdAt,
+        userId: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        phone: users.phone,
+      })
+      .from(listingReviews)
+      .innerJoin(users, eq(users.id, listingReviews.userId))
+      .where(
+        and(
+          eq(listingReviews.entityType, "CLASSIFIED"),
+          eq(listingReviews.entityId, listingId),
+          eq(listingReviews.approvalStatus, "APPROVED"),
+          isNull(listingReviews.deletedAt),
+          isNull(users.deletedAt),
+        ),
+      )
+      .orderBy(desc(listingReviews.createdAt));
+
+    const reviews = rows.map((row) => ({
+      id: row.id,
+      score: row.score,
+      body: row.body,
+      replyToId: row.replyToId,
+      createdAt: row.createdAt,
+      user: {
+        id: row.userId,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        phone: row.phone,
+      },
+    }));
+
+    const scored = reviews.filter((r) => r.score != null && r.score > 0);
+    const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } as Record<number, number>;
+    for (const review of scored) {
+      const star = review.score as number;
+      if (star >= 1 && star <= 5) distribution[star] += 1;
+    }
+
+    const averageScore =
+      scored.length > 0
+        ? Math.round((scored.reduce((sum, r) => sum + (r.score ?? 0), 0) / scored.length) * 10) / 10
+        : null;
+
+    return {
+      reviews,
+      summary: {
+        total: reviews.filter((r) => r.replyToId == null).length,
+        averageScore,
+        distribution,
+      },
+    };
+  }
+
+  async createPublicReview(userId: number, listingId: number, data: CreateClassifiedReviewSchemaType) {
+    await this.findApprovedRow(listingId);
+
+    if (data.replyToId) {
+      const [parent] = await this.db.instance
+        .select({ id: listingReviews.id })
+        .from(listingReviews)
+        .where(
+          and(
+            eq(listingReviews.id, data.replyToId),
+            eq(listingReviews.entityType, "CLASSIFIED"),
+            eq(listingReviews.entityId, listingId),
+            isNull(listingReviews.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!parent) throw new AppError("نظر والد یافت نشد.", 404);
+    }
+
+    const reviewBody = data.body?.trim() || (data.score ? "امتیاز بدون توضیحات" : "");
+
+    const [inserted] = await this.db.instance
+      .insert(listingReviews)
+      .values({
+        entityType: "CLASSIFIED",
+        entityId: listingId,
+        userId,
+        score: data.score ?? null,
+        body: reviewBody,
+        replyToId: data.replyToId ?? null,
+        approvalStatus: "APPROVED",
+      })
+      .$returningId();
+
+    const [row] = await this.db.instance
+      .select({
+        id: listingReviews.id,
+        score: listingReviews.score,
+        body: listingReviews.body,
+        replyToId: listingReviews.replyToId,
+        createdAt: listingReviews.createdAt,
+        userId: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        phone: users.phone,
+      })
+      .from(listingReviews)
+      .innerJoin(users, eq(users.id, listingReviews.userId))
+      .where(eq(listingReviews.id, inserted.id))
+      .limit(1);
+
+    if (!row) throw new AppError(...ErrorDefinitions.Http.Internal);
+
+    return {
+      id: row.id,
+      score: row.score,
+      body: row.body,
+      replyToId: row.replyToId,
+      createdAt: row.createdAt,
+      user: {
+        id: row.userId,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        phone: row.phone,
+      },
+    };
+  }
+
+  private async incrementViewCount(id: number) {
+    await this.db.instance
+      .update(classifiedListings)
+      .set({ viewCount: sql`${classifiedListings.viewCount} + 1` })
+      .where(eq(classifiedListings.id, id));
   }
 
   async listMine(userId: number, query: ClassifiedMineQuerySchemaType) {
@@ -351,9 +516,7 @@ export class ClassifiedListingService {
     const [row] = await tx
       .select(CLASSIFIED_DETAIL_SELECT)
       .from(classifiedListings)
-      .where(
-        and(eq(classifiedListings.id, id), eq(classifiedListings.userId, userId), isNull(classifiedListings.deletedAt)),
-      )
+      .where(and(eq(classifiedListings.id, id), eq(classifiedListings.userId, userId), isNull(classifiedListings.deletedAt)))
       .limit(1);
 
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
@@ -370,9 +533,7 @@ export class ClassifiedListingService {
     return row;
   }
 
-  private async packLandingList<T extends { id: number; cityId: number | null; categoryId: number | null }>(
-    rows: T[],
-  ) {
+  private async packLandingList<T extends { id: number; cityId: number | null; categoryId: number | null }>(rows: T[]) {
     const categoryIds = [...new Set(rows.map((row) => row.categoryId).filter((id): id is number => id != null))];
 
     const [packed, hasVideoSet, categoryRows] = await Promise.all([
@@ -400,19 +561,44 @@ export class ClassifiedListingService {
       }));
   }
 
-  private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null }>(
-    rows: T[],
+  private async fetchSimilarClassifiedRows(
+    excludeId: number,
+    limit: number,
+    match: { categoryId?: number; cityId?: number; provinceId?: number },
   ) {
+    const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    const now = new Date();
+
+    const where = mergeWhere(
+      publishableFeedWhere(classifiedListings),
+      listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
+      excludeActiveSpecialSaleWhere(classifiedListings, now),
+      ne(classifiedListings.id, excludeId),
+      match.categoryId != null ? eq(classifiedListings.categoryId, match.categoryId) : undefined,
+      match.cityId != null ? eq(classifiedListings.cityId, match.cityId) : undefined,
+      match.provinceId != null ? eq(classifiedListings.provinceId, match.provinceId) : undefined,
+    );
+
+    return this.db.instance
+      .select(CLASSIFIED_LIST_SELECT)
+      .from(classifiedListings)
+      .where(where)
+      .orderBy(desc(classifiedListings.publishedAt), desc(classifiedListings.id))
+      .limit(limit);
+  }
+
+  private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null }>(rows: T[]) {
     const categoryIds = [...new Set(rows.map((row) => row.categoryId).filter((id): id is number => id != null))];
     const listingIds = rows.map((row) => row.id);
 
-    const [covers, labels, hasVideoSet, categoryRows] = await Promise.all([
+    const [covers, labels, hasVideoSet, imageCountMap, categoryRows] = await Promise.all([
       fetchClassifiedCoverMap(this.db.instance, listingIds),
       this.location.getLabelsByCityIds(
         this.db.instance,
         rows.map((r) => r.cityId).filter((id): id is number => id != null),
       ),
       fetchClassifiedHasVideoSet(this.db.instance, listingIds),
+      fetchClassifiedImageCountMap(this.db.instance, listingIds),
       categoryIds.length > 0
         ? this.db.instance
             .select({ id: categories.id, name: categories.name })
@@ -433,6 +619,7 @@ export class ClassifiedListingService {
         provinceName: location?.provinceName ?? null,
         locationLabel: location?.label ?? null,
         hasVideo: hasVideoSet.has(row.id),
+        imageCount: imageCountMap.get(row.id) ?? 0,
         categoryName: row.categoryId != null ? (categoryNameById.get(row.categoryId) ?? null) : null,
       });
     });

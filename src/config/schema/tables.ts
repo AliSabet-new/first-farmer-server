@@ -331,6 +331,28 @@ export const ownerProductRegistrationMedia = mysqlTable(
   (t) => [index("ix_oprm_registration_sort").on(t.registrationId, t.sortOrder)],
 );
 
+export const listingReviews = mysqlTable(
+  "listing_reviews",
+  {
+    id: bigPk(),
+    entityType: mysqlEnum("entity_type", LISTING_ENTITY_TYPES).notNull(),
+    entityId: bigint("entity_id", { mode: "number", unsigned: true }).notNull(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    score: tinyint("score", { unsigned: true }),
+    body: text("body").notNull(),
+    replyToId: bigint("reply_to_id", { mode: "number", unsigned: true }),
+    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("APPROVED"),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_listing_reviews_entity").on(t.entityType, t.entityId, t.createdAt),
+    index("ix_listing_reviews_user_id").on(t.userId),
+    index("ix_listing_reviews_reply_to").on(t.replyToId),
+  ],
+);
+
 /* equipment */
 export const equipmentTypes = mysqlTable(
   "equipment_types",

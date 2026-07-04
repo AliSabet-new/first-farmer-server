@@ -13,21 +13,17 @@ import {
   CreateClassifiedListingSchema,
   UpdateClassifiedListingSchema,
 } from "@modules/classified-listing/classified-listing.dto";
+import {
+  ClassifiedReviewParamsSchema,
+  CreateClassifiedReviewSchema,
+} from "@modules/classified-listing/classified-listing-review.dto";
 import { ListingRecentQuerySchema } from "@modules/listing/listing-feed.dto";
 
 const router = Router();
 
 router.get("/", validate({ query: ClassifiedFeedQuerySchema }), classifiedListingControllerInstance.listFeed);
-router.get(
-  "/recent",
-  validate({ query: ListingRecentQuerySchema }),
-  classifiedListingControllerInstance.listRecentForLanding,
-);
-router.get(
-  "/special-sales",
-  validate({ query: ListingRecentQuerySchema }),
-  classifiedListingControllerInstance.listSpecialSales,
-);
+router.get("/recent", validate({ query: ListingRecentQuerySchema }), classifiedListingControllerInstance.listRecentForLanding);
+router.get("/special-sales", validate({ query: ListingRecentQuerySchema }), classifiedListingControllerInstance.listSpecialSales);
 
 router.get(
   "/mine",
@@ -43,7 +39,26 @@ router.get(
   classifiedListingControllerInstance.getMine,
 );
 
+router.get(
+  "/:id/reviews",
+  validate({ params: ClassifiedReviewParamsSchema }),
+  classifiedListingControllerInstance.listReviews,
+);
+
+router.get(
+  "/:id/similar",
+  validate({ params: ClassifiedIdParamSchema }),
+  classifiedListingControllerInstance.listSimilar,
+);
+
 router.get("/:id", validate({ params: ClassifiedIdParamSchema }), classifiedListingControllerInstance.getPublic);
+
+router.post(
+  "/:id/reviews",
+  authMiddlewareInstance.authenticate,
+  validate({ params: ClassifiedReviewParamsSchema, body: CreateClassifiedReviewSchema }),
+  classifiedListingControllerInstance.createReview,
+);
 
 router.post(
   "/",

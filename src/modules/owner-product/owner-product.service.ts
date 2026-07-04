@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, exists, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, inArray, isNull, ne, sql } from "drizzle-orm";
 
-import { categories, cities, ownerProductRegistrationMedia, ownerProductRegistrations } from "@/config";
+import { categories, cities, listingReviews, ownerProductRegistrationMedia, ownerProductRegistrations, users } from "@/config";
 import { assertFound, ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
@@ -20,9 +20,11 @@ import type {
   OwnerProductMineQuerySchemaType,
   UpdateOwnerProductSchemaType,
 } from "@modules/owner-product/owner-product.dto";
+import type { CreateOwnerProductReviewSchemaType } from "@modules/owner-product/owner-product-review.dto";
 import {
   fetchOwnerProductCoverMap,
   fetchOwnerProductHasVideoSet,
+  fetchOwnerProductImageCountMap,
   fetchOwnerProductMediaList,
   replaceOwnerProductMedia,
 } from "@modules/listing/listing-media.utils";
@@ -176,7 +178,178 @@ export class OwnerProductService {
 
   async getPublic(id: number) {
     const row = await this.findApprovedRow(id);
+    void this.incrementViewCount(id);
     return this.packDetail(row);
+  }
+
+  async listSimilarPublic(id: number, limit = 8) {
+    const source = await this.findApprovedRow(id);
+    const strategies: Array<{ categoryId?: number; cityId?: number; provinceId?: number }> = [];
+
+    if (source.categoryId != null) strategies.push({ categoryId: source.categoryId });
+    if (source.cityId != null) strategies.push({ cityId: source.cityId });
+    if (source.cityId != null) {
+      const [cityRow] = await this.db.instance
+        .select({ provinceId: cities.provinceId })
+        .from(cities)
+        .where(eq(cities.id, source.cityId))
+        .limit(1);
+      if (cityRow?.provinceId != null) strategies.push({ provinceId: cityRow.provinceId });
+    }
+    strategies.push({});
+
+    const seen = new Set<number>([id]);
+    const collected: Awaited<ReturnType<typeof this.fetchSimilarOwnerProductRows>> = [];
+
+    for (const strategy of strategies) {
+      if (collected.length >= limit) break;
+      const rows = await this.fetchSimilarOwnerProductRows(source.id, limit - collected.length + 3, strategy);
+      for (const row of rows) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        collected.push(row);
+        if (collected.length >= limit) break;
+      }
+    }
+
+    return this.packList(collected);
+  }
+
+  async listPublicReviews(productId: number) {
+    await this.findApprovedRow(productId);
+
+    const rows = await this.db.instance
+      .select({
+        id: listingReviews.id,
+        score: listingReviews.score,
+        body: listingReviews.body,
+        replyToId: listingReviews.replyToId,
+        createdAt: listingReviews.createdAt,
+        userId: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        phone: users.phone,
+      })
+      .from(listingReviews)
+      .innerJoin(users, eq(users.id, listingReviews.userId))
+      .where(
+        and(
+          eq(listingReviews.entityType, "OWNER_PRODUCT"),
+          eq(listingReviews.entityId, productId),
+          eq(listingReviews.approvalStatus, "APPROVED"),
+          isNull(listingReviews.deletedAt),
+          isNull(users.deletedAt),
+        ),
+      )
+      .orderBy(desc(listingReviews.createdAt));
+
+    const reviews = rows.map((row) => ({
+      id: row.id,
+      score: row.score,
+      body: row.body,
+      replyToId: row.replyToId,
+      createdAt: row.createdAt,
+      user: {
+        id: row.userId,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        phone: row.phone,
+      },
+    }));
+
+    const scored = reviews.filter((r) => r.score != null && r.score > 0);
+    const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } as Record<number, number>;
+    for (const review of scored) {
+      const star = review.score as number;
+      if (star >= 1 && star <= 5) distribution[star] += 1;
+    }
+
+    const averageScore =
+      scored.length > 0 ? Math.round((scored.reduce((sum, r) => sum + (r.score ?? 0), 0) / scored.length) * 10) / 10 : null;
+
+    return {
+      reviews,
+      summary: {
+        total: reviews.filter((r) => r.replyToId == null).length,
+        averageScore,
+        distribution,
+      },
+    };
+  }
+
+  async createPublicReview(userId: number, productId: number, data: CreateOwnerProductReviewSchemaType) {
+    await this.findApprovedRow(productId);
+
+    if (data.replyToId) {
+      const [parent] = await this.db.instance
+        .select({ id: listingReviews.id })
+        .from(listingReviews)
+        .where(
+          and(
+            eq(listingReviews.id, data.replyToId),
+            eq(listingReviews.entityType, "OWNER_PRODUCT"),
+            eq(listingReviews.entityId, productId),
+            isNull(listingReviews.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!parent) throw new AppError("نظر والد یافت نشد.", 404);
+    }
+
+    const reviewBody = data.body?.trim() || (data.score ? "امتیاز بدون توضیحات" : "");
+
+    const [inserted] = await this.db.instance
+      .insert(listingReviews)
+      .values({
+        entityType: "OWNER_PRODUCT",
+        entityId: productId,
+        userId,
+        score: data.score ?? null,
+        body: reviewBody,
+        replyToId: data.replyToId ?? null,
+        approvalStatus: "APPROVED",
+      })
+      .$returningId();
+
+    const [row] = await this.db.instance
+      .select({
+        id: listingReviews.id,
+        score: listingReviews.score,
+        body: listingReviews.body,
+        replyToId: listingReviews.replyToId,
+        createdAt: listingReviews.createdAt,
+        userId: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        phone: users.phone,
+      })
+      .from(listingReviews)
+      .innerJoin(users, eq(users.id, listingReviews.userId))
+      .where(eq(listingReviews.id, inserted.id))
+      .limit(1);
+
+    if (!row) throw new AppError(...ErrorDefinitions.Http.Internal);
+
+    return {
+      id: row.id,
+      score: row.score,
+      body: row.body,
+      replyToId: row.replyToId,
+      createdAt: row.createdAt,
+      user: {
+        id: row.userId,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        phone: row.phone,
+      },
+    };
+  }
+
+  private async incrementViewCount(id: number) {
+    await this.db.instance
+      .update(ownerProductRegistrations)
+      .set({ viewCount: sql`${ownerProductRegistrations.viewCount} + 1` })
+      .where(eq(ownerProductRegistrations.id, id));
   }
 
   async listMine(userId: number, query: OwnerProductMineQuerySchemaType) {
@@ -397,19 +570,47 @@ export class OwnerProductService {
       }));
   }
 
-  private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null }>(
-    rows: T[],
+  private async fetchSimilarOwnerProductRows(
+    excludeId: number,
+    limit: number,
+    match: { categoryId?: number; cityId?: number; provinceId?: number },
   ) {
+    const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    const now = new Date();
+
+    const where = mergeWhere(
+      publishableFeedWhere(ownerProductRegistrations),
+      listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
+      excludeActiveSpecialSaleWhere(ownerProductRegistrations, now),
+      ne(ownerProductRegistrations.id, excludeId),
+      match.categoryId != null ? eq(ownerProductRegistrations.categoryId, match.categoryId) : undefined,
+      match.cityId != null ? eq(ownerProductRegistrations.cityId, match.cityId) : undefined,
+      match.provinceId != null ? eq(cities.provinceId, match.provinceId) : undefined,
+    );
+
+    const query = this.db.instance
+      .select(OWNER_PRODUCT_LIST_SELECT)
+      .from(ownerProductRegistrations)
+      .leftJoin(cities, eq(ownerProductRegistrations.cityId, cities.id))
+      .where(where)
+      .orderBy(desc(ownerProductRegistrations.publishedAt), desc(ownerProductRegistrations.id))
+      .limit(limit);
+
+    return query;
+  }
+
+  private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null }>(rows: T[]) {
     const categoryIds = [...new Set(rows.map((row) => row.categoryId).filter((id): id is number => id != null))];
     const registrationIds = rows.map((row) => row.id);
 
-    const [covers, labels, hasVideoSet, categoryRows] = await Promise.all([
+    const [covers, labels, hasVideoSet, imageCountMap, categoryRows] = await Promise.all([
       fetchOwnerProductCoverMap(this.db.instance, registrationIds),
       this.location.getLabelsByCityIds(
         this.db.instance,
         rows.map((r) => r.cityId).filter((id): id is number => id != null),
       ),
       fetchOwnerProductHasVideoSet(this.db.instance, registrationIds),
+      fetchOwnerProductImageCountMap(this.db.instance, registrationIds),
       categoryIds.length > 0
         ? this.db.instance
             .select({ id: categories.id, name: categories.name })
@@ -430,6 +631,7 @@ export class OwnerProductService {
         provinceName: location?.provinceName ?? null,
         locationLabel: location?.label ?? null,
         hasVideo: hasVideoSet.has(row.id),
+        imageCount: imageCountMap.get(row.id) ?? 0,
         categoryName: row.categoryId != null ? (categoryNameById.get(row.categoryId) ?? null) : null,
       });
     });

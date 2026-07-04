@@ -13,6 +13,7 @@ import type {
   CreateClassifiedListingSchemaType,
   UpdateClassifiedListingSchemaType,
 } from "@modules/classified-listing/classified-listing.dto";
+import type { CreateClassifiedReviewSchemaType } from "@modules/classified-listing/classified-listing-review.dto";
 import type { ListingRecentQuerySchemaType } from "@modules/listing/listing-feed.dto";
 
 export class ClassifiedListingController {
@@ -42,6 +43,21 @@ export class ClassifiedListingController {
   getPublic = catchAsync(async (req, res) => {
     const data = await this.service.getPublic(Number(req.params.id));
     res.json(ApiResponse.success(data, "آگهی یافت شد"));
+  });
+
+  listSimilar = catchAsync(async (req, res) => {
+    const data = await this.service.listSimilarPublic(Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  listReviews = catchAsync(async (req, res) => {
+    const data = await this.service.listPublicReviews(Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  createReview = catchAsync<CreateClassifiedReviewSchemaType>(async (req, res) => {
+    const data = await this.service.createPublicReview(req.userId!, Number(req.params.id), req.body);
+    res.status(201).json(ApiResponse.success(data, "نظر شما ثبت شد"));
   });
 
   listMine = catchAsync(async (req, res) => {
@@ -74,10 +90,7 @@ export class ClassifiedListingController {
   });
 }
 
-export const classifiedListingControllerInstance = new ClassifiedListingController(
-  classifiedListingServiceInstance,
-  fileHelpers,
-);
+export const classifiedListingControllerInstance = new ClassifiedListingController(classifiedListingServiceInstance, fileHelpers);
 
 export const classifiedListingMediaUpload = uploadMiddleware.multiple(
   "media",

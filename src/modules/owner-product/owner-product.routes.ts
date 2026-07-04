@@ -10,21 +10,14 @@ import {
   OwnerProductMineQuerySchema,
   UpdateOwnerProductSchema,
 } from "@modules/owner-product/owner-product.dto";
+import { CreateOwnerProductReviewSchema, OwnerProductReviewParamsSchema } from "@modules/owner-product/owner-product-review.dto";
 import { ListingRecentQuerySchema } from "@modules/listing/listing-feed.dto";
 
 const router = Router();
 
 router.get("/", validate({ query: OwnerProductFeedQuerySchema }), ownerProductControllerInstance.listFeed);
-router.get(
-  "/recent",
-  validate({ query: ListingRecentQuerySchema }),
-  ownerProductControllerInstance.listRecentForLanding,
-);
-router.get(
-  "/special-sales",
-  validate({ query: ListingRecentQuerySchema }),
-  ownerProductControllerInstance.listSpecialSales,
-);
+router.get("/recent", validate({ query: ListingRecentQuerySchema }), ownerProductControllerInstance.listRecentForLanding);
+router.get("/special-sales", validate({ query: ListingRecentQuerySchema }), ownerProductControllerInstance.listSpecialSales);
 
 router.get(
   "/mine",
@@ -40,7 +33,18 @@ router.get(
   ownerProductControllerInstance.getMine,
 );
 
+router.get("/:id/reviews", validate({ params: OwnerProductReviewParamsSchema }), ownerProductControllerInstance.listReviews);
+
+router.get("/:id/similar", validate({ params: OwnerProductIdParamSchema }), ownerProductControllerInstance.listSimilar);
+
 router.get("/:id", validate({ params: OwnerProductIdParamSchema }), ownerProductControllerInstance.getPublic);
+
+router.post(
+  "/:id/reviews",
+  authMiddlewareInstance.authenticate,
+  validate({ params: OwnerProductReviewParamsSchema, body: CreateOwnerProductReviewSchema }),
+  ownerProductControllerInstance.createReview,
+);
 
 router.post(
   "/",

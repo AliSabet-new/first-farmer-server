@@ -10,6 +10,7 @@ import type {
   OwnerProductMineQuerySchemaType,
   UpdateOwnerProductSchemaType,
 } from "@modules/owner-product/owner-product.dto";
+import type { CreateOwnerProductReviewSchemaType } from "@modules/owner-product/owner-product-review.dto";
 import type { ListingRecentQuerySchemaType } from "@modules/listing/listing-feed.dto";
 
 export class OwnerProductController {
@@ -39,6 +40,21 @@ export class OwnerProductController {
   getPublic = catchAsync(async (req, res) => {
     const data = await this.service.getPublic(Number(req.params.id));
     res.json(ApiResponse.success(data, "محصول یافت شد"));
+  });
+
+  listSimilar = catchAsync(async (req, res) => {
+    const data = await this.service.listSimilarPublic(Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  listReviews = catchAsync(async (req, res) => {
+    const data = await this.service.listPublicReviews(Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  createReview = catchAsync<CreateOwnerProductReviewSchemaType>(async (req, res) => {
+    const data = await this.service.createPublicReview(req.userId!, Number(req.params.id), req.body);
+    res.status(201).json(ApiResponse.success(data, "نظر شما ثبت شد"));
   });
 
   listMine = catchAsync(async (req, res) => {
