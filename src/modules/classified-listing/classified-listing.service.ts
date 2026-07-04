@@ -400,14 +400,28 @@ export class ClassifiedListingService {
       }));
   }
 
-  private async packList<T extends { id: number; cityId: number | null }>(rows: T[]) {
-    const [covers, labels] = await Promise.all([
-      fetchClassifiedCoverMap(this.db.instance, rows.map((r) => r.id)),
+  private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null }>(
+    rows: T[],
+  ) {
+    const categoryIds = [...new Set(rows.map((row) => row.categoryId).filter((id): id is number => id != null))];
+    const listingIds = rows.map((row) => row.id);
+
+    const [covers, labels, hasVideoSet, categoryRows] = await Promise.all([
+      fetchClassifiedCoverMap(this.db.instance, listingIds),
       this.location.getLabelsByCityIds(
         this.db.instance,
         rows.map((r) => r.cityId).filter((id): id is number => id != null),
       ),
+      fetchClassifiedHasVideoSet(this.db.instance, listingIds),
+      categoryIds.length > 0
+        ? this.db.instance
+            .select({ id: categories.id, name: categories.name })
+            .from(categories)
+            .where(inArray(categories.id, categoryIds))
+        : Promise.resolve([]),
     ]);
+
+    const categoryNameById = new Map(categoryRows.map((row) => [row.id, row.name]));
 
     return rows.map((row) => {
       const cover = covers.get(row.id);
@@ -418,6 +432,8 @@ export class ClassifiedListingService {
         cityName: location?.cityName ?? null,
         provinceName: location?.provinceName ?? null,
         locationLabel: location?.label ?? null,
+        hasVideo: hasVideoSet.has(row.id),
+        categoryName: row.categoryId != null ? (categoryNameById.get(row.categoryId) ?? null) : null,
       });
     });
   }

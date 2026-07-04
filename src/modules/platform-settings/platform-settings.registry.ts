@@ -290,7 +290,7 @@ export const DEFAULT_LANDING_SERVICE_ITEMS: LandingShortcutItem[] = [
   {
     id: "ads",
     title: "آگهی‌ها",
-    href: "/ads/list",
+    href: "/ads",
     iconKey: "ads",
     countKey: "classifiedListings",
     sortOrder: 1,
