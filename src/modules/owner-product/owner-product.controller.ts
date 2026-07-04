@@ -30,6 +30,12 @@ export class OwnerProductController {
     res.json(ApiResponse.success(data));
   });
 
+  listSpecialSales = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as ListingRecentQuerySchemaType;
+    const data = await this.service.listSpecialSalesForLanding(query.limit);
+    res.json(ApiResponse.success({ items: data }));
+  });
+
   getPublic = catchAsync(async (req, res) => {
     const data = await this.service.getPublic(Number(req.params.id));
     res.json(ApiResponse.success(data, "محصول یافت شد"));

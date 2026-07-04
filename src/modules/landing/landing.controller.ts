@@ -75,6 +75,12 @@ export class LandingController {
     const data = await this.service.getEvents(query.eventLimit ?? 4);
     res.json(ApiResponse.success(data));
   });
+
+  getSpecialSales = catchAsync(async (req, res) => {
+    const query = (req.validatedQuery ?? {}) as Partial<LandingQuerySchemaType>;
+    const data = await this.service.getSpecialSales(query.specialSaleLimit ?? 12);
+    res.json(ApiResponse.success(data));
+  });
 }
 
 export const landingControllerInstance = new LandingController(landingServiceInstance);

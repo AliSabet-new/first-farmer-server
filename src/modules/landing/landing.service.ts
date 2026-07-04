@@ -131,6 +131,26 @@ export class LandingService {
     };
   }
 
+  async getSpecialSales(limit = 12) {
+    const [classifiedItems, ownerProductItems] = await Promise.all([
+      classifiedListingServiceInstance.listSpecialSalesForLanding(Math.ceil(limit / 2)),
+      ownerProductServiceInstance.listSpecialSalesForLanding(Math.floor(limit / 2)),
+    ]);
+
+    return {
+      items: [
+        ...classifiedItems.map((item) => ({ ...item, entityType: "CLASSIFIED" as const })),
+        ...ownerProductItems.map((item) => ({ ...item, entityType: "OWNER_PRODUCT" as const })),
+      ]
+        .sort((a, b) => {
+          const aUntil = a.promotionUntil ? new Date(a.promotionUntil).getTime() : 0;
+          const bUntil = b.promotionUntil ? new Date(b.promotionUntil).getTime() : 0;
+          return aUntil - bUntil || b.id - a.id;
+        })
+        .slice(0, limit),
+    };
+  }
+
   private attachShortcutCount(
     item: LandingShortcutItem,
     counts: Awaited<ReturnType<LandingService["getCounts"]>>,

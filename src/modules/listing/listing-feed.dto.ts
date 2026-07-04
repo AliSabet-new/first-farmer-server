@@ -15,6 +15,7 @@ export const ListingFeedQuerySchema = PaginationQuerySchema.extend({
   listingType: z.enum(LISTING_TYPES).optional(),
   publishedWithin: z.enum(PUBLISHED_WITHIN).optional(),
   sort: z.enum(["newest", "oldest"]).default("newest"),
+  promotion: z.enum(["quick_sale"]).optional(),
 });
 
 export type ListingFeedQuerySchemaType = z.infer<typeof ListingFeedQuerySchema>;
@@ -33,7 +34,7 @@ export const ListingIdParamSchema = z.object({
 export type ListingIdParamSchemaType = z.infer<typeof ListingIdParamSchema>;
 
 export const ListingRecentQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(20).default(8),
+  limit: z.coerce.number().int().min(1).max(24).default(8),
 });
 
 export type ListingRecentQuerySchemaType = z.infer<typeof ListingRecentQuerySchema>;

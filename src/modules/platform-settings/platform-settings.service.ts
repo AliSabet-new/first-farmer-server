@@ -12,7 +12,10 @@ import {
   filterActiveLandingBanners,
   isPlatformSettingKey,
   parsePlatformSettingValue,
+  PromotionFeesSettingsSchema,
+  type PromotionFeesSettingsPartial,
 } from "@modules/platform-settings/platform-settings.registry";
+import { enrichPromotionFeesSettings, mergePromotionFeesSettings } from "@modules/platform-settings/promotion-fees.utils";
 
 type SettingRow = {
   key: string;
@@ -73,6 +76,14 @@ export class PlatformSettingsService {
       };
     }
 
+    if (key === "promotion_fees") {
+      const parsed = parsePlatformSettingValue("promotion_fees", record.value);
+      return {
+        key: record.key,
+        value: enrichPromotionFeesSettings(parsed),
+      };
+    }
+
     return { key: record.key, value: record.value };
   }
 
@@ -81,7 +92,12 @@ export class PlatformSettingsService {
 
     const row = await this.findRow(key);
     const current = parsePlatformSettingValue(key, row.value);
-    const merged = parsePlatformSettingValue(key, { ...current, ...partial });
+    const merged =
+      key === "promotion_fees"
+        ? PromotionFeesSettingsSchema.parse(
+            mergePromotionFeesSettings(current, partial as PromotionFeesSettingsPartial),
+          )
+        : parsePlatformSettingValue(key, { ...current, ...partial });
 
     await this.db.instance
       .update(platformSettings)

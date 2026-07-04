@@ -23,6 +23,11 @@ router.get(
   validate({ query: ListingRecentQuerySchema }),
   classifiedListingControllerInstance.listRecentForLanding,
 );
+router.get(
+  "/special-sales",
+  validate({ query: ListingRecentQuerySchema }),
+  classifiedListingControllerInstance.listSpecialSales,
+);
 
 router.get(
   "/mine",

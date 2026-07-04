@@ -15,6 +15,9 @@ export const OWNER_PRODUCT_LIST_SELECT = {
   plantedAt: ownerProductRegistrations.plantedAt,
   harvestedAt: ownerProductRegistrations.harvestedAt,
   createdAt: ownerProductRegistrations.createdAt,
+  promotionTier: ownerProductRegistrations.promotionTier,
+  promotionUntil: ownerProductRegistrations.promotionUntil,
+  promotionDiscountPercent: ownerProductRegistrations.promotionDiscountPercent,
 };
 
 export const OWNER_PRODUCT_DETAIL_SELECT = {

@@ -36,5 +36,10 @@ router.get(
   validate({ query: LandingQuerySchema.pick({ eventLimit: true }) }),
   landingControllerInstance.getEvents,
 );
+router.get(
+  "/special-sales",
+  validate({ query: LandingQuerySchema.pick({ specialSaleLimit: true }) }),
+  landingControllerInstance.getSpecialSales,
+);
 
 export { router as landingRoutes };

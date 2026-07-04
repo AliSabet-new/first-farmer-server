@@ -13,6 +13,7 @@ import {
   smallint,
   text,
   timestamp,
+  tinyint,
   uniqueIndex,
   varchar,
 } from "drizzle-orm/mysql-core";
@@ -235,6 +236,9 @@ export const classifiedListings = mysqlTable(
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     viewCount: int("view_count", { unsigned: true }).notNull().default(0),
+    promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
+    promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
+    promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
     ...timestamps(),
   },
   (t) => [
@@ -244,6 +248,7 @@ export const classifiedListings = mysqlTable(
     index("ix_classified_listings_city_feed").on(t.cityId, t.status, t.approvalStatus, t.publishedAt),
     index("ix_classified_listings_category_feed").on(t.categoryId, t.status, t.approvalStatus),
     index("ix_classified_listings_created_at").on(t.createdAt),
+    index("ix_classified_listings_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
   ],
 );
 
@@ -295,6 +300,9 @@ export const ownerProductRegistrations = mysqlTable(
     viewCount: int("view_count", { unsigned: true }).notNull().default(0),
     status: mysqlEnum("status", STATUSES).notNull().default("INACTIVE"),
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
+    promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
+    promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
+    promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
     ...timestamps(),
   },
   (t) => [
@@ -304,6 +312,7 @@ export const ownerProductRegistrations = mysqlTable(
     ...publishableFeedIndexes("owner_product_registrations", t),
     index("ix_opr_category_feed").on(t.categoryId, t.status, t.approvalStatus),
     index("ix_opr_created_at").on(t.createdAt),
+    index("ix_opr_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
   ],
 );
 

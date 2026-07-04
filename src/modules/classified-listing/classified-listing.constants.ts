@@ -14,6 +14,9 @@ export const CLASSIFIED_LIST_SELECT = {
   publishedAt: classifiedListings.publishedAt,
   viewCount: classifiedListings.viewCount,
   createdAt: classifiedListings.createdAt,
+  promotionTier: classifiedListings.promotionTier,
+  promotionUntil: classifiedListings.promotionUntil,
+  promotionDiscountPercent: classifiedListings.promotionDiscountPercent,
 };
 
 export const CLASSIFIED_DETAIL_SELECT = {

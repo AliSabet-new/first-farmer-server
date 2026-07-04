@@ -1,0 +1,30 @@
+import { ApiResponse, catchAsync } from "@/core";
+
+import {
+  listingPromotionServiceInstance,
+  ListingPromotionService,
+} from "@modules/listing-promotion/listing-promotion.service";
+import type { ListingPromotionPurchaseBodyType } from "@modules/listing-promotion/listing-promotion.dto";
+
+export class ListingPromotionController {
+  constructor(private readonly service: ListingPromotionService) {}
+
+  getFees = catchAsync(async (_req, res) => {
+    const data = await this.service.getFees();
+    res.json(ApiResponse.success(data));
+  });
+
+  purchase = catchAsync<ListingPromotionPurchaseBodyType>(async (req, res) => {
+    const data = await this.service.purchase(
+      req.userId!,
+      req.params.entity,
+      req.params.id,
+      req.body,
+    );
+    res.json(ApiResponse.success(data, "ارتقاء با موفقیت انجام شد"));
+  });
+}
+
+export const listingPromotionControllerInstance = new ListingPromotionController(
+  listingPromotionServiceInstance,
+);

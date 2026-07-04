@@ -6,6 +6,12 @@ import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { LocationService, locationServiceInstance } from "@modules/location";
+import {
+  activeSpecialSaleWhere,
+  enrichListingPromotion,
+  excludeActiveSpecialSaleWhere,
+  quickSaleWhere,
+} from "@modules/listing-promotion";
 
 import { CLASSIFIED_DETAIL_SELECT, CLASSIFIED_LIST_SELECT } from "@modules/classified-listing/classified-listing.constants";
 import type {
@@ -36,9 +42,11 @@ export class ClassifiedListingService {
   ) {}
 
   async listFeed(query: ClassifiedFeedQuerySchemaType) {
-    const { page, limit, sort, search, categoryId, provinceId, cityId, listingType, publishedWithin } = query;
+    const { page, limit, sort, search, categoryId, provinceId, cityId, listingType, publishedWithin, promotion } =
+      query;
     const offset = page * limit;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    const now = new Date();
 
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),
@@ -49,6 +57,9 @@ export class ClassifiedListingService {
       cityId ? eq(classifiedListings.cityId, cityId) : undefined,
       listingType ? eq(classifiedListings.listingType, listingType) : undefined,
       publishedWithinWhere(classifiedListings.publishedAt, publishedWithin),
+      promotion === "quick_sale"
+        ? quickSaleWhere(classifiedListings)
+        : excludeActiveSpecialSaleWhere(classifiedListings, now),
     );
 
     const orderBy =
@@ -75,10 +86,12 @@ export class ClassifiedListingService {
 
   async listRecentForLanding(limit = 8) {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    const now = new Date();
 
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),
       listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
+      excludeActiveSpecialSaleWhere(classifiedListings, now),
     );
 
     const rows = await this.db.instance
@@ -101,11 +114,43 @@ export class ClassifiedListingService {
           ),
         ),
       )
-      .orderBy(
-        desc(classifiedListings.updatedAt),
-        desc(classifiedListings.publishedAt),
-        desc(classifiedListings.id),
+      .orderBy(desc(classifiedListings.publishedAt), desc(classifiedListings.id))
+      .limit(limit);
+
+    return this.packLandingList(rows);
+  }
+
+  async listSpecialSalesForLanding(limit = 12) {
+    const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    const now = new Date();
+
+    const where = mergeWhere(
+      publishableFeedWhere(classifiedListings),
+      listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
+      activeSpecialSaleWhere(classifiedListings, now),
+    );
+
+    const rows = await this.db.instance
+      .select(CLASSIFIED_LIST_SELECT)
+      .from(classifiedListings)
+      .where(
+        and(
+          where,
+          exists(
+            this.db.instance
+              .select({ id: classifiedListingMedia.id })
+              .from(classifiedListingMedia)
+              .where(
+                and(
+                  eq(classifiedListingMedia.listingId, classifiedListings.id),
+                  eq(classifiedListingMedia.mediaKind, "IMAGE"),
+                  isNull(classifiedListingMedia.deletedAt),
+                ),
+              ),
+          ),
+        ),
       )
+      .orderBy(asc(classifiedListings.promotionUntil), desc(classifiedListings.id))
       .limit(limit);
 
     return this.packLandingList(rows);
@@ -367,13 +412,13 @@ export class ClassifiedListingService {
     return rows.map((row) => {
       const cover = covers.get(row.id);
       const location = row.cityId != null ? labels.get(row.cityId) : undefined;
-      return {
+      return enrichListingPromotion({
         ...row,
         coverImage: cover?.filePath ?? null,
         cityName: location?.cityName ?? null,
         provinceName: location?.provinceName ?? null,
         locationLabel: location?.label ?? null,
-      };
+      });
     });
   }
 

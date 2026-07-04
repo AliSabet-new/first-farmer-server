@@ -19,6 +19,7 @@ import {
   adminLandingAboutController,
   adminLandingAboutImageUpload,
 } from "@modules/admin/platform-settings/admin-landing-about.controller";
+import { adminPromotionFeesController } from "@modules/admin/platform-settings/admin-promotion-fees.controller";
 import {
   AdminLandingBannerBodySchema,
   AdminLandingBannerItemIdParamSchema,
@@ -27,6 +28,7 @@ import {
   AdminLandingPromoBannerBodySchema,
   AdminPlatformSettingKeyParamSchema,
 } from "@modules/admin/platform-settings/admin-platform-settings.dto";
+import { PromotionFeesSettingsPartialSchema } from "@modules/platform-settings/platform-settings.registry";
 import { validateAdminPlatformSettingUpdate } from "@modules/admin/platform-settings/admin-platform-settings.validate";
 
 const router = Router();
@@ -100,6 +102,17 @@ aboutRouter.patch(
 );
 
 router.use("/landing-about", aboutRouter);
+
+const promotionFeesRouter = Router();
+
+promotionFeesRouter.get("/", adminPromotionFeesController.get);
+promotionFeesRouter.patch(
+  "/",
+  validate({ body: PromotionFeesSettingsPartialSchema }),
+  adminPromotionFeesController.update,
+);
+
+router.use("/promotion-fees", promotionFeesRouter);
 
 router.get("/", adminPlatformSettingsController.list);
 router.get("/:key", validate({ params: AdminPlatformSettingKeyParamSchema }), adminPlatformSettingsController.findOne);

@@ -3,6 +3,7 @@ import { catchAsync } from "@/core/utils/catch-async";
 import { ErrorDefinitions } from "@/common";
 import {
   PLATFORM_SETTING_SCHEMAS,
+  PromotionFeesSettingsPartialSchema,
   isPlatformSettingKey,
 } from "@modules/platform-settings/platform-settings.registry";
 
@@ -13,7 +14,7 @@ export const validateAdminPlatformSettingUpdate = catchAsync(async (req, res, ne
     throw new AppError(...ErrorDefinitions.Resource.NotFound);
   }
 
-  const schema = PLATFORM_SETTING_SCHEMAS[key].partial();
+  const schema = key === "promotion_fees" ? PromotionFeesSettingsPartialSchema : PLATFORM_SETTING_SCHEMAS[key].partial();
   const result = schema.safeParse(req.body);
 
   if (!result.success) {

@@ -20,6 +20,7 @@ import { conversationRoutes } from "@modules/conversation";
 import { landingRoutes } from "@modules/landing";
 import { landingControllerInstance } from "@modules/landing/landing.controller";
 import { marketPriceRoutes } from "@modules/market-price";
+import { listingPromotionRoutes } from "@modules/listing-promotion";
 
 const rootRouter = Router();
 
@@ -44,6 +45,9 @@ rootRouter.use("/categories", categoryRoutes);
 // ─── Classified ads & owner products (legacy: advertisements / properties) ───
 rootRouter.use("/classified-listings", classifiedListingRoutes);
 rootRouter.use("/owner-products", ownerProductRoutes);
+
+// ─── Listing promotions (upgrade, discount, quick sale, special sale) ────────
+rootRouter.use("/listing-promotions", listingPromotionRoutes);
 
 // ─── Events (legacy: agricultural calendar) ──────────────────────────────────
 rootRouter.use("/events", eventRoutes);

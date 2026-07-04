@@ -25,14 +25,155 @@ export const ListingExpirySettingsSchema = z.object({
 
 export type ListingExpirySettings = z.infer<typeof ListingExpirySettingsSchema>;
 
-export const PromotionFeesSettingsSchema = z.object({
-  classifiedFeaturedFee: z.coerce.number().min(0).default(0),
-  ownerProductFeaturedFee: z.coerce.number().min(0).default(0),
-  classifiedBoostFee: z.coerce.number().min(0).default(0),
-  ownerProductBoostFee: z.coerce.number().min(0).default(0),
-  landingBannerPlacementFee: z.coerce.number().min(0).default(0),
-  currency: z.string().trim().length(3).default("IRR"),
+export const PromotionFeeQuoteSchema = z
+  .object({
+    amount: z.coerce.number().min(0),
+    listAmount: z.coerce.number().min(0).optional().nullable(),
+  })
+  .refine((data) => data.listAmount == null || data.listAmount >= data.amount, {
+    message: "قیمت اصلی باید بزرگتر یا مساوی قیمت با تخفیف باشد.",
+  });
+
+export type PromotionFeeQuote = z.infer<typeof PromotionFeeQuoteSchema>;
+
+export const PromotionFeeQuotePartialSchema = z
+  .object({
+    amount: z.coerce.number().min(0).optional(),
+    listAmount: z.coerce.number().min(0).optional().nullable(),
+  })
+  .refine((data) => data.listAmount == null || data.amount == null || data.listAmount >= data.amount, {
+    message: "قیمت اصلی باید بزرگتر یا مساوی قیمت با تخفیف باشد.",
+  });
+
+export const SpecialSaleFeePackageSchema = z
+  .object({
+    days: z.coerce.number().int().refine((value) => [3, 5, 7].includes(value)),
+    amount: z.coerce.number().min(0),
+    listAmount: z.coerce.number().min(0).optional().nullable(),
+  })
+  .refine((data) => data.listAmount == null || data.listAmount >= data.amount, {
+    message: "قیمت اصلی باید بزرگتر یا مساوی قیمت با تخفیف باشد.",
+  });
+
+export type SpecialSaleFeePackage = z.infer<typeof SpecialSaleFeePackageSchema>;
+
+export const SpecialSaleFeePackagePartialSchema = z
+  .object({
+    days: z.coerce.number().int().refine((value) => [3, 5, 7].includes(value)),
+    amount: z.coerce.number().min(0).optional(),
+    listAmount: z.coerce.number().min(0).optional().nullable(),
+  })
+  .refine((data) => data.listAmount == null || data.amount == null || data.listAmount >= data.amount, {
+    message: "قیمت اصلی باید بزرگتر یا مساوی قیمت با تخفیف باشد.",
+  });
+
+export const ListingEntityPromotionFeesSchema = z.object({
+  upgrade: PromotionFeeQuoteSchema.default({ amount: 50_000, listAmount: 100_000 }),
+  discount: PromotionFeeQuoteSchema.default({ amount: 50_000, listAmount: 100_000 }),
+  quickSale: PromotionFeeQuoteSchema.default({ amount: 96_000, listAmount: 120_000 }),
+  specialSalePerDay: PromotionFeeQuoteSchema.default({ amount: 50_000, listAmount: 50_000 }),
+  specialSalePackages: z
+    .array(SpecialSaleFeePackageSchema)
+    .default([
+      { days: 3, amount: 150_000, listAmount: 150_000 },
+      { days: 5, amount: 200_000, listAmount: 250_000 },
+      { days: 7, amount: 245_000, listAmount: 350_000 },
+    ]),
 });
+
+export type ListingEntityPromotionFees = z.infer<typeof ListingEntityPromotionFeesSchema>;
+
+export const ListingEntityPromotionFeesPartialSchema = z.object({
+  upgrade: PromotionFeeQuotePartialSchema.optional(),
+  discount: PromotionFeeQuotePartialSchema.optional(),
+  quickSale: PromotionFeeQuotePartialSchema.optional(),
+  specialSalePerDay: PromotionFeeQuotePartialSchema.optional(),
+  specialSalePackages: z.array(SpecialSaleFeePackagePartialSchema).optional(),
+});
+
+export const PromotionFeesSettingsPartialSchema = z.object({
+  currency: z.string().trim().length(3).optional(),
+  classified: ListingEntityPromotionFeesPartialSchema.optional(),
+  ownerProduct: ListingEntityPromotionFeesPartialSchema.optional(),
+  landingBannerPlacementFee: z.coerce.number().min(0).optional(),
+});
+
+export type PromotionFeesSettingsPartial = z.infer<typeof PromotionFeesSettingsPartialSchema>;
+
+const DEFAULT_LISTING_ENTITY_PROMOTION_FEES = ListingEntityPromotionFeesSchema.parse({});
+
+function normalizeSpecialSalePerDayValue(value: unknown): PromotionFeeQuote {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return { amount: value, listAmount: value };
+  }
+
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    return {
+      amount: Number(record.amount ?? 0),
+      listAmount: record.listAmount == null ? null : Number(record.listAmount),
+    };
+  }
+
+  return { amount: 50_000, listAmount: 50_000 };
+}
+
+function normalizeListingEntityPromotionFeesValue(entity: unknown): unknown {
+  if (!entity || typeof entity !== "object" || Array.isArray(entity)) return entity;
+
+  const record = entity as Record<string, unknown>;
+  return {
+    ...record,
+    specialSalePerDay: normalizeSpecialSalePerDayValue(record.specialSalePerDay),
+  };
+}
+
+export function normalizePromotionFeesValue(value: unknown): unknown {
+  const coerced = coercePlatformSettingValue(value);
+  if (!coerced || typeof coerced !== "object" || Array.isArray(coerced)) {
+    return coerced;
+  }
+
+  const record = coerced as Record<string, unknown>;
+
+  if (record.classified && record.ownerProduct) {
+    return {
+      ...record,
+      classified: normalizeListingEntityPromotionFeesValue(record.classified),
+      ownerProduct: normalizeListingEntityPromotionFeesValue(record.ownerProduct),
+    };
+  }
+
+  const classifiedFeatured = Number(record.classifiedFeaturedFee ?? 50_000);
+  const ownerFeatured = Number(record.ownerProductFeaturedFee ?? 50_000);
+  const classifiedBoost = Number(record.classifiedBoostFee ?? 96_000);
+  const ownerBoost = Number(record.ownerProductBoostFee ?? 96_000);
+
+  const buildEntityFees = (featured: number, boost: number) => ({
+    upgrade: { amount: featured, listAmount: featured > 0 ? featured * 2 : 100_000 },
+    discount: { amount: featured, listAmount: featured > 0 ? featured * 2 : 100_000 },
+    quickSale: { amount: boost, listAmount: boost > 0 ? Math.round(boost * 1.25) : 120_000 },
+    specialSalePerDay: { amount: 50_000, listAmount: 50_000 },
+    specialSalePackages: DEFAULT_LISTING_ENTITY_PROMOTION_FEES.specialSalePackages,
+  });
+
+  return {
+    currency: record.currency ?? "IRR",
+    landingBannerPlacementFee: record.landingBannerPlacementFee ?? 0,
+    classified: buildEntityFees(classifiedFeatured, classifiedBoost),
+    ownerProduct: buildEntityFees(ownerFeatured, ownerBoost),
+  };
+}
+
+export const PromotionFeesSettingsSchema = z.preprocess(
+  normalizePromotionFeesValue,
+  z.object({
+    currency: z.string().trim().length(3).default("IRR"),
+    classified: ListingEntityPromotionFeesSchema.default(DEFAULT_LISTING_ENTITY_PROMOTION_FEES),
+    ownerProduct: ListingEntityPromotionFeesSchema.default(DEFAULT_LISTING_ENTITY_PROMOTION_FEES),
+    landingBannerPlacementFee: z.coerce.number().min(0).default(0),
+  }),
+);
 
 export type PromotionFeesSettings = z.infer<typeof PromotionFeesSettingsSchema>;
 

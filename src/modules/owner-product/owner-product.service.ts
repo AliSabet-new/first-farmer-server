@@ -6,6 +6,12 @@ import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { LocationService, locationServiceInstance } from "@modules/location";
+import {
+  activeSpecialSaleWhere,
+  enrichListingPromotion,
+  excludeActiveSpecialSaleWhere,
+  quickSaleWhere,
+} from "@modules/listing-promotion";
 
 import { OWNER_PRODUCT_DETAIL_SELECT, OWNER_PRODUCT_LIST_SELECT } from "@modules/owner-product/owner-product.constants";
 import type {
@@ -36,9 +42,10 @@ export class OwnerProductService {
   ) {}
 
   async listFeed(query: OwnerProductFeedQuerySchemaType) {
-    const { page, limit, sort, search, categoryId, provinceId, cityId, publishedWithin } = query;
+    const { page, limit, sort, search, categoryId, provinceId, cityId, publishedWithin, promotion } = query;
     const offset = page * limit;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    const now = new Date();
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
@@ -48,6 +55,9 @@ export class OwnerProductService {
       cityId ? eq(ownerProductRegistrations.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
       publishedWithinWhere(ownerProductRegistrations.publishedAt, publishedWithin),
+      promotion === "quick_sale"
+        ? quickSaleWhere(ownerProductRegistrations)
+        : excludeActiveSpecialSaleWhere(ownerProductRegistrations, now),
     );
 
     const orderBy =
@@ -82,10 +92,12 @@ export class OwnerProductService {
 
   async listRecentForLanding(limit = 8) {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    const now = new Date();
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
+      excludeActiveSpecialSaleWhere(ownerProductRegistrations, now),
     );
 
     const rows = await this.db.instance
@@ -108,11 +120,43 @@ export class OwnerProductService {
           ),
         ),
       )
-      .orderBy(
-        desc(ownerProductRegistrations.updatedAt),
-        desc(ownerProductRegistrations.publishedAt),
-        desc(ownerProductRegistrations.id),
+      .orderBy(desc(ownerProductRegistrations.publishedAt), desc(ownerProductRegistrations.id))
+      .limit(limit);
+
+    return this.packLandingList(rows);
+  }
+
+  async listSpecialSalesForLanding(limit = 12) {
+    const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    const now = new Date();
+
+    const where = mergeWhere(
+      publishableFeedWhere(ownerProductRegistrations),
+      listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
+      activeSpecialSaleWhere(ownerProductRegistrations, now),
+    );
+
+    const rows = await this.db.instance
+      .select(OWNER_PRODUCT_LIST_SELECT)
+      .from(ownerProductRegistrations)
+      .where(
+        and(
+          where,
+          exists(
+            this.db.instance
+              .select({ id: ownerProductRegistrationMedia.id })
+              .from(ownerProductRegistrationMedia)
+              .where(
+                and(
+                  eq(ownerProductRegistrationMedia.registrationId, ownerProductRegistrations.id),
+                  eq(ownerProductRegistrationMedia.mediaKind, "IMAGE"),
+                  isNull(ownerProductRegistrationMedia.deletedAt),
+                ),
+              ),
+          ),
+        ),
       )
+      .orderBy(asc(ownerProductRegistrations.promotionUntil), desc(ownerProductRegistrations.id))
       .limit(limit);
 
     return this.packLandingList(rows);
@@ -368,13 +412,13 @@ export class OwnerProductService {
     return rows.map((row) => {
       const cover = covers.get(row.id);
       const location = row.cityId != null ? labels.get(row.cityId) : undefined;
-      return {
+      return enrichListingPromotion({
         ...row,
         coverImage: cover?.filePath ?? null,
         cityName: location?.cityName ?? null,
         provinceName: location?.provinceName ?? null,
         locationLabel: location?.label ?? null,
-      };
+      });
     });
   }
 
