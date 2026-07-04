@@ -1,0 +1,110 @@
+import { z } from "zod";
+
+import { MARKET_PRICE_SOURCES, PRICE_UNITS } from "@/config/schema/enums";
+
+import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
+import { LandingMarketPricesSettingsSchema } from "@modules/platform-settings/platform-settings.registry";
+
+export const AdminMarketPriceHubBodySchema = z.object({
+  name: z.string().trim().min(1).max(150),
+  slug: z.string().trim().min(1).max(150).optional(),
+  provinceId: z.coerce.number().int().positive().optional().nullable(),
+  cityId: z.coerce.number().int().positive().optional().nullable(),
+  publishDeadline: z.coerce.date().optional().nullable(),
+  sortOrder: z.coerce.number().int().min(0).default(0),
+  isActive: z.coerce.boolean().default(true),
+});
+
+export const AdminMarketPriceHubUpdateSchema = AdminMarketPriceHubBodySchema.partial();
+
+export const AdminMarketPriceCommodityBodySchema = z.object({
+  name: z.string().trim().min(1).max(150),
+  slug: z.string().trim().min(1).max(150).optional(),
+  parentId: z.coerce.number().int().positive().optional().nullable(),
+  categoryId: z.coerce.number().int().positive().optional().nullable(),
+  unit: z.enum(PRICE_UNITS).default("KG"),
+  sortOrder: z.coerce.number().int().min(0).default(0),
+  isActive: z.coerce.boolean().default(true),
+});
+
+export const AdminMarketPriceCommodityUpdateSchema = AdminMarketPriceCommodityBodySchema.partial();
+
+export const AdminMarketPriceVariantBodySchema = z.object({
+  commodityId: z.coerce.number().int().positive(),
+  name: z.string().trim().min(1).max(100),
+  slug: z.string().trim().min(1).max(100).optional(),
+  qualityGrade: z.string().trim().max(50).optional().nullable(),
+  packagingType: z.string().trim().max(50).optional().nullable(),
+  sortOrder: z.coerce.number().int().min(0).default(0),
+  isActive: z.coerce.boolean().default(true),
+});
+
+export const AdminMarketPriceVariantUpdateSchema = AdminMarketPriceVariantBodySchema.partial().omit({
+  commodityId: true,
+});
+
+export const AdminMarketPriceHubIdParamSchema = z.object({
+  hubId: z.coerce.number().int().positive(),
+});
+
+export const AdminMarketPriceTrackedItemBodySchema = z.object({
+  commodityId: z.coerce.number().int().positive(),
+  variantId: z.coerce.number().int().positive().optional().nullable(),
+  displayOrder: z.coerce.number().int().min(0).default(0),
+  isFeatured: z.coerce.boolean().default(false),
+});
+
+export const AdminMarketPriceTrackedItemUpdateSchema = AdminMarketPriceTrackedItemBodySchema.partial().omit({
+  commodityId: true,
+});
+
+export const AdminMarketPriceSnapshotBodySchema = z.object({
+  hubId: z.coerce.number().int().positive(),
+  commodityId: z.coerce.number().int().positive(),
+  variantId: z.coerce.number().int().positive().optional().nullable(),
+  minPrice: z.coerce.number().min(0),
+  maxPrice: z.coerce.number().min(0),
+  referencePrice: z.coerce.number().min(0).optional().nullable(),
+  effectiveDate: z.coerce.date(),
+  source: z.enum(MARKET_PRICE_SOURCES).default("MANUAL"),
+  note: z.string().trim().max(1000).optional().nullable(),
+});
+
+export const AdminMarketPriceSnapshotUpdateSchema = AdminMarketPriceSnapshotBodySchema.partial().omit({
+  hubId: true,
+  commodityId: true,
+  variantId: true,
+});
+
+export const AdminMarketPriceSnapshotListQuerySchema = z.object({
+  hubId: z.coerce.number().int().positive().optional(),
+  commodityId: z.coerce.number().int().positive().optional(),
+  variantId: z.coerce.number().int().positive().optional(),
+  page: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const AdminMarketPriceCommodityListQuerySchema = z.object({
+  parentId: z.coerce.number().int().positive().optional(),
+  q: z.string().trim().max(150).optional(),
+  page: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+export const AdminLandingMarketPricesConfigSchema = LandingMarketPricesSettingsSchema.partial();
+
+export type AdminMarketPriceHubBodyType = z.infer<typeof AdminMarketPriceHubBodySchema>;
+export type AdminMarketPriceHubUpdateType = z.infer<typeof AdminMarketPriceHubUpdateSchema>;
+export type AdminMarketPriceCommodityBodyType = z.infer<typeof AdminMarketPriceCommodityBodySchema>;
+export type AdminMarketPriceCommodityUpdateType = z.infer<typeof AdminMarketPriceCommodityUpdateSchema>;
+export type AdminMarketPriceVariantBodyType = z.infer<typeof AdminMarketPriceVariantBodySchema>;
+export type AdminMarketPriceVariantUpdateType = z.infer<typeof AdminMarketPriceVariantUpdateSchema>;
+export type AdminMarketPriceTrackedItemBodyType = z.infer<typeof AdminMarketPriceTrackedItemBodySchema>;
+export type AdminMarketPriceTrackedItemUpdateType = z.infer<typeof AdminMarketPriceTrackedItemUpdateSchema>;
+export type AdminMarketPriceSnapshotBodyType = z.infer<typeof AdminMarketPriceSnapshotBodySchema>;
+export type AdminMarketPriceSnapshotUpdateType = z.infer<typeof AdminMarketPriceSnapshotUpdateSchema>;
+export type AdminMarketPriceSnapshotListQueryType = z.infer<typeof AdminMarketPriceSnapshotListQuerySchema>;
+export type AdminMarketPriceCommodityListQueryType = z.infer<typeof AdminMarketPriceCommodityListQuerySchema>;
+export type AdminLandingMarketPricesConfigType = z.infer<typeof AdminLandingMarketPricesConfigSchema>;
+
+export { AdminIntIdParamSchema };

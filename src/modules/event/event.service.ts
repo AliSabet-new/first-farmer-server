@@ -1,6 +1,6 @@
-import { and, asc, count, eq, gt, isNull } from "drizzle-orm";
+import { and, asc, count, eq, exists, gt, isNull } from "drizzle-orm";
 
-import { events } from "@/config";
+import { eventMedia, events } from "@/config";
 import { ErrorDefinitions } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -49,6 +49,46 @@ export class EventService {
       }),
       pagination: buildPagePagination(page, limit, total),
     };
+  }
+
+  async listRecentForLanding(limit = 4) {
+    const now = new Date();
+
+    const rows = await this.db.instance
+      .select(EVENT_LIST_SELECT)
+      .from(events)
+      .where(
+        and(
+          isNull(events.deletedAt),
+          gt(events.startsAt, now),
+          exists(
+            this.db.instance
+              .select({ id: eventMedia.id })
+              .from(eventMedia)
+              .where(
+                and(
+                  eq(eventMedia.eventId, events.id),
+                  eq(eventMedia.mediaKind, "IMAGE"),
+                  isNull(eventMedia.deletedAt),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(asc(events.startsAt), asc(events.id))
+      .limit(limit);
+
+    const covers = await fetchEventCoverMap(
+      this.db.instance,
+      rows.map((row) => row.id),
+    );
+
+    return rows
+      .map((row) => ({
+        ...row,
+        coverImage: covers.get(row.id)?.filePath ?? null,
+      }))
+      .filter((row) => Boolean(row.coverImage?.trim()));
   }
 
   async getPublic(id: number) {

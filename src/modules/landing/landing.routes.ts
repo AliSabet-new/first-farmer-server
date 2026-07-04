@@ -10,5 +10,31 @@ const router = Router();
 router.get("/", validate({ query: LandingQuerySchema }), landingControllerInstance.getHome);
 router.get("/counts", landingControllerInstance.getCounts);
 router.get("/banners", landingControllerInstance.getBanners);
+router.get("/promo-banners", landingControllerInstance.getPromoBanners);
+router.get("/about", landingControllerInstance.getAbout);
+router.get("/market-prices", landingControllerInstance.getMarketPrices);
+router.get(
+  "/owner-products",
+  validate({ query: LandingQuerySchema.pick({ ownerProductLimit: true }) }),
+  landingControllerInstance.getOwnerProducts,
+);
+router.get(
+  "/ads",
+  validate({ query: LandingQuerySchema.pick({ classifiedLimit: true }) }),
+  landingControllerInstance.getAds,
+);
+router.get("/map-promo", landingControllerInstance.getMapPromo);
+router.get("/services", landingControllerInstance.getServices);
+router.get("/media", landingControllerInstance.getMedia);
+router.get(
+  "/news",
+  validate({ query: LandingQuerySchema.pick({ articleLimit: true }) }),
+  landingControllerInstance.getNews,
+);
+router.get(
+  "/events",
+  validate({ query: LandingQuerySchema.pick({ eventLimit: true }) }),
+  landingControllerInstance.getEvents,
+);
 
 export { router as landingRoutes };

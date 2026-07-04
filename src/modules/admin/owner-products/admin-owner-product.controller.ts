@@ -2,10 +2,7 @@ import { ApiResponse, catchAsync } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
-import {
-  AdminOwnerProductService,
-  adminOwnerProductService,
-} from "@modules/admin/owner-products/admin-owner-product.service";
+import { AdminOwnerProductService, adminOwnerProductService } from "@modules/admin/owner-products/admin-owner-product.service";
 
 import type {
   AdminOwnerProductListQueryType,

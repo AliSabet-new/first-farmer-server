@@ -16,6 +16,7 @@ import type {
 } from "@modules/owner-product/owner-product.dto";
 import {
   fetchOwnerProductCoverMap,
+  fetchOwnerProductHasVideoSet,
   fetchOwnerProductMediaList,
   replaceOwnerProductMedia,
 } from "@modules/listing/listing-media.utils";
@@ -26,7 +27,6 @@ import {
   publishableFeedWhere,
   publishedWithinWhere,
 } from "@modules/listing/listing-feed.utils";
-import { shuffleTake, tehranRecentCreatedWhere } from "@modules/listing/listing-landing.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 
 export class OwnerProductService {
@@ -66,7 +66,11 @@ export class OwnerProductService {
       .leftJoin(cities, eq(ownerProductRegistrations.cityId, cities.id));
 
     const [rows, [{ total }]] = await Promise.all([
-      baseQuery.where(where).orderBy(...orderBy).limit(limit).offset(offset),
+      baseQuery
+        .where(where)
+        .orderBy(...orderBy)
+        .limit(limit)
+        .offset(offset),
       countQuery.where(where),
     ]);
 
@@ -82,10 +86,7 @@ export class OwnerProductService {
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
-      tehranRecentCreatedWhere(ownerProductRegistrations.createdAt),
     );
-
-    const candidateLimit = Math.max(limit * 4, 32);
 
     const rows = await this.db.instance
       .select(OWNER_PRODUCT_LIST_SELECT)
@@ -100,20 +101,21 @@ export class OwnerProductService {
               .where(
                 and(
                   eq(ownerProductRegistrationMedia.registrationId, ownerProductRegistrations.id),
+                  eq(ownerProductRegistrationMedia.mediaKind, "IMAGE"),
                   isNull(ownerProductRegistrationMedia.deletedAt),
                 ),
               ),
           ),
         ),
       )
-      .orderBy(desc(ownerProductRegistrations.publishedAt), desc(ownerProductRegistrations.id))
-      .limit(candidateLimit);
+      .orderBy(
+        desc(ownerProductRegistrations.updatedAt),
+        desc(ownerProductRegistrations.publishedAt),
+        desc(ownerProductRegistrations.id),
+      )
+      .limit(limit);
 
-    const packed = await this.packList(rows);
-    return shuffleTake(
-      packed.filter((row) => row.coverImage != null),
-      limit,
-    );
+    return this.packLandingList(rows);
   }
 
   async countApprovedPublic() {
@@ -123,10 +125,7 @@ export class OwnerProductService {
       listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
     );
 
-    const [{ total }] = await this.db.instance
-      .select({ total: count() })
-      .from(ownerProductRegistrations)
-      .where(where);
+    const [{ total }] = await this.db.instance.select({ total: count() }).from(ownerProductRegistrations).where(where);
 
     return total;
   }
@@ -337,9 +336,29 @@ export class OwnerProductService {
     return row;
   }
 
+  private async packLandingList<T extends { id: number; cityId: number | null }>(rows: T[]) {
+    const [packed, hasVideoSet] = await Promise.all([
+      this.packList(rows),
+      fetchOwnerProductHasVideoSet(
+        this.db.instance,
+        rows.map((row) => row.id),
+      ),
+    ]);
+
+    return packed
+      .filter((row) => row.coverImage != null)
+      .map((row) => ({
+        ...row,
+        hasVideo: hasVideoSet.has(row.id),
+      }));
+  }
+
   private async packList<T extends { id: number; cityId: number | null }>(rows: T[]) {
     const [covers, labels] = await Promise.all([
-      fetchOwnerProductCoverMap(this.db.instance, rows.map((r) => r.id)),
+      fetchOwnerProductCoverMap(
+        this.db.instance,
+        rows.map((r) => r.id),
+      ),
       this.location.getLabelsByCityIds(
         this.db.instance,
         rows.map((r) => r.cityId).filter((id): id is number => id != null),

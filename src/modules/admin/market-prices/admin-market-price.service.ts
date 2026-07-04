@@ -1,0 +1,540 @@
+import { and, asc, count, desc, eq, isNull, like, or, sql } from "drizzle-orm";
+
+import {
+  marketHubs,
+  marketHubTrackedItems,
+  marketPriceSnapshots,
+  priceCommodities,
+  priceCommodityVariants,
+} from "@/config";
+import { slugify } from "@/common/utils/slug";
+import { createError, createErrorWithMessage, Errors, patchPayload, toDecimalString } from "@/common";
+import { DBService, dbServiceInstance } from "@/core";
+
+import { AdminUtils } from "@modules/admin/admin.utils";
+import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import type {
+  AdminLandingMarketPricesConfigType,
+  AdminMarketPriceCommodityBodyType,
+  AdminMarketPriceCommodityListQueryType,
+  AdminMarketPriceCommodityUpdateType,
+  AdminMarketPriceHubBodyType,
+  AdminMarketPriceHubUpdateType,
+  AdminMarketPriceSnapshotBodyType,
+  AdminMarketPriceSnapshotListQueryType,
+  AdminMarketPriceSnapshotUpdateType,
+  AdminMarketPriceTrackedItemBodyType,
+  AdminMarketPriceTrackedItemUpdateType,
+  AdminMarketPriceVariantBodyType,
+  AdminMarketPriceVariantUpdateType,
+} from "@modules/admin/market-prices/admin-market-price.dto";
+
+type ImagePayload = { icon?: string | null };
+
+export class AdminMarketPriceService {
+  constructor(private readonly db: DBService) {}
+
+  // ── Landing config ─────────────────────────────────────────────────────────
+
+  async getLandingConfig() {
+    return platformSettingsServiceInstance.getRecord("landing_market_prices");
+  }
+
+  async updateLandingConfig(data: AdminLandingMarketPricesConfigType, updatedBy: number) {
+    return platformSettingsServiceInstance.update("landing_market_prices", data, updatedBy);
+  }
+
+  // ── Hubs ───────────────────────────────────────────────────────────────────
+
+  async listHubs() {
+    return this.db.instance
+      .select()
+      .from(marketHubs)
+      .where(isNull(marketHubs.deletedAt))
+      .orderBy(asc(marketHubs.sortOrder), asc(marketHubs.id));
+  }
+
+  async getHub(id: number) {
+    const [row] = await this.db.instance
+      .select()
+      .from(marketHubs)
+      .where(and(eq(marketHubs.id, id), isNull(marketHubs.deletedAt)))
+      .limit(1);
+
+    if (!row) throw createError(Errors.NotFound);
+    return row;
+  }
+
+  async createHub(data: AdminMarketPriceHubBodyType) {
+    const slug = await this.resolveUniqueHubSlug(data.slug ?? data.name);
+
+    const [inserted] = await this.db.instance
+      .insert(marketHubs)
+      .values({
+        name: data.name,
+        slug,
+        provinceId: data.provinceId ?? null,
+        cityId: data.cityId ?? null,
+        publishDeadline: data.publishDeadline ?? null,
+        sortOrder: data.sortOrder ?? 0,
+        isActive: data.isActive ?? true,
+      })
+      .$returningId();
+
+    return this.getHub(inserted.id);
+  }
+
+  async updateHub(id: number, data: AdminMarketPriceHubUpdateType) {
+    await this.getHub(id);
+
+    const payload: Record<string, unknown> = patchPayload({
+      name: data.name,
+      provinceId: data.provinceId,
+      cityId: data.cityId,
+      publishDeadline: data.publishDeadline,
+      sortOrder: data.sortOrder,
+      isActive: data.isActive,
+    });
+
+    if (data.slug || data.name) {
+      payload.slug = await this.resolveUniqueHubSlug(data.slug ?? data.name!, id);
+    }
+
+    if (Object.keys(payload).length > 0) {
+      await this.db.instance.update(marketHubs).set(payload).where(eq(marketHubs.id, id));
+    }
+
+    return this.getHub(id);
+  }
+
+  async deleteHub(id: number) {
+    await this.getHub(id);
+    await this.db.instance
+      .update(marketHubs)
+      .set({ deletedAt: new Date(), isActive: false })
+      .where(eq(marketHubs.id, id));
+    return { id };
+  }
+
+  // ── Commodities ────────────────────────────────────────────────────────────
+
+  async listCommodities(query: AdminMarketPriceCommodityListQueryType) {
+    const { page, limit, parentId, q } = query;
+    const filters = [isNull(priceCommodities.deletedAt)];
+
+    if (parentId != null) filters.push(eq(priceCommodities.parentId, parentId));
+    if (q) filters.push(or(like(priceCommodities.name, `%${q}%`), like(priceCommodities.slug, `%${q}%`))!);
+
+    const where = and(...filters);
+
+    const [data, [{ total }]] = await Promise.all([
+      this.db.instance
+        .select()
+        .from(priceCommodities)
+        .where(where)
+        .orderBy(asc(priceCommodities.sortOrder), asc(priceCommodities.id))
+        .limit(limit)
+        .offset(page * limit),
+      this.db.instance.select({ total: count() }).from(priceCommodities).where(where),
+    ]);
+
+    return { data, pagination: AdminUtils.buildPagination(page, limit, total) };
+  }
+
+  async getCommodity(id: number) {
+    const [row] = await this.db.instance
+      .select()
+      .from(priceCommodities)
+      .where(and(eq(priceCommodities.id, id), isNull(priceCommodities.deletedAt)))
+      .limit(1);
+
+    if (!row) throw createError(Errors.NotFound);
+
+    const variants = await this.db.instance
+      .select()
+      .from(priceCommodityVariants)
+      .where(eq(priceCommodityVariants.commodityId, id))
+      .orderBy(asc(priceCommodityVariants.sortOrder));
+
+    return { ...row, variants };
+  }
+
+  async createCommodity(data: AdminMarketPriceCommodityBodyType, images: ImagePayload = {}) {
+    const slug = await this.resolveUniqueCommoditySlug(data.slug ?? data.name);
+
+    const [inserted] = await this.db.instance
+      .insert(priceCommodities)
+      .values({
+        name: data.name,
+        slug,
+        parentId: data.parentId ?? null,
+        categoryId: data.categoryId ?? null,
+        icon: images.icon ?? null,
+        unit: data.unit ?? "KG",
+        sortOrder: data.sortOrder ?? 0,
+        isActive: data.isActive ?? true,
+      })
+      .$returningId();
+
+    return this.getCommodity(inserted.id);
+  }
+
+  async updateCommodity(id: number, data: AdminMarketPriceCommodityUpdateType, images: ImagePayload = {}) {
+    await this.getCommodity(id);
+
+    const payload: Record<string, unknown> = patchPayload({
+      name: data.name,
+      parentId: data.parentId,
+      categoryId: data.categoryId,
+      unit: data.unit,
+      sortOrder: data.sortOrder,
+      isActive: data.isActive,
+      icon: images.icon,
+    });
+
+    if (data.slug || data.name) {
+      payload.slug = await this.resolveUniqueCommoditySlug(data.slug ?? data.name!, id);
+    }
+
+    if (Object.keys(payload).length > 0) {
+      await this.db.instance.update(priceCommodities).set(payload).where(eq(priceCommodities.id, id));
+    }
+
+    return this.getCommodity(id);
+  }
+
+  async deleteCommodity(id: number) {
+    await this.getCommodity(id);
+    await this.db.instance
+      .update(priceCommodities)
+      .set({ deletedAt: new Date(), isActive: false })
+      .where(eq(priceCommodities.id, id));
+    return { id };
+  }
+
+  // ── Variants ─────────────────────────────────────────────────────────────────
+
+  async createVariant(data: AdminMarketPriceVariantBodyType) {
+    await this.getCommodity(data.commodityId);
+    const slug = await this.resolveUniqueVariantSlug(data.commodityId, data.slug ?? data.name);
+
+    const [inserted] = await this.db.instance
+      .insert(priceCommodityVariants)
+      .values({
+        commodityId: data.commodityId,
+        name: data.name,
+        slug,
+        qualityGrade: data.qualityGrade ?? null,
+        packagingType: data.packagingType ?? null,
+        sortOrder: data.sortOrder ?? 0,
+        isActive: data.isActive ?? true,
+      })
+      .$returningId();
+
+    const [row] = await this.db.instance
+      .select()
+      .from(priceCommodityVariants)
+      .where(eq(priceCommodityVariants.id, inserted.id))
+      .limit(1);
+
+    return row;
+  }
+
+  async updateVariant(id: number, data: AdminMarketPriceVariantUpdateType) {
+    const [current] = await this.db.instance
+      .select()
+      .from(priceCommodityVariants)
+      .where(eq(priceCommodityVariants.id, id))
+      .limit(1);
+
+    if (!current) throw createError(Errors.NotFound);
+
+    const payload: Record<string, unknown> = patchPayload({
+      name: data.name,
+      qualityGrade: data.qualityGrade,
+      packagingType: data.packagingType,
+      sortOrder: data.sortOrder,
+      isActive: data.isActive,
+    });
+
+    if (data.slug || data.name) {
+      payload.slug = await this.resolveUniqueVariantSlug(current.commodityId, data.slug ?? data.name!, id);
+    }
+
+    if (Object.keys(payload).length > 0) {
+      await this.db.instance.update(priceCommodityVariants).set(payload).where(eq(priceCommodityVariants.id, id));
+    }
+
+    const [row] = await this.db.instance
+      .select()
+      .from(priceCommodityVariants)
+      .where(eq(priceCommodityVariants.id, id))
+      .limit(1);
+
+    return row!;
+  }
+
+  async deleteVariant(id: number) {
+    await this.db.instance.delete(priceCommodityVariants).where(eq(priceCommodityVariants.id, id));
+    return { id };
+  }
+
+  // ── Tracked items ──────────────────────────────────────────────────────────
+
+  async listTrackedItems(hubId: number) {
+    await this.getHub(hubId);
+
+    return this.db.instance
+      .select({
+        id: marketHubTrackedItems.id,
+        hubId: marketHubTrackedItems.hubId,
+        commodityId: marketHubTrackedItems.commodityId,
+        variantId: marketHubTrackedItems.variantId,
+        displayOrder: marketHubTrackedItems.displayOrder,
+        isFeatured: marketHubTrackedItems.isFeatured,
+        commodityName: priceCommodities.name,
+        commodityIcon: priceCommodities.icon,
+        variantName: priceCommodityVariants.name,
+      })
+      .from(marketHubTrackedItems)
+      .innerJoin(priceCommodities, eq(priceCommodities.id, marketHubTrackedItems.commodityId))
+      .leftJoin(priceCommodityVariants, eq(priceCommodityVariants.id, marketHubTrackedItems.variantId))
+      .where(eq(marketHubTrackedItems.hubId, hubId))
+      .orderBy(desc(marketHubTrackedItems.isFeatured), asc(marketHubTrackedItems.displayOrder));
+  }
+
+  async createTrackedItem(hubId: number, data: AdminMarketPriceTrackedItemBodyType) {
+    await this.getHub(hubId);
+    await this.getCommodity(data.commodityId);
+
+    if (data.variantId != null) {
+      const [variant] = await this.db.instance
+        .select({ id: priceCommodityVariants.id })
+        .from(priceCommodityVariants)
+        .where(and(eq(priceCommodityVariants.id, data.variantId), eq(priceCommodityVariants.commodityId, data.commodityId)))
+        .limit(1);
+
+      if (!variant) throw createErrorWithMessage(Errors.BadRequest, "واریانت انتخاب‌شده معتبر نیست.");
+    }
+
+    try {
+      const [inserted] = await this.db.instance
+        .insert(marketHubTrackedItems)
+        .values({
+          hubId,
+          commodityId: data.commodityId,
+          variantId: data.variantId ?? null,
+          displayOrder: data.displayOrder ?? 0,
+          isFeatured: data.isFeatured ?? false,
+        })
+        .$returningId();
+
+      const rows = await this.listTrackedItems(hubId);
+      return rows.find((row) => row.id === inserted.id)!;
+    } catch {
+      throw createErrorWithMessage(Errors.Conflict, "این محصول قبلاً برای این میدان ثبت شده است.");
+    }
+  }
+
+  async updateTrackedItem(id: number, data: AdminMarketPriceTrackedItemUpdateType) {
+    const [current] = await this.db.instance
+      .select()
+      .from(marketHubTrackedItems)
+      .where(eq(marketHubTrackedItems.id, id))
+      .limit(1);
+
+    if (!current) throw createError(Errors.NotFound);
+
+    const payload = patchPayload({
+      variantId: data.variantId,
+      displayOrder: data.displayOrder,
+      isFeatured: data.isFeatured,
+    });
+
+    if (Object.keys(payload).length > 0) {
+      await this.db.instance.update(marketHubTrackedItems).set(payload).where(eq(marketHubTrackedItems.id, id));
+    }
+
+    const rows = await this.listTrackedItems(current.hubId);
+    return rows.find((row) => row.id === id)!;
+  }
+
+  async deleteTrackedItem(id: number) {
+    await this.db.instance.delete(marketHubTrackedItems).where(eq(marketHubTrackedItems.id, id));
+    return { id };
+  }
+
+  // ── Snapshots ───────────────────────────────────────────────────────────────
+
+  async listSnapshots(query: AdminMarketPriceSnapshotListQueryType) {
+    const { page, limit, hubId, commodityId, variantId } = query;
+    const filters = [];
+
+    if (hubId != null) filters.push(eq(marketPriceSnapshots.hubId, hubId));
+    if (commodityId != null) filters.push(eq(marketPriceSnapshots.commodityId, commodityId));
+    if (variantId != null) filters.push(eq(marketPriceSnapshots.variantId, variantId));
+
+    const where = filters.length > 0 ? and(...filters) : undefined;
+
+    const [data, [{ total }]] = await Promise.all([
+      this.db.instance
+        .select()
+        .from(marketPriceSnapshots)
+        .where(where)
+        .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id))
+        .limit(limit)
+        .offset(page * limit),
+      this.db.instance.select({ total: count() }).from(marketPriceSnapshots).where(where),
+    ]);
+
+    return { data, pagination: AdminUtils.buildPagination(page, limit, total) };
+  }
+
+  async upsertSnapshot(data: AdminMarketPriceSnapshotBodyType, userId?: number) {
+    await this.getHub(data.hubId);
+    await this.getCommodity(data.commodityId);
+
+    const effectiveDate =
+      data.effectiveDate instanceof Date ? data.effectiveDate : new Date(data.effectiveDate);
+
+    const values = {
+      hubId: data.hubId,
+      commodityId: data.commodityId,
+      variantId: data.variantId ?? null,
+      minPrice: toDecimalString(data.minPrice)!,
+      maxPrice: toDecimalString(data.maxPrice)!,
+      referencePrice: data.referencePrice != null ? toDecimalString(data.referencePrice)! : null,
+      effectiveDate,
+      source: data.source ?? "MANUAL",
+      note: data.note ?? null,
+      createdByUserId: userId ?? null,
+    };
+
+    await this.db.instance
+      .insert(marketPriceSnapshots)
+      .values(values)
+      .onDuplicateKeyUpdate({
+        set: {
+          minPrice: sql`VALUES(min_price)`,
+          maxPrice: sql`VALUES(max_price)`,
+          referencePrice: sql`VALUES(reference_price)`,
+          source: sql`VALUES(source)`,
+          note: sql`VALUES(note)`,
+          createdByUserId: sql`VALUES(created_by_user_id)`,
+        },
+      });
+
+    const [row] = await this.db.instance
+      .select()
+      .from(marketPriceSnapshots)
+      .where(
+        and(
+          eq(marketPriceSnapshots.hubId, data.hubId),
+          eq(marketPriceSnapshots.commodityId, data.commodityId),
+          data.variantId != null
+            ? eq(marketPriceSnapshots.variantId, data.variantId)
+            : isNull(marketPriceSnapshots.variantId),
+          eq(marketPriceSnapshots.effectiveDate, effectiveDate),
+        ),
+      )
+      .limit(1);
+
+    return row!;
+  }
+
+  async updateSnapshot(id: number, data: AdminMarketPriceSnapshotUpdateType) {
+    const [current] = await this.db.instance
+      .select()
+      .from(marketPriceSnapshots)
+      .where(eq(marketPriceSnapshots.id, id))
+      .limit(1);
+
+    if (!current) throw createError(Errors.NotFound);
+
+    const payload: Record<string, unknown> = patchPayload({
+      minPrice: data.minPrice != null ? toDecimalString(data.minPrice) : undefined,
+      maxPrice: data.maxPrice != null ? toDecimalString(data.maxPrice) : undefined,
+      referencePrice: data.referencePrice !== undefined ? toDecimalString(data.referencePrice ?? undefined) : undefined,
+      effectiveDate:
+        data.effectiveDate != null
+          ? data.effectiveDate instanceof Date
+            ? data.effectiveDate
+            : new Date(data.effectiveDate)
+          : undefined,
+      source: data.source,
+      note: data.note,
+    });
+
+    if (Object.keys(payload).length > 0) {
+      await this.db.instance.update(marketPriceSnapshots).set(payload).where(eq(marketPriceSnapshots.id, id));
+    }
+
+    const [row] = await this.db.instance
+      .select()
+      .from(marketPriceSnapshots)
+      .where(eq(marketPriceSnapshots.id, id))
+      .limit(1);
+
+    return row!;
+  }
+
+  async deleteSnapshot(id: number) {
+    await this.db.instance.delete(marketPriceSnapshots).where(eq(marketPriceSnapshots.id, id));
+    return { id };
+  }
+
+  // ── Slug helpers ───────────────────────────────────────────────────────────
+
+  private async resolveUniqueHubSlug(nameOrSlug: string, excludeId?: number) {
+    const base = slugify(nameOrSlug, "mh");
+    return this.ensureUniqueSlug(base, excludeId, async (candidate) => {
+      const [row] = await this.db.instance
+        .select({ id: marketHubs.id })
+        .from(marketHubs)
+        .where(and(eq(marketHubs.slug, candidate), isNull(marketHubs.deletedAt)))
+        .limit(1);
+      return row?.id ?? null;
+    });
+  }
+
+  private async resolveUniqueCommoditySlug(nameOrSlug: string, excludeId?: number) {
+    const base = slugify(nameOrSlug, "pc");
+    return this.ensureUniqueSlug(base, excludeId, async (candidate) => {
+      const [row] = await this.db.instance
+        .select({ id: priceCommodities.id })
+        .from(priceCommodities)
+        .where(and(eq(priceCommodities.slug, candidate), isNull(priceCommodities.deletedAt)))
+        .limit(1);
+      return row?.id ?? null;
+    });
+  }
+
+  private async resolveUniqueVariantSlug(commodityId: number, nameOrSlug: string, excludeId?: number) {
+    const base = slugify(nameOrSlug, "pv");
+    return this.ensureUniqueSlug(base, excludeId, async (candidate) => {
+      const [row] = await this.db.instance
+        .select({ id: priceCommodityVariants.id })
+        .from(priceCommodityVariants)
+        .where(and(eq(priceCommodityVariants.commodityId, commodityId), eq(priceCommodityVariants.slug, candidate)))
+        .limit(1);
+      return row?.id ?? null;
+    });
+  }
+
+  private async ensureUniqueSlug(
+    base: string,
+    excludeId: number | undefined,
+    lookup: (candidate: string) => Promise<number | null>,
+  ) {
+    let candidate = base;
+    let suffix = 1;
+
+    while (true) {
+      const existingId = await lookup(candidate);
+      if (existingId == null || existingId === excludeId) return candidate;
+      candidate = `${base}-${suffix++}`;
+    }
+  }
+}
+
+export const adminMarketPriceServiceInstance = new AdminMarketPriceService(dbServiceInstance);

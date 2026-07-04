@@ -145,10 +145,7 @@ export class AdminOwnerProductService {
       cityId ? eq(ownerProductRegistrations.cityId, cityId) : undefined,
       userId ? eq(ownerProductRegistrations.userId, userId) : undefined,
       search
-        ? or(
-            like(ownerProductRegistrations.title, `%${search}%`),
-            like(ownerProductRegistrations.description, `%${search}%`),
-          )
+        ? or(like(ownerProductRegistrations.title, `%${search}%`), like(ownerProductRegistrations.description, `%${search}%`))
         : undefined,
     );
   }

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 
 import { articles, categories, users } from "@/config";
 import { assertFound, ErrorDefinitions, patchPayload } from "@/common";
@@ -58,6 +58,26 @@ export class ArticleService {
       data: rows,
       pagination: buildPagePagination(page, limit, total),
     };
+  }
+
+  async listRecentForLanding(limit = 8) {
+    const where = mergeArticleWhere(
+      publishableArticleWhere(articles),
+      isNotNull(articles.coverImagePath),
+    );
+
+    const rows = await this.db.instance
+      .select({
+        ...ARTICLE_LIST_SELECT,
+        categoryName: categories.name,
+      })
+      .from(articles)
+      .leftJoin(categories, eq(articles.categoryId, categories.id))
+      .where(where)
+      .orderBy(desc(articles.publishedAt), desc(articles.id))
+      .limit(limit);
+
+    return rows.filter((row) => Boolean(row.coverImagePath?.trim()));
   }
 
   async getPublicById(id: number) {

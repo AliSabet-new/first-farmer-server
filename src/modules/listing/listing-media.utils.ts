@@ -20,12 +20,41 @@ export async function fetchClassifiedCoverMap(tx: DbOrTx, listingIds: number[]) 
     .orderBy(asc(classifiedListingMedia.sortOrder));
 
   for (const row of rows) {
-    if (!map.has(row.listingId)) {
+    const existing = map.get(row.listingId);
+    if (!existing) {
+      map.set(row.listingId, { filePath: row.filePath, mediaKind: row.mediaKind });
+      continue;
+    }
+
+    if (existing.mediaKind !== "IMAGE" && row.mediaKind === "IMAGE") {
       map.set(row.listingId, { filePath: row.filePath, mediaKind: row.mediaKind });
     }
   }
 
   return map;
+}
+
+export async function fetchClassifiedHasVideoSet(tx: DbOrTx, listingIds: number[]) {
+  const uniqueIds = [...new Set(listingIds.filter((id) => id > 0))];
+  const idsWithVideo = new Set<number>();
+  if (uniqueIds.length === 0) return idsWithVideo;
+
+  const rows = await tx
+    .select({ listingId: classifiedListingMedia.listingId })
+    .from(classifiedListingMedia)
+    .where(
+      and(
+        inArray(classifiedListingMedia.listingId, uniqueIds),
+        eq(classifiedListingMedia.mediaKind, "VIDEO"),
+        isNull(classifiedListingMedia.deletedAt),
+      ),
+    );
+
+  for (const row of rows) {
+    idsWithVideo.add(row.listingId);
+  }
+
+  return idsWithVideo;
 }
 
 export async function fetchClassifiedMediaList(tx: DbOrTx, listingId: number) {
@@ -68,21 +97,45 @@ export async function fetchOwnerProductCoverMap(tx: DbOrTx, registrationIds: num
       sortOrder: ownerProductRegistrationMedia.sortOrder,
     })
     .from(ownerProductRegistrationMedia)
-    .where(
-      and(
-        inArray(ownerProductRegistrationMedia.registrationId, uniqueIds),
-        isNull(ownerProductRegistrationMedia.deletedAt),
-      ),
-    )
+    .where(and(inArray(ownerProductRegistrationMedia.registrationId, uniqueIds), isNull(ownerProductRegistrationMedia.deletedAt)))
     .orderBy(asc(ownerProductRegistrationMedia.sortOrder));
 
   for (const row of rows) {
-    if (!map.has(row.registrationId)) {
+    const existing = map.get(row.registrationId);
+    if (!existing) {
+      map.set(row.registrationId, { filePath: row.filePath, mediaKind: row.mediaKind });
+      continue;
+    }
+
+    if (existing.mediaKind !== "IMAGE" && row.mediaKind === "IMAGE") {
       map.set(row.registrationId, { filePath: row.filePath, mediaKind: row.mediaKind });
     }
   }
 
   return map;
+}
+
+export async function fetchOwnerProductHasVideoSet(tx: DbOrTx, registrationIds: number[]) {
+  const uniqueIds = [...new Set(registrationIds.filter((id) => id > 0))];
+  const idsWithVideo = new Set<number>();
+  if (uniqueIds.length === 0) return idsWithVideo;
+
+  const rows = await tx
+    .select({ registrationId: ownerProductRegistrationMedia.registrationId })
+    .from(ownerProductRegistrationMedia)
+    .where(
+      and(
+        inArray(ownerProductRegistrationMedia.registrationId, uniqueIds),
+        eq(ownerProductRegistrationMedia.mediaKind, "VIDEO"),
+        isNull(ownerProductRegistrationMedia.deletedAt),
+      ),
+    );
+
+  for (const row of rows) {
+    idsWithVideo.add(row.registrationId);
+  }
+
+  return idsWithVideo;
 }
 
 export async function fetchOwnerProductMediaList(tx: DbOrTx, registrationId: number) {
@@ -94,12 +147,7 @@ export async function fetchOwnerProductMediaList(tx: DbOrTx, registrationId: num
       sortOrder: ownerProductRegistrationMedia.sortOrder,
     })
     .from(ownerProductRegistrationMedia)
-    .where(
-      and(
-        eq(ownerProductRegistrationMedia.registrationId, registrationId),
-        isNull(ownerProductRegistrationMedia.deletedAt),
-      ),
-    )
+    .where(and(eq(ownerProductRegistrationMedia.registrationId, registrationId), isNull(ownerProductRegistrationMedia.deletedAt)))
     .orderBy(asc(ownerProductRegistrationMedia.sortOrder));
 }
 

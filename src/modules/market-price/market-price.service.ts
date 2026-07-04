@@ -15,11 +15,65 @@ import {
   MARKET_HUB_SELECT,
 } from "@modules/market-price/market-price.constants";
 import type { MarketPriceLandingQuerySchemaType } from "@modules/market-price/market-price.dto";
+import {
+  type LandingMarketPricesSettings,
+  LandingMarketPricesSettingsSchema,
+} from "@modules/platform-settings/platform-settings.registry";
+import { platformSettingsServiceInstance } from "@modules/platform-settings";
 
 type SnapshotKey = string;
 
+type SnapshotRow = {
+  hubId: number;
+  commodityId: number;
+  variantId: number | null;
+  minPrice: string;
+  maxPrice: string;
+  referencePrice: string | null;
+  effectiveDate: string | Date;
+};
+
 function snapshotKey(hubId: number, commodityId: number, variantId: number | null) {
   return `${hubId}:${commodityId}:${variantId ?? 0}`;
+}
+
+function normalizeDate(value: string | Date) {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value).slice(0, 10);
+}
+
+function resolveLandingConfig(
+  query: MarketPriceLandingQuerySchemaType,
+  setting: LandingMarketPricesSettings,
+): LandingMarketPricesSettings {
+  return LandingMarketPricesSettingsSchema.parse({
+    ...setting,
+    itemsPerHub: query.itemsPerHub ?? setting.itemsPerHub,
+    hubIds:
+      setting.hubIds.length > 0
+        ? setting.hubIds
+        : [],
+  });
+}
+
+function pickRecentSnapshots(rows: SnapshotRow[], key: SnapshotKey, limit = 2) {
+  const picked: SnapshotRow[] = [];
+
+  for (const row of rows) {
+    if (snapshotKey(row.hubId, row.commodityId, row.variantId) !== key) continue;
+
+    if (picked.length === 0) {
+      picked.push(row);
+      continue;
+    }
+
+    if (picked.some((item) => normalizeDate(item.effectiveDate) === normalizeDate(row.effectiveDate))) continue;
+
+    picked.push(row);
+    if (picked.length >= limit) break;
+  }
+
+  return picked;
 }
 
 export class MarketPriceService {
@@ -33,24 +87,44 @@ export class MarketPriceService {
       .orderBy(asc(marketHubs.sortOrder), asc(marketHubs.id));
   }
 
+  async getLandingConfig() {
+    return platformSettingsServiceInstance.get("landing_market_prices");
+  }
+
   async listLanding(query: MarketPriceLandingQuerySchemaType = {
     hubLimit: DEFAULT_LANDING_HUB_LIMIT,
     itemsPerHub: DEFAULT_LANDING_ITEMS_PER_HUB,
   }) {
-    const hubs = (await this.listActiveHubs()).slice(0, query.hubLimit);
-    if (hubs.length === 0) return { hubs: [] };
+    const setting = await this.getLandingConfig();
+    const config = resolveLandingConfig(query, setting);
+
+    let hubs = await this.listActiveHubs();
+
+    if (config.hubIds.length > 0) {
+      const hubMap = new Map(hubs.map((hub) => [hub.id, hub]));
+      hubs = config.hubIds
+        .map((id) => hubMap.get(id))
+        .filter((hub): hub is (typeof hubs)[number] => hub != null);
+    } else {
+      hubs = hubs.slice(0, query.hubLimit ?? DEFAULT_LANDING_HUB_LIMIT);
+    }
+
+    if (hubs.length === 0) return { items: [], hubs: [] };
 
     const hubIds = hubs.map((hub) => hub.id);
 
     const trackedRows = await this.db.instance
       .select({
+        trackedItemId: marketHubTrackedItems.id,
         hubId: marketHubTrackedItems.hubId,
         commodityId: marketHubTrackedItems.commodityId,
         variantId: marketHubTrackedItems.variantId,
         displayOrder: marketHubTrackedItems.displayOrder,
         isFeatured: marketHubTrackedItems.isFeatured,
         commodityName: priceCommodities.name,
+        commodityIcon: priceCommodities.icon,
         commodityUnit: priceCommodities.unit,
+        commodityParentId: priceCommodities.parentId,
         variantName: priceCommodityVariants.name,
       })
       .from(marketHubTrackedItems)
@@ -79,41 +153,85 @@ export class MarketPriceService {
       .where(inArray(marketPriceSnapshots.hubId, hubIds))
       .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id));
 
-    const latestSnapshots = new Map<SnapshotKey, (typeof snapshots)[number]>();
-    for (const row of snapshots) {
-      const key = snapshotKey(row.hubId, row.commodityId, row.variantId);
-      if (!latestSnapshots.has(key)) latestSnapshots.set(key, row);
-    }
-
     const trackedByHub = new Map<number, typeof trackedRows>();
+
     for (const row of trackedRows) {
+      if (config.featuredOnly && !row.isFeatured) continue;
+      if (config.childCommoditiesOnly && row.commodityParentId == null) continue;
+
       const list = trackedByHub.get(row.hubId) ?? [];
       list.push(row);
       trackedByHub.set(row.hubId, list);
     }
 
-    return {
-      hubs: hubs.map((hub) => {
-        const items = (trackedByHub.get(hub.id) ?? [])
-          .slice(0, query.itemsPerHub)
-          .map((item) => {
-            const snap = latestSnapshots.get(snapshotKey(hub.id, item.commodityId, item.variantId));
-            return {
-              commodityId: item.commodityId,
-              commodityName: item.commodityName,
-              unit: item.commodityUnit,
-              variantId: item.variantId,
-              variantName: item.variantName,
-              minPrice: snap?.minPrice ?? null,
-              maxPrice: snap?.maxPrice ?? null,
-              referencePrice: snap?.referencePrice ?? null,
-              effectiveDate: snap?.effectiveDate ?? null,
-            };
-          })
-          .filter((item) => item.minPrice != null && item.maxPrice != null);
+    const hubNameById = new Map(hubs.map((hub) => [hub.id, hub.name]));
+    const flatItems: Array<{
+      id: string;
+      trackedItemId: number;
+      hubId: number;
+      hubName: string;
+      commodityId: number;
+      commodityName: string;
+      commodityIcon: string | null;
+      unit: string;
+      variantId: number | null;
+      variantName: string | null;
+      minPrice: string | null;
+      maxPrice: string | null;
+      referencePrice: string | null;
+      effectiveDate: string | null;
+      priceHistory: Array<{
+        minPrice: string;
+        maxPrice: string;
+        referencePrice: string | null;
+        effectiveDate: string;
+      }>;
+    }> = [];
 
-        return { ...hub, items };
-      }),
+    const groupedHubs = hubs.map((hub) => {
+      const items = (trackedByHub.get(hub.id) ?? [])
+        .slice(0, config.itemsPerHub)
+        .map((item) => {
+          const key = snapshotKey(hub.id, item.commodityId, item.variantId);
+          const history = pickRecentSnapshots(snapshots, key);
+          const latest = history[0];
+
+          if (!latest?.minPrice || !latest?.maxPrice) return null;
+
+          const mapped = {
+            id: key,
+            trackedItemId: item.trackedItemId,
+            hubId: hub.id,
+            hubName: hubNameById.get(hub.id) ?? hub.name,
+            commodityId: item.commodityId,
+            commodityName: item.commodityName,
+            commodityIcon: item.commodityIcon,
+            unit: item.commodityUnit,
+            variantId: item.variantId,
+            variantName: item.variantName,
+            minPrice: latest.minPrice,
+            maxPrice: latest.maxPrice,
+            referencePrice: latest.referencePrice,
+            effectiveDate: normalizeDate(latest.effectiveDate),
+            priceHistory: history.map((entry) => ({
+              minPrice: entry.minPrice,
+              maxPrice: entry.maxPrice,
+              referencePrice: entry.referencePrice,
+              effectiveDate: normalizeDate(entry.effectiveDate),
+            })),
+          };
+
+          flatItems.push(mapped);
+          return mapped;
+        })
+        .filter((item): item is NonNullable<typeof item> => item != null);
+
+      return { ...hub, items };
+    });
+
+    return {
+      items: flatItems.slice(0, config.maxTotalItems),
+      hubs: groupedHubs,
     };
   }
 }

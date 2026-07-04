@@ -16,6 +16,7 @@ import type {
 } from "@modules/classified-listing/classified-listing.dto";
 import {
   fetchClassifiedCoverMap,
+  fetchClassifiedHasVideoSet,
   fetchClassifiedMediaList,
   replaceClassifiedMedia,
 } from "@modules/listing/listing-media.utils";
@@ -26,7 +27,6 @@ import {
   publishableFeedWhere,
   publishedWithinWhere,
 } from "@modules/listing/listing-feed.utils";
-import { shuffleTake, tehranRecentCreatedWhere } from "@modules/listing/listing-landing.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 
 export class ClassifiedListingService {
@@ -79,10 +79,7 @@ export class ClassifiedListingService {
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),
       listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
-      tehranRecentCreatedWhere(classifiedListings.createdAt),
     );
-
-    const candidateLimit = Math.max(limit * 4, 32);
 
     const rows = await this.db.instance
       .select(CLASSIFIED_LIST_SELECT)
@@ -97,20 +94,21 @@ export class ClassifiedListingService {
               .where(
                 and(
                   eq(classifiedListingMedia.listingId, classifiedListings.id),
+                  eq(classifiedListingMedia.mediaKind, "IMAGE"),
                   isNull(classifiedListingMedia.deletedAt),
                 ),
               ),
           ),
         ),
       )
-      .orderBy(desc(classifiedListings.publishedAt), desc(classifiedListings.id))
-      .limit(candidateLimit);
+      .orderBy(
+        desc(classifiedListings.updatedAt),
+        desc(classifiedListings.publishedAt),
+        desc(classifiedListings.id),
+      )
+      .limit(limit);
 
-    const packed = await this.packList(rows);
-    return shuffleTake(
-      packed.filter((row) => row.coverImage != null),
-      limit,
-    );
+    return this.packLandingList(rows);
   }
 
   async countApprovedPublic() {
@@ -325,6 +323,36 @@ export class ClassifiedListingService {
       .limit(1);
 
     return row;
+  }
+
+  private async packLandingList<T extends { id: number; cityId: number | null; categoryId: number | null }>(
+    rows: T[],
+  ) {
+    const categoryIds = [...new Set(rows.map((row) => row.categoryId).filter((id): id is number => id != null))];
+
+    const [packed, hasVideoSet, categoryRows] = await Promise.all([
+      this.packList(rows),
+      fetchClassifiedHasVideoSet(
+        this.db.instance,
+        rows.map((row) => row.id),
+      ),
+      categoryIds.length > 0
+        ? this.db.instance
+            .select({ id: categories.id, name: categories.name })
+            .from(categories)
+            .where(inArray(categories.id, categoryIds))
+        : Promise.resolve([]),
+    ]);
+
+    const categoryNameById = new Map(categoryRows.map((row) => [row.id, row.name]));
+
+    return packed
+      .filter((row) => row.coverImage != null)
+      .map((row) => ({
+        ...row,
+        hasVideo: hasVideoSet.has(row.id),
+        categoryName: row.categoryId != null ? (categoryNameById.get(row.categoryId) ?? null) : null,
+      }));
   }
 
   private async packList<T extends { id: number; cityId: number | null }>(rows: T[]) {

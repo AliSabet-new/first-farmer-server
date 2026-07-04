@@ -21,6 +21,60 @@ export class LandingController {
     const data = await this.service.getBanners();
     res.json(ApiResponse.success({ items: data }));
   });
+
+  getPromoBanners = catchAsync(async (_req, res) => {
+    const data = await this.service.getPromoBanners();
+    res.json(ApiResponse.success({ items: data }));
+  });
+
+  getAbout = catchAsync(async (_req, res) => {
+    const data = await this.service.getAbout();
+    res.json(ApiResponse.success({ item: data }));
+  });
+
+  getMarketPrices = catchAsync(async (_req, res) => {
+    const data = await this.service.getMarketPrices();
+    res.json(ApiResponse.success(data));
+  });
+
+  getOwnerProducts = catchAsync(async (req, res) => {
+    const query = (req.validatedQuery ?? {}) as Partial<LandingQuerySchemaType>;
+    const data = await this.service.getOwnerProducts(query.ownerProductLimit ?? 8);
+    res.json(ApiResponse.success(data));
+  });
+
+  getAds = catchAsync(async (req, res) => {
+    const query = (req.validatedQuery ?? {}) as Partial<LandingQuerySchemaType>;
+    const data = await this.service.getAds(query.classifiedLimit ?? 8);
+    res.json(ApiResponse.success(data));
+  });
+
+  getMapPromo = catchAsync(async (_req, res) => {
+    const data = await this.service.getMapPromo();
+    res.json(ApiResponse.success({ item: data }));
+  });
+
+  getServices = catchAsync(async (_req, res) => {
+    const data = await this.service.getServices();
+    res.json(ApiResponse.success(data));
+  });
+
+  getMedia = catchAsync(async (_req, res) => {
+    const data = await this.service.getMedia();
+    res.json(ApiResponse.success(data));
+  });
+
+  getNews = catchAsync(async (req, res) => {
+    const query = (req.validatedQuery ?? {}) as Partial<LandingQuerySchemaType>;
+    const data = await this.service.getNews(query.articleLimit ?? 8);
+    res.json(ApiResponse.success(data));
+  });
+
+  getEvents = catchAsync(async (req, res) => {
+    const query = (req.validatedQuery ?? {}) as Partial<LandingQuerySchemaType>;
+    const data = await this.service.getEvents(query.eventLimit ?? 4);
+    res.json(ApiResponse.success(data));
+  });
 }
 
 export const landingControllerInstance = new LandingController(landingServiceInstance);

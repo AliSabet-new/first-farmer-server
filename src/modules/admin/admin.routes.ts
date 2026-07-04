@@ -11,6 +11,7 @@ import { adminCategoryRoutes } from "@modules/admin/categories/admin-category.ro
 import { adminReportRoutes } from "@modules/admin/reports/admin-report.routes";
 import { adminTicketRoutes } from "@modules/admin/tickets/admin-ticket.routes";
 import { adminPlatformSettingsRoutes } from "@modules/admin/platform-settings";
+import { adminMarketPriceRoutes } from "@modules/admin/market-prices";
 
 const router = Router();
 
@@ -25,5 +26,6 @@ router.use("/categories", adminCategoryRoutes);
 router.use("/reports", adminReportRoutes);
 router.use("/tickets", adminTicketRoutes);
 router.use("/platform-settings", adminPlatformSettingsRoutes);
+router.use("/market-prices", adminMarketPriceRoutes);
 
 export { router as adminRoutes };

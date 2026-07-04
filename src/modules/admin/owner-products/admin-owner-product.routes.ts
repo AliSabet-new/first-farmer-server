@@ -4,10 +4,7 @@ import { validate } from "@/core";
 
 import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
 import { adminOwnerProductController } from "@modules/admin/owner-products/admin-owner-product.controller";
-import {
-  AdminOwnerProductListQuery,
-  AdminOwnerProductUpdateBody,
-} from "@modules/admin/owner-products/admin-owner-product.dto";
+import { AdminOwnerProductListQuery, AdminOwnerProductUpdateBody } from "@modules/admin/owner-products/admin-owner-product.dto";
 
 const router = Router();
 

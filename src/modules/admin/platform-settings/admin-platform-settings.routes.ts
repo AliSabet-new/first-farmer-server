@@ -8,8 +8,23 @@ import {
   adminLandingBannerImageUpload,
 } from "@modules/admin/platform-settings/admin-landing-banner.controller";
 import {
+  adminLandingPromoBannerController,
+  adminLandingPromoBannerImageUpload,
+} from "@modules/admin/platform-settings/admin-landing-promo-banner.controller";
+import {
+  adminLandingMapPromoController,
+  adminLandingMapPromoImageUpload,
+} from "@modules/admin/platform-settings/admin-landing-map-promo.controller";
+import {
+  adminLandingAboutController,
+  adminLandingAboutImageUpload,
+} from "@modules/admin/platform-settings/admin-landing-about.controller";
+import {
   AdminLandingBannerBodySchema,
   AdminLandingBannerItemIdParamSchema,
+  AdminLandingAboutBodySchema,
+  AdminLandingMapPromoBodySchema,
+  AdminLandingPromoBannerBodySchema,
   AdminPlatformSettingKeyParamSchema,
 } from "@modules/admin/platform-settings/admin-platform-settings.dto";
 import { validateAdminPlatformSettingUpdate } from "@modules/admin/platform-settings/admin-platform-settings.validate";
@@ -38,6 +53,53 @@ bannerRouter.delete(
 );
 
 router.use("/landing-banners", bannerRouter);
+
+const promoBannerRouter = Router();
+
+promoBannerRouter.get("/", adminLandingPromoBannerController.list);
+promoBannerRouter.post(
+  "/",
+  adminLandingPromoBannerImageUpload,
+  validate({ body: AdminLandingPromoBannerBodySchema }),
+  adminLandingPromoBannerController.create,
+);
+promoBannerRouter.patch(
+  "/:itemId",
+  adminLandingPromoBannerImageUpload,
+  validate({ params: AdminLandingBannerItemIdParamSchema, body: AdminLandingPromoBannerBodySchema }),
+  adminLandingPromoBannerController.update,
+);
+promoBannerRouter.delete(
+  "/:itemId",
+  validate({ params: AdminLandingBannerItemIdParamSchema }),
+  adminLandingPromoBannerController.remove,
+);
+
+router.use("/landing-promo-banners", promoBannerRouter);
+
+const mapPromoRouter = Router();
+
+mapPromoRouter.get("/", adminLandingMapPromoController.get);
+mapPromoRouter.patch(
+  "/",
+  adminLandingMapPromoImageUpload,
+  validate({ body: AdminLandingMapPromoBodySchema }),
+  adminLandingMapPromoController.update,
+);
+
+router.use("/landing-map-promo", mapPromoRouter);
+
+const aboutRouter = Router();
+
+aboutRouter.get("/", adminLandingAboutController.get);
+aboutRouter.patch(
+  "/",
+  adminLandingAboutImageUpload,
+  validate({ body: AdminLandingAboutBodySchema }),
+  adminLandingAboutController.update,
+);
+
+router.use("/landing-about", aboutRouter);
 
 router.get("/", adminPlatformSettingsController.list);
 router.get("/:key", validate({ params: AdminPlatformSettingKeyParamSchema }), adminPlatformSettingsController.findOne);
