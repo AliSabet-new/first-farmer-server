@@ -47,7 +47,10 @@ export const PromotionFeeQuotePartialSchema = z
 
 export const SpecialSaleFeePackageSchema = z
   .object({
-    days: z.coerce.number().int().refine((value) => [3, 5, 7].includes(value)),
+    days: z.coerce
+      .number()
+      .int()
+      .refine((value) => [3, 5, 7].includes(value)),
     amount: z.coerce.number().min(0),
     listAmount: z.coerce.number().min(0).optional().nullable(),
   })
@@ -59,7 +62,10 @@ export type SpecialSaleFeePackage = z.infer<typeof SpecialSaleFeePackageSchema>;
 
 export const SpecialSaleFeePackagePartialSchema = z
   .object({
-    days: z.coerce.number().int().refine((value) => [3, 5, 7].includes(value)),
+    days: z.coerce
+      .number()
+      .int()
+      .refine((value) => [3, 5, 7].includes(value)),
     amount: z.coerce.number().min(0).optional(),
     listAmount: z.coerce.number().min(0).optional().nullable(),
   })
@@ -72,13 +78,11 @@ export const ListingEntityPromotionFeesSchema = z.object({
   discount: PromotionFeeQuoteSchema.default({ amount: 50_000, listAmount: 100_000 }),
   quickSale: PromotionFeeQuoteSchema.default({ amount: 96_000, listAmount: 120_000 }),
   specialSalePerDay: PromotionFeeQuoteSchema.default({ amount: 50_000, listAmount: 50_000 }),
-  specialSalePackages: z
-    .array(SpecialSaleFeePackageSchema)
-    .default([
-      { days: 3, amount: 150_000, listAmount: 150_000 },
-      { days: 5, amount: 200_000, listAmount: 250_000 },
-      { days: 7, amount: 245_000, listAmount: 350_000 },
-    ]),
+  specialSalePackages: z.array(SpecialSaleFeePackageSchema).default([
+    { days: 3, amount: 150_000, listAmount: 150_000 },
+    { days: 5, amount: 200_000, listAmount: 250_000 },
+    { days: 7, amount: 245_000, listAmount: 350_000 },
+  ]),
 });
 
 export type ListingEntityPromotionFees = z.infer<typeof ListingEntityPromotionFeesSchema>;
@@ -313,7 +317,7 @@ export const DEFAULT_LANDING_MEDIA_ITEMS: LandingShortcutItem[] = [
   {
     id: "news",
     title: "خبرها",
-    href: "/fun",
+    href: "/news",
     iconKey: "news",
     sortOrder: 0,
     isActive: true,
@@ -428,10 +432,7 @@ export function filterActiveLandingBanners(items: LandingBannerItem[], now = new
   return filterActiveScheduledLandingItems(items, now);
 }
 
-export function filterActiveLandingPromoBanners(
-  items: LandingPromoBannerItem[],
-  now = new Date(),
-): LandingPromoBannerItem[] {
+export function filterActiveLandingPromoBanners(items: LandingPromoBannerItem[], now = new Date()): LandingPromoBannerItem[] {
   return filterActiveScheduledLandingItems(items, now);
 }
 
@@ -449,9 +450,7 @@ function filterActiveScheduledLandingItems<
 }
 
 export function filterActiveLandingShortcuts(items: LandingShortcutItem[]): LandingShortcutItem[] {
-  return items
-    .filter((item) => item.isActive)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+  return items.filter((item) => item.isActive).sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
 }
 
 export function resolveActiveLandingMapPromo(
@@ -465,10 +464,7 @@ export function resolveActiveLandingMapPromo(
   return settings;
 }
 
-export function resolveActiveLandingAbout(
-  settings: LandingAboutSettings,
-  now = new Date(),
-): LandingAboutSettings | null {
+export function resolveActiveLandingAbout(settings: LandingAboutSettings, now = new Date()): LandingAboutSettings | null {
   if (!settings.isActive) return null;
   if (settings.startsAt && settings.startsAt > now) return null;
   if (settings.endsAt && settings.endsAt < now) return null;
