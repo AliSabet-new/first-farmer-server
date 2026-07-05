@@ -18,24 +18,12 @@ router.get(
   validate({ query: LandingQuerySchema.pick({ ownerProductLimit: true }) }),
   landingControllerInstance.getOwnerProducts,
 );
-router.get(
-  "/ads",
-  validate({ query: LandingQuerySchema.pick({ classifiedLimit: true }) }),
-  landingControllerInstance.getAds,
-);
+router.get("/ads", validate({ query: LandingQuerySchema.pick({ classifiedLimit: true }) }), landingControllerInstance.getAds);
 router.get("/map-promo", landingControllerInstance.getMapPromo);
 router.get("/services", landingControllerInstance.getServices);
 router.get("/media", landingControllerInstance.getMedia);
-router.get(
-  "/news",
-  validate({ query: LandingQuerySchema.pick({ articleLimit: true }) }),
-  landingControllerInstance.getNews,
-);
-router.get(
-  "/events",
-  validate({ query: LandingQuerySchema.pick({ eventLimit: true }) }),
-  landingControllerInstance.getEvents,
-);
+router.get("/news", validate({ query: LandingQuerySchema.pick({ articleLimit: true }) }), landingControllerInstance.getNews);
+router.get("/events", validate({ query: LandingQuerySchema.pick({ eventLimit: true }) }), landingControllerInstance.getEvents);
 router.get(
   "/special-sales",
   validate({ query: LandingQuerySchema.pick({ specialSaleLimit: true }) }),

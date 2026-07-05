@@ -94,14 +94,9 @@ export class LandingService {
   }
 
   async getServices() {
-    const [setting, counts] = await Promise.all([
-      platformSettingsServiceInstance.get("landing_services"),
-      this.getCounts(),
-    ]);
+    const [setting, counts] = await Promise.all([platformSettingsServiceInstance.get("landing_services"), this.getCounts()]);
 
-    const items = filterActiveLandingShortcuts(setting.items).map((item) =>
-      this.attachShortcutCount(item, counts),
-    );
+    const items = filterActiveLandingShortcuts(setting.items).map((item) => this.attachShortcutCount(item, counts));
 
     return {
       title: setting.title,
@@ -151,10 +146,7 @@ export class LandingService {
     };
   }
 
-  private attachShortcutCount(
-    item: LandingShortcutItem,
-    counts: Awaited<ReturnType<LandingService["getCounts"]>>,
-  ) {
+  private attachShortcutCount(item: LandingShortcutItem, counts: Awaited<ReturnType<LandingService["getCounts"]>>) {
     if (!item.countKey) return { ...item, count: null };
 
     return {

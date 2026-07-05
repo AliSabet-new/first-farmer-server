@@ -503,6 +503,7 @@ export const articles = mysqlTable(
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     viewCount: int("view_count", { unsigned: true }).notNull().default(0),
+    blogPriority: tinyint("blog_priority", { unsigned: true }),
     ...timestamps(),
   },
   (t) => [
@@ -510,6 +511,7 @@ export const articles = mysqlTable(
     ...publishableFeedIndexes("articles", t),
     index("ix_articles_author_id").on(t.authorUserId),
     index("ix_articles_category_id").on(t.categoryId),
+    index("ix_articles_blog_priority").on(t.blogPriority),
   ],
 );
 

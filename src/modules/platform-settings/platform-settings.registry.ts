@@ -12,6 +12,7 @@ export const PLATFORM_SETTING_KEYS = [
   "landing_about",
   "landing_services",
   "landing_media",
+  "search_suggestions",
 ] as const;
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number];
@@ -360,6 +361,35 @@ export const LandingMediaSettingsSchema = z.object({
 
 export type LandingMediaSettings = z.infer<typeof LandingMediaSettingsSchema>;
 
+export const SearchSuggestionItemSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  term: z.string().trim().min(1).max(100),
+  sortOrder: z.coerce.number().int().min(0).default(0),
+  isActive: z.coerce.boolean().default(true),
+});
+
+export type SearchSuggestionItem = z.infer<typeof SearchSuggestionItemSchema>;
+
+export const SearchSuggestionsSettingsSchema = z.object({
+  title: z.string().trim().min(1).max(100).default("جستجوهای پرطرفدار :"),
+  maxDisplay: z.coerce.number().int().min(1).max(20).default(6),
+  trendingDays: z.coerce.number().int().min(1).max(90).default(30),
+  includeTrending: z.coerce.boolean().default(true),
+  blockedTerms: z.array(z.string().trim().min(1).max(100)).default([]),
+  items: z.array(SearchSuggestionItemSchema).default([]),
+});
+
+export type SearchSuggestionsSettings = z.infer<typeof SearchSuggestionsSettingsSchema>;
+
+export const DEFAULT_SEARCH_SUGGESTION_ITEMS: SearchSuggestionItem[] = [
+  { id: "default-search-1", term: "اجاره زمین", sortOrder: 0, isActive: true },
+  { id: "default-search-2", term: "تراکتور", sortOrder: 1, isActive: true },
+  { id: "default-search-3", term: "بذر", sortOrder: 2, isActive: true },
+  { id: "default-search-4", term: "کود", sortOrder: 3, isActive: true },
+  { id: "default-search-5", term: "سمپاش", sortOrder: 4, isActive: true },
+  { id: "default-search-6", term: "گلخانه", sortOrder: 5, isActive: true },
+];
+
 export const PLATFORM_SETTING_SCHEMAS = {
   listing_expiry: ListingExpirySettingsSchema,
   promotion_fees: PromotionFeesSettingsSchema,
@@ -370,6 +400,7 @@ export const PLATFORM_SETTING_SCHEMAS = {
   landing_about: LandingAboutSettingsSchema,
   landing_services: LandingServicesSettingsSchema,
   landing_media: LandingMediaSettingsSchema,
+  search_suggestions: SearchSuggestionsSettingsSchema,
 } as const satisfies Record<PlatformSettingKey, z.ZodTypeAny>;
 
 export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
@@ -382,6 +413,10 @@ export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
   landing_about: LandingAboutSettingsSchema.parse({}),
   landing_services: LandingServicesSettingsSchema.parse({}),
   landing_media: LandingMediaSettingsSchema.parse({}),
+  search_suggestions: SearchSuggestionsSettingsSchema.parse({
+    maxDisplay: 6,
+    items: DEFAULT_SEARCH_SUGGESTION_ITEMS,
+  }),
 };
 
 export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
@@ -394,6 +429,7 @@ export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
   landing_about: "معرفی پلتفرم صفحه اصلی",
   landing_services: "میانبرهای خدمات صفحه اصلی",
   landing_media: "میانبرهای رسانه صفحه اصلی",
+  search_suggestions: "پیشنهادهای جستجو",
 };
 
 export const PUBLIC_PLATFORM_SETTING_KEYS: PlatformSettingKey[] = ["listing_expiry", "promotion_fees", "landing_banners"];
@@ -450,7 +486,10 @@ function filterActiveScheduledLandingItems<
 }
 
 export function filterActiveLandingShortcuts(items: LandingShortcutItem[]): LandingShortcutItem[] {
-  return items.filter((item) => item.isActive).sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+  return items
+    .filter((item) => item.isActive)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
+    .map((item) => (item.id === "magazine" ? { ...item, href: "/blog" } : item));
 }
 
 export function resolveActiveLandingMapPromo(

@@ -4,6 +4,7 @@ import { Router } from "express";
 import { smsServiceInstance } from "@/modules/sms/sms.listener";
 
 import { authRoutes } from "@modules/auth";
+import { userRoutes } from "@modules/user";
 import { healthRoutes } from "@/modules/health/health.route";
 import { notificationRoutes } from "@modules/notification";
 import { adminRoutes } from "@modules/admin/admin.routes";
@@ -13,12 +14,14 @@ import { classifiedListingRoutes } from "@modules/classified-listing";
 import { ownerProductRoutes } from "@modules/owner-product";
 import { eventRoutes } from "@modules/event";
 import { articleRoutes } from "@modules/article";
+import { blogRoutes } from "@modules/blog";
 import { reportRoutes } from "@modules/report";
 import { savedItemRoutes } from "@modules/saved-item";
 import { ticketRoutes } from "@modules/ticket";
 import { platformSettingsRoutes } from "@modules/platform-settings";
 import { conversationRoutes } from "@modules/conversation";
 import { landingRoutes } from "@modules/landing";
+import { searchRoutes } from "@modules/search";
 import { landingControllerInstance } from "@modules/landing/landing.controller";
 import { marketPriceRoutes } from "@modules/market-price";
 import { listingPromotionRoutes } from "@modules/listing-promotion";
@@ -33,6 +36,9 @@ rootRouter.use("/health", healthRoutes);
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 rootRouter.use("/auth", authRoutes);
+
+// ─── Users (profile) ─────────────────────────────────────────────────────────
+rootRouter.use("/users", userRoutes);
 
 // ─── Notifications ───────────────────────────────────────────────────────────
 rootRouter.use("/notifications", notificationRoutes);
@@ -53,8 +59,11 @@ rootRouter.use("/listing-promotions", listingPromotionRoutes);
 // ─── Events (legacy: agricultural calendar) ──────────────────────────────────
 rootRouter.use("/events", eventRoutes);
 
-// ─── Articles (news / blog) ──────────────────────────────────────────────────
+// ─── Articles (news) ─────────────────────────────────────────────────────────
 rootRouter.use("/articles", articleRoutes);
+
+// ─── Blog (magazine) ─────────────────────────────────────────────────────────
+rootRouter.use("/blog", blogRoutes);
 
 // ─── Reports & support tickets ───────────────────────────────────────────────
 rootRouter.use("/reports", reportRoutes);
@@ -66,6 +75,7 @@ rootRouter.use("/platform-settings", platformSettingsRoutes);
 
 // ─── Landing home feed (banners, counts, recent listings, prices, news, events) ─
 rootRouter.use("/landing", landingRoutes);
+rootRouter.use("/search", searchRoutes);
 rootRouter.get("/stats/approved-counts", landingControllerInstance.getCounts);
 
 // ─── Official market prices ───────────────────────────────────────────────────

@@ -13,15 +13,28 @@ export const ALLOWED_OTP_INTENT_PATHS = [
   "/profile",
   "/profile/update",
   "/products/preorders",
+  "/land/new",
+  "/ads/new",
+  "/chats",
+  "/chat",
+  "/search",
+  "/blog",
 ] as const;
 
 /** Path prefixes; remainder must be alphanumeric segments only (no `..`). */
-export const ALLOWED_OTP_INTENT_PREFIXES = ["/profile/", "/user/profile/", "/products"] as const;
+export const ALLOWED_OTP_INTENT_PREFIXES = [
+  "/profile/",
+  "/user/profile/",
+  "/products",
+  "/land/",
+  "/ads/",
+  "/blog/",
+] as const;
 
 /** Vendor sub-routes: `/vendors/:id`, `/vendors/:id/manage`, `/vendors/:id/manage/products` */
 const VENDOR_INTENT_PATH = /^\/vendors\/\d+(?:\/manage(?:\/products)?)?\/?$/;
 
-const BLOCKED_PATH_PREFIXES = ["/login", "/verify", "/api"] as const;
+const BLOCKED_PATH_PREFIXES = ["/auth/signin", "/auth/verify", "/login", "/verify", "/api"] as const;
 
 const LEGACY_SEGMENT_TO_PATH: Record<string, (typeof ALLOWED_OTP_INTENT_PATHS)[number]> = {
   products: "/products",

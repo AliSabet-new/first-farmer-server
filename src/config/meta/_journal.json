@@ -92,6 +92,20 @@
       "when": 1782825000000,
       "tag": "0012_listing_reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "5",
+      "when": 1782826000000,
+      "tag": "0013_blog_domain",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "5",
+      "when": 1782827000000,
+      "tag": "0014_blog_priority",
+      "breakpoints": true
     }
   ]
 }

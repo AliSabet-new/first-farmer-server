@@ -20,6 +20,7 @@ import {
   adminLandingAboutImageUpload,
 } from "@modules/admin/platform-settings/admin-landing-about.controller";
 import { adminPromotionFeesController } from "@modules/admin/platform-settings/admin-promotion-fees.controller";
+import { adminSearchSuggestionController } from "@modules/admin/platform-settings/admin-search-suggestion.controller";
 import {
   AdminLandingBannerBodySchema,
   AdminLandingBannerItemIdParamSchema,
@@ -27,6 +28,11 @@ import {
   AdminLandingMapPromoBodySchema,
   AdminLandingPromoBannerBodySchema,
   AdminPlatformSettingKeyParamSchema,
+  AdminSearchSuggestionBlockTermBodySchema,
+  AdminSearchSuggestionBodySchema,
+  AdminSearchSuggestionItemIdParamSchema,
+  AdminSearchSuggestionSettingsBodySchema,
+  AdminSearchSuggestionUpdateBodySchema,
 } from "@modules/admin/platform-settings/admin-platform-settings.dto";
 import { PromotionFeesSettingsPartialSchema } from "@modules/platform-settings/platform-settings.registry";
 import { validateAdminPlatformSettingUpdate } from "@modules/admin/platform-settings/admin-platform-settings.validate";
@@ -113,6 +119,37 @@ promotionFeesRouter.patch(
 );
 
 router.use("/promotion-fees", promotionFeesRouter);
+
+const searchSuggestionsRouter = Router();
+
+searchSuggestionsRouter.get("/", adminSearchSuggestionController.list);
+searchSuggestionsRouter.patch(
+  "/settings",
+  validate({ body: AdminSearchSuggestionSettingsBodySchema }),
+  adminSearchSuggestionController.updateSettings,
+);
+searchSuggestionsRouter.post(
+  "/block-term",
+  validate({ body: AdminSearchSuggestionBlockTermBodySchema }),
+  adminSearchSuggestionController.blockTrendingTerm,
+);
+searchSuggestionsRouter.post(
+  "/",
+  validate({ body: AdminSearchSuggestionBodySchema }),
+  adminSearchSuggestionController.create,
+);
+searchSuggestionsRouter.patch(
+  "/:itemId",
+  validate({ params: AdminSearchSuggestionItemIdParamSchema, body: AdminSearchSuggestionUpdateBodySchema }),
+  adminSearchSuggestionController.update,
+);
+searchSuggestionsRouter.delete(
+  "/:itemId",
+  validate({ params: AdminSearchSuggestionItemIdParamSchema }),
+  adminSearchSuggestionController.remove,
+);
+
+router.use("/search-suggestions", searchSuggestionsRouter);
 
 router.get("/", adminPlatformSettingsController.list);
 router.get("/:key", validate({ params: AdminPlatformSettingKeyParamSchema }), adminPlatformSettingsController.findOne);

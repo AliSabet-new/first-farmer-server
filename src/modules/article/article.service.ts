@@ -6,10 +6,7 @@ import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 
-import {
-  listingSearchWhere,
-  publishedWithinWhere,
-} from "@modules/listing/listing-feed.utils";
+import { listingSearchWhere, publishedWithinWhere } from "@modules/listing/listing-feed.utils";
 import { ARTICLE_DETAIL_SELECT, ARTICLE_LIST_SELECT } from "@modules/article/article.constants";
 import { mergeArticleWhere, publishableArticleWhere } from "@modules/article/article-feed.utils";
 import { resolveUniqueArticleSlug } from "@modules/article/article.utils";
@@ -35,9 +32,7 @@ export class ArticleService {
     );
 
     const orderBy =
-      sort === "oldest"
-        ? [asc(articles.publishedAt), asc(articles.id)]
-        : [desc(articles.publishedAt), desc(articles.id)];
+      sort === "oldest" ? [asc(articles.publishedAt), asc(articles.id)] : [desc(articles.publishedAt), desc(articles.id)];
 
     const [rows, [{ total }]] = await Promise.all([
       this.db.instance
@@ -61,10 +56,7 @@ export class ArticleService {
   }
 
   async listRecentForLanding(limit = 8) {
-    const where = mergeArticleWhere(
-      publishableArticleWhere(articles),
-      isNotNull(articles.coverImagePath),
-    );
+    const where = mergeArticleWhere(publishableArticleWhere(articles), isNotNull(articles.coverImagePath));
 
     const rows = await this.db.instance
       .select({
@@ -168,12 +160,7 @@ export class ArticleService {
           .limit(1);
 
         assertFound(current);
-        slug = await resolveUniqueArticleSlug(
-          tx,
-          data.title ?? current.title,
-          data.slug ?? current.slug,
-          id,
-        );
+        slug = await resolveUniqueArticleSlug(tx, data.title ?? current.title, data.slug ?? current.slug, id);
       }
 
       const payload = patchPayload({

@@ -65,3 +65,38 @@ export const AdminLandingAboutBodySchema = z.object({
 });
 
 export type AdminLandingAboutBodyType = z.infer<typeof AdminLandingAboutBodySchema>;
+
+export const AdminSearchSuggestionItemIdParamSchema = z.object({
+  itemId: z.string().trim().min(1).max(64),
+});
+
+export const AdminSearchSuggestionBodySchema = z.object({
+  term: z.string().trim().min(1).max(100),
+  sortOrder: z.coerce.number().int().min(0).optional(),
+  isActive: z.coerce.boolean().optional(),
+});
+
+export const AdminSearchSuggestionUpdateBodySchema = z.object({
+  term: z.string().trim().min(1).max(100).optional(),
+  sortOrder: z.coerce.number().int().min(0).optional(),
+  isActive: z.coerce.boolean().optional(),
+});
+
+export type AdminSearchSuggestionBodyType = z.infer<typeof AdminSearchSuggestionBodySchema>;
+export type AdminSearchSuggestionUpdateBodyType = z.infer<typeof AdminSearchSuggestionUpdateBodySchema>;
+
+export const AdminSearchSuggestionSettingsBodySchema = z.object({
+  title: z.string().trim().min(1).max(100).optional(),
+  maxDisplay: z.coerce.number().int().min(1).max(20).optional(),
+  trendingDays: z.coerce.number().int().min(1).max(90).optional(),
+  includeTrending: z.coerce.boolean().optional(),
+  blockedTerms: z.array(z.string().trim().min(1).max(100)).optional(),
+});
+
+export type AdminSearchSuggestionSettingsBodyType = z.infer<typeof AdminSearchSuggestionSettingsBodySchema>;
+
+export const AdminSearchSuggestionBlockTermBodySchema = z.object({
+  term: z.string().trim().min(1).max(100),
+});
+
+export type AdminSearchSuggestionBlockTermBodyType = z.infer<typeof AdminSearchSuggestionBlockTermBodySchema>;
