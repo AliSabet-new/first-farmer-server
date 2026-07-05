@@ -12,6 +12,7 @@ import { DBService, dbServiceInstance } from "@/core";
 import {
   DEFAULT_LANDING_HUB_LIMIT,
   DEFAULT_LANDING_ITEMS_PER_HUB,
+  MARKET_HUB_DETAIL_SELECT,
   MARKET_HUB_SELECT,
 } from "@modules/market-price/market-price.constants";
 import type { MarketPriceLandingQuerySchemaType } from "@modules/market-price/market-price.dto";
@@ -232,6 +233,144 @@ export class MarketPriceService {
     return {
       items: flatItems.slice(0, config.maxTotalItems),
       hubs: groupedHubs,
+    };
+  }
+
+  async listHubPrices(hubId: number, search?: string) {
+    const [hub] = await this.db.instance
+      .select(MARKET_HUB_DETAIL_SELECT)
+      .from(marketHubs)
+      .where(and(eq(marketHubs.id, hubId), eq(marketHubs.isActive, true), isNull(marketHubs.deletedAt)))
+      .limit(1);
+
+    if (!hub) return null;
+
+    const trackedRows = await this.db.instance
+      .select({
+        trackedItemId: marketHubTrackedItems.id,
+        hubId: marketHubTrackedItems.hubId,
+        commodityId: marketHubTrackedItems.commodityId,
+        variantId: marketHubTrackedItems.variantId,
+        displayOrder: marketHubTrackedItems.displayOrder,
+        commodityName: priceCommodities.name,
+        commodityIcon: priceCommodities.icon,
+        commodityUnit: priceCommodities.unit,
+        commodityParentId: priceCommodities.parentId,
+        variantName: priceCommodityVariants.name,
+      })
+      .from(marketHubTrackedItems)
+      .innerJoin(priceCommodities, eq(priceCommodities.id, marketHubTrackedItems.commodityId))
+      .leftJoin(priceCommodityVariants, eq(priceCommodityVariants.id, marketHubTrackedItems.variantId))
+      .where(
+        and(
+          eq(marketHubTrackedItems.hubId, hubId),
+          eq(priceCommodities.isActive, true),
+          isNull(priceCommodities.deletedAt),
+        ),
+      )
+      .orderBy(desc(marketHubTrackedItems.isFeatured), asc(marketHubTrackedItems.displayOrder));
+
+    const snapshots = await this.db.instance
+      .select({
+        hubId: marketPriceSnapshots.hubId,
+        commodityId: marketPriceSnapshots.commodityId,
+        variantId: marketPriceSnapshots.variantId,
+        minPrice: marketPriceSnapshots.minPrice,
+        maxPrice: marketPriceSnapshots.maxPrice,
+        referencePrice: marketPriceSnapshots.referencePrice,
+        effectiveDate: marketPriceSnapshots.effectiveDate,
+      })
+      .from(marketPriceSnapshots)
+      .where(eq(marketPriceSnapshots.hubId, hubId))
+      .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id));
+
+    const normalizedSearch = search?.trim().toLowerCase() ?? "";
+    const parentIds = new Set<number>();
+    const items: Array<{
+      id: string;
+      trackedItemId: number;
+      hubId: number;
+      commodityId: number;
+      commodityName: string;
+      commodityIcon: string | null;
+      parentCommodityId: number | null;
+      unit: string;
+      variantId: number | null;
+      variantName: string | null;
+      minPrice: string;
+      maxPrice: string;
+      referencePrice: string | null;
+      effectiveDate: string;
+      priceHistory: Array<{
+        minPrice: string;
+        maxPrice: string;
+        referencePrice: string | null;
+        effectiveDate: string;
+      }>;
+    }> = [];
+
+    for (const row of trackedRows) {
+      if (normalizedSearch && !row.commodityName.toLowerCase().includes(normalizedSearch)) continue;
+
+      const key = snapshotKey(hubId, row.commodityId, row.variantId);
+      const history = pickRecentSnapshots(snapshots, key);
+      const latest = history[0];
+
+      if (!latest?.minPrice || !latest?.maxPrice) continue;
+
+      if (row.commodityParentId != null) {
+        parentIds.add(row.commodityParentId);
+      }
+
+      items.push({
+        id: key,
+        trackedItemId: row.trackedItemId,
+        hubId,
+        commodityId: row.commodityId,
+        commodityName: row.commodityName,
+        commodityIcon: row.commodityIcon,
+        parentCommodityId: row.commodityParentId,
+        unit: row.commodityUnit,
+        variantId: row.variantId,
+        variantName: row.variantName,
+        minPrice: latest.minPrice,
+        maxPrice: latest.maxPrice,
+        referencePrice: latest.referencePrice,
+        effectiveDate: normalizeDate(latest.effectiveDate),
+        priceHistory: history.map((entry) => ({
+          minPrice: entry.minPrice,
+          maxPrice: entry.maxPrice,
+          referencePrice: entry.referencePrice,
+          effectiveDate: normalizeDate(entry.effectiveDate),
+        })),
+      });
+    }
+
+    const categories =
+      parentIds.size === 0
+        ? []
+        : await this.db.instance
+            .select({
+              id: priceCommodities.id,
+              name: priceCommodities.name,
+            })
+            .from(priceCommodities)
+            .where(
+              and(
+                inArray(priceCommodities.id, [...parentIds]),
+                eq(priceCommodities.isActive, true),
+                isNull(priceCommodities.deletedAt),
+              ),
+            )
+            .orderBy(asc(priceCommodities.sortOrder), asc(priceCommodities.id));
+
+    return {
+      hub: {
+        ...hub,
+        publishDeadline: hub.publishDeadline ? hub.publishDeadline.toISOString() : null,
+      },
+      categories,
+      items,
     };
   }
 }

@@ -15,6 +15,11 @@ export const MARKET_HUB_SELECT = {
   sortOrder: marketHubs.sortOrder,
 };
 
+export const MARKET_HUB_DETAIL_SELECT = {
+  ...MARKET_HUB_SELECT,
+  publishDeadline: marketHubs.publishDeadline,
+};
+
 export const LANDING_PRICE_ITEM_SELECT = {
   hubId: marketPriceSnapshots.hubId,
   commodityId: marketPriceSnapshots.commodityId,
