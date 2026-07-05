@@ -20,12 +20,12 @@ export class UserController {
   });
 
   update = catchAsync<UserUpdateSchemaType>(async (req, res) => {
-    const { firstName, lastName, email } = req.body;
+    const { firstName, lastName, email, responseStatus, smsNotificationsEnabled } = req.body;
     const avatar = this.files.getFileByField(req, "avatar")?.path;
 
     const updatedUser = await this.userService.update({
       userId: req.userId!,
-      data: { firstName, lastName, email, avatar },
+      data: { firstName, lastName, email, avatar, responseStatus, smsNotificationsEnabled },
     });
 
     res.status(200).json(ApiResponse.success(updatedUser, "اطلاعات با موفقیت به‌روز شد"));

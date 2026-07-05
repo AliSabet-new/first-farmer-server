@@ -79,6 +79,8 @@ export class UserService {
           role: users.role,
           status: users.status,
           isVerified: users.isVerified,
+          responseStatus: users.responseStatus,
+          smsNotificationsEnabled: users.smsNotificationsEnabled,
           createdAt: users.createdAt,
           updatedAt: users.updatedAt,
           walletId: wallets.id,

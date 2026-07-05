@@ -62,6 +62,7 @@ import {
   TRANSACTION_STATUSES,
   TRANSACTION_TYPES,
   USER_LEGACY_SOURCES,
+  USER_RESPONSE_STATUSES,
 } from "@/config/schema/enums";
 import {
   bigPk,
@@ -88,6 +89,8 @@ export const users = mysqlTable(
     role: mysqlEnum("role", ROLES).notNull().default("CUSTOMER"),
     status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
     isVerified: boolean("is_verified").notNull().default(false),
+    responseStatus: mysqlEnum("response_status", USER_RESPONSE_STATUSES).notNull().default("AVAILABLE"),
+    smsNotificationsEnabled: boolean("sms_notifications_enabled").notNull().default(true),
     otpCode: varchar("otp_code", { length: 10 }),
     otpExpiry: timestamp("otp_expiry", { fsp: 3, mode: "date" }),
     otpTryCount: int("otp_try_count").notNull().default(0),
