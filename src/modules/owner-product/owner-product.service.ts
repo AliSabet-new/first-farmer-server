@@ -28,6 +28,7 @@ import {
   fetchOwnerProductMediaList,
   replaceOwnerProductMedia,
 } from "@modules/listing/listing-media.utils";
+import { allocateListingOrderCode } from "@modules/listing/listing-order-code.utils";
 import {
   listingSearchWhere,
   listingVisibilityWhere,
@@ -393,10 +394,13 @@ export class OwnerProductService {
       const city = await this.location.resolveCity(tx, data.cityId);
       if (!city) throw new AppError("شهر انتخاب‌شده معتبر نیست.", 400);
 
+      const orderCode = await allocateListingOrderCode(tx, "OWNER_PRODUCT");
+
       const [inserted] = await tx
         .insert(ownerProductRegistrations)
         .values({
           userId,
+          orderCode,
           title: data.title,
           description: data.description,
           phone: data.phone,

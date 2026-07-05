@@ -145,6 +145,7 @@ async function seedLandingAdsSample() {
       .insert(classifiedListings)
       .values({
         userId,
+        orderCode: String(49_000_001 + index),
         provinceId: city.provinceId,
         cityId: city.id,
         title: ad.title,

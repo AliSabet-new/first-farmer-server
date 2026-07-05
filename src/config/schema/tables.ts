@@ -234,6 +234,7 @@ export const classifiedListings = mysqlTable(
     address: varchar("address", { length: 500 }),
     district: varchar("district", { length: 200 }),
     contactPhone: varchar("contact_phone", { length: 20 }),
+    orderCode: varchar("order_code", { length: 12 }).notNull(),
     attributes: json("attributes"),
     status: mysqlEnum("status", STATUSES).notNull().default("INACTIVE"),
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
@@ -252,6 +253,7 @@ export const classifiedListings = mysqlTable(
     index("ix_classified_listings_category_feed").on(t.categoryId, t.status, t.approvalStatus),
     index("ix_classified_listings_created_at").on(t.createdAt),
     index("ix_classified_listings_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
+    uniqueIndex("uk_classified_listings_order_code").on(t.orderCode),
   ],
 );
 
@@ -288,6 +290,7 @@ export const ownerProductRegistrations = mysqlTable(
     title: varchar("title", { length: 255 }),
     description: text("description"),
     phone: varchar("phone", { length: 20 }),
+    orderCode: varchar("order_code", { length: 12 }).notNull(),
     price: decimal("price", { precision: 12, scale: 2 }).notNull().default("0"),
     weight: decimal("weight", { precision: 12, scale: 3 }),
     latitude: decimal("latitude", { precision: 10, scale: 7 }),
@@ -316,6 +319,7 @@ export const ownerProductRegistrations = mysqlTable(
     index("ix_opr_category_feed").on(t.categoryId, t.status, t.approvalStatus),
     index("ix_opr_created_at").on(t.createdAt),
     index("ix_opr_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
+    uniqueIndex("uk_opr_order_code").on(t.orderCode),
   ],
 );
 

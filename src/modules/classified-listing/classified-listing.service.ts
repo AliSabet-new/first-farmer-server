@@ -28,6 +28,7 @@ import {
   fetchClassifiedMediaList,
   replaceClassifiedMedia,
 } from "@modules/listing/listing-media.utils";
+import { allocateListingOrderCode } from "@modules/listing/listing-order-code.utils";
 import {
   listingSearchWhere,
   listingVisibilityWhere,
@@ -378,10 +379,13 @@ export class ClassifiedListingService {
       const city = await this.location.resolveCityInProvince(tx, data.cityId, data.provinceId);
       if (!city) throw new AppError("شهر انتخاب‌شده با استان هم‌خوانی ندارد.", 400);
 
+      const orderCode = await allocateListingOrderCode(tx, "CLASSIFIED");
+
       const [inserted] = await tx
         .insert(classifiedListings)
         .values({
           userId,
+          orderCode,
           title: data.title,
           description: data.description,
           listingType: data.listingType,

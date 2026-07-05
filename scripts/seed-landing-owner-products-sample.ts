@@ -145,6 +145,7 @@ async function seedLandingOwnerProductsSample() {
       .values({
         userId,
         cityId,
+        orderCode: String(39_000_001 + index),
         title: product.title,
         description: "نمونه محصول برای نمایش در صفحه اصلی",
         phone: "09120000099",

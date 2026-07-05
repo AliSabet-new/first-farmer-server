@@ -2,6 +2,7 @@ import { ownerProductRegistrations, users } from "@/config";
 
 export const OWNER_PRODUCT_LIST_SELECT = {
   id: ownerProductRegistrations.id,
+  orderCode: ownerProductRegistrations.orderCode,
   title: ownerProductRegistrations.title,
   price: ownerProductRegistrations.price,
   weight: ownerProductRegistrations.weight,
