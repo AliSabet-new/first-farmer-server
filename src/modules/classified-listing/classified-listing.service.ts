@@ -506,8 +506,9 @@ export class ClassifiedListingService {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
 
     const [row] = await this.db.instance
-      .select(CLASSIFIED_DETAIL_SELECT)
+      .select({ ...CLASSIFIED_DETAIL_SELECT, sellerResponseStatus: users.responseStatus })
       .from(classifiedListings)
+      .leftJoin(users, eq(classifiedListings.userId, users.id))
       .where(
         and(
           eq(classifiedListings.id, id),

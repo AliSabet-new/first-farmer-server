@@ -518,8 +518,9 @@ export class OwnerProductService {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
 
     const [row] = await this.db.instance
-      .select(OWNER_PRODUCT_DETAIL_SELECT)
+      .select({ ...OWNER_PRODUCT_DETAIL_SELECT, sellerResponseStatus: users.responseStatus })
       .from(ownerProductRegistrations)
+      .leftJoin(users, eq(ownerProductRegistrations.userId, users.id))
       .where(
         and(
           eq(ownerProductRegistrations.id, id),
