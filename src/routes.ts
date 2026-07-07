@@ -25,6 +25,7 @@ import { searchRoutes } from "@modules/search";
 import { landingControllerInstance } from "@modules/landing/landing.controller";
 import { marketPriceRoutes } from "@modules/market-price";
 import { listingPromotionRoutes } from "@modules/listing-promotion";
+import { walletRoutes } from "@modules/wallet";
 
 const rootRouter = Router();
 
@@ -55,6 +56,9 @@ rootRouter.use("/owner-products", ownerProductRoutes);
 
 // ─── Listing promotions (upgrade, discount, quick sale, special sale) ────────
 rootRouter.use("/listing-promotions", listingPromotionRoutes);
+
+// ─── Wallet (balance, top-up, transaction history) ───────────────────────────
+rootRouter.use("/wallet", walletRoutes);
 
 // ─── Events (legacy: agricultural calendar) ──────────────────────────────────
 rootRouter.use("/events", eventRoutes);

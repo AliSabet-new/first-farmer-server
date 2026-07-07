@@ -1,9 +1,31 @@
-import { eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 
 import { wallets, walletTransactions } from "@/config";
 import { AppError } from "@/core";
+import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { DBService, dbServiceInstance } from "@/core";
+
+const TRANSACTION_SELECT = {
+  id: walletTransactions.id,
+  type: walletTransactions.type,
+  status: walletTransactions.status,
+  amount: walletTransactions.amount,
+  balanceAfter: walletTransactions.balanceAfter,
+  referenceCode: walletTransactions.referenceCode,
+  description: walletTransactions.description,
+  processedAt: walletTransactions.processedAt,
+  createdAt: walletTransactions.createdAt,
+};
+
+/** Max single top-up (safety cap for the mock charge flow): 500,000,000 تومان. */
+const MAX_DEPOSIT_AMOUNT = 500_000_000;
+
+type ListTransactionsQuery = {
+  page: number;
+  limit: number;
+  type?: (typeof walletTransactions.$inferSelect)["type"];
+};
 
 export class WalletService {
   constructor(private readonly db: DBService) {}
@@ -21,6 +43,82 @@ export class WalletService {
   async getBalance(userId: number) {
     const wallet = await this.findOrCreate(userId);
     return Number(wallet.balance);
+  }
+
+  async getWallet(userId: number) {
+    const wallet = await this.findOrCreate(userId);
+    return {
+      id: wallet.id,
+      balance: Number(wallet.balance),
+      currencyCode: wallet.currencyCode,
+      isLocked: wallet.isLocked,
+    };
+  }
+
+  async listTransactions(userId: number, query: ListTransactionsQuery) {
+    const wallet = await this.findOrCreate(userId);
+    const { page, limit, type } = query;
+
+    const where = and(
+      eq(walletTransactions.walletId, wallet.id),
+      type ? eq(walletTransactions.type, type) : undefined,
+    );
+
+    const [rows, [{ total }]] = await Promise.all([
+      this.db.instance
+        .select(TRANSACTION_SELECT)
+        .from(walletTransactions)
+        .where(where)
+        .orderBy(desc(walletTransactions.createdAt), desc(walletTransactions.id))
+        .limit(limit)
+        .offset(page * limit),
+      this.db.instance.select({ total: count() }).from(walletTransactions).where(where),
+    ]);
+
+    return {
+      data: rows,
+      pagination: buildPagePagination(page, limit, total),
+    };
+  }
+
+  async deposit(userId: number, amount: number, description?: string) {
+    if (amount <= 0) throw new AppError("مبلغ شارژ نامعتبر است.", 400);
+    if (amount > MAX_DEPOSIT_AMOUNT) throw new AppError("مبلغ شارژ بیش از حد مجاز است.", 400);
+
+    return this.db.instance.transaction(async (tx) => {
+      const wallet = await this.findOrCreate(userId, tx);
+      if (wallet.isLocked) throw new AppError("کیف پول قفل است.", 403);
+
+      const nextBalance = Number(wallet.balance) + amount;
+      const now = new Date();
+
+      await tx
+        .update(wallets)
+        .set({ balance: nextBalance.toFixed(2), updatedAt: now })
+        .where(eq(wallets.id, wallet.id));
+
+      const [inserted] = await tx
+        .insert(walletTransactions)
+        .values({
+          walletId: wallet.id,
+          type: "DEPOSIT",
+          status: "COMPLETED",
+          amount: amount.toFixed(2),
+          balanceAfter: nextBalance.toFixed(2),
+          referenceCode: `TOPUP-${now.getTime()}`,
+          description: description?.trim() || "شارژ کیف پول",
+          processedAt: now,
+        })
+        .$returningId();
+
+      const [transaction] = await tx
+        .select(TRANSACTION_SELECT)
+        .from(walletTransactions)
+        .where(eq(walletTransactions.id, inserted.id))
+        .limit(1);
+
+      return { balance: nextBalance, deposited: amount, transaction };
+    });
   }
 
   async purchase(

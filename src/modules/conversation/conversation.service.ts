@@ -21,6 +21,7 @@ import type {
   UpdatePreferencesSchemaType,
 } from "@modules/conversation/conversation.dto";
 import { assertNotSelf, generateConversationPublicId } from "@modules/conversation/conversation.utils";
+import { OFFICIAL_CHANNEL, ensureOfficialMembership } from "@modules/conversation/official-channel";
 import {
   conversationMessageServiceInstance,
   type ConversationMessageService,
@@ -36,7 +37,9 @@ export class ConversationService {
     private readonly gateway: WebSocketGateway,
   ) {}
 
-  listInbox(userId: number, query: InboxQuerySchemaType) {
+  async listInbox(userId: number, query: InboxQuerySchemaType) {
+    // Make sure the official channel exists and the user is subscribed to it.
+    await ensureOfficialMembership(this.db.instance, userId);
     return this.fetchInbox(userId, query);
   }
 
@@ -45,6 +48,9 @@ export class ConversationService {
   }
 
   async getMine(userId: number, publicId: string) {
+    if (publicId === OFFICIAL_CHANNEL.publicId) {
+      await ensureOfficialMembership(this.db.instance, userId);
+    }
     const row = await this.requireConversationRow(userId, publicId);
     const [members, memberState] = await Promise.all([
       this.fetchMembers(row.conversationId, userId),
@@ -137,6 +143,10 @@ export class ConversationService {
 
   async hideConversation(userId: number, publicId: string) {
     const access = await this.requireConversationRow(userId, publicId);
+
+    if (access.kind === "BROADCAST") {
+      throw new AppError("امکان حذف کانال رسمی وجود ندارد.", 403);
+    }
 
     await this.db.instance
       .update(conversationMembers)

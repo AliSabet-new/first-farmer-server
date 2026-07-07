@@ -54,7 +54,7 @@ export class ConversationController {
   });
 
   sendMessage = catchAsync<SendMessageSchemaType>(async (req, res) => {
-    const data = await this.messages.sendMessage(req.userId!, req.params.publicId, req.body);
+    const data = await this.messages.sendMessage(req.userId!, req.params.publicId, req.body, req.role);
     res.status(201).json(ApiResponse.success(data, "پیام ارسال شد"));
   });
 
@@ -69,7 +69,7 @@ export class ConversationController {
       body: typeof req.body.body === "string" ? req.body.body : undefined,
       replyToId: req.body.replyToId ? Number(req.body.replyToId) : undefined,
       clientMessageId: typeof req.body.clientMessageId === "string" ? req.body.clientMessageId : undefined,
-    });
+    }, req.role);
     res.status(201).json(ApiResponse.success(data, "فایل ارسال شد"));
   });
 
@@ -93,6 +93,7 @@ export class ConversationController {
       req.userId!,
       req.params.publicId,
       Number(req.params.messageId),
+      req.role,
     );
     res.json(ApiResponse.success(data, "پیام حذف شد"));
   });

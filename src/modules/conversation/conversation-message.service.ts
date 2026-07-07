@@ -12,10 +12,12 @@ import {
 } from "@modules/conversation/conversation.constants";
 import type { MarkReadSchemaType, MessagesQuerySchemaType, SendMessageSchemaType } from "@modules/conversation/conversation.dto";
 import { buildMessagePreview } from "@modules/conversation/conversation.utils";
+import { OFFICIAL_CHANNEL, ensureOfficialMembership, isAdminRole } from "@modules/conversation/official-channel";
 
 type ConversationAccess = {
   conversationId: number;
   publicId: string;
+  kind: (typeof conversations.$inferSelect)["kind"];
 };
 
 export class ConversationMessageService {
@@ -66,8 +68,12 @@ export class ConversationMessageService {
     };
   }
 
-  async sendMessage(userId: number, publicId: string, data: SendMessageSchemaType) {
+  async sendMessage(userId: number, publicId: string, data: SendMessageSchemaType, role?: string) {
     const access = await this.requireMembership(userId, publicId);
+
+    if (access.kind === "BROADCAST" && !isAdminRole(role)) {
+      throw new AppError("فقط مدیران می‌توانند در این کانال پیام ارسال کنند.", 403);
+    }
 
     if (data.clientMessageId) {
       const existing = await this.findByClientMessageId(access.conversationId, userId, data.clientMessageId);
@@ -152,19 +158,25 @@ export class ConversationMessageService {
     publicId: string,
     file: { path: string; originalName: string; mimeType: string; size: number },
     data: { body?: string; replyToId?: number; clientMessageId?: string },
+    role?: string,
   ) {
-    return this.sendMessage(userId, publicId, {
-      kind: "ATTACHMENT",
-      body: data.body,
-      replyToId: data.replyToId,
-      clientMessageId: data.clientMessageId,
-      metadata: {
-        filePath: file.path,
-        fileName: file.originalName,
-        mimeType: file.mimeType,
-        size: file.size,
+    return this.sendMessage(
+      userId,
+      publicId,
+      {
+        kind: "ATTACHMENT",
+        body: data.body,
+        replyToId: data.replyToId,
+        clientMessageId: data.clientMessageId,
+        metadata: {
+          filePath: file.path,
+          fileName: file.originalName,
+          mimeType: file.mimeType,
+          size: file.size,
+        },
       },
-    });
+      role,
+    );
   }
 
   async markRead(userId: number, publicId: string, data: MarkReadSchemaType) {
@@ -217,7 +229,7 @@ export class ConversationMessageService {
     return { publicId: access.publicId, lastReadMessageId: data.lastReadMessageId, unreadCount: unread };
   }
 
-  async deleteMessage(userId: number, publicId: string, messageId: number) {
+  async deleteMessage(userId: number, publicId: string, messageId: number, role?: string) {
     const access = await this.requireMembership(userId, publicId);
 
     const [message] = await this.db.instance
@@ -236,7 +248,13 @@ export class ConversationMessageService {
       .limit(1);
 
     if (!message || message.deletedAt) throw new AppError(...ErrorDefinitions.Resource.NotFound);
-    if (message.senderUserId !== userId) throw new AppError("فقط فرستنده می‌تواند پیام را حذف کند.", 403);
+
+    // Admins can moderate (delete) any message in the official broadcast channel;
+    // otherwise only the original sender may delete their own message.
+    const canModerate = access.kind === "BROADCAST" && isAdminRole(role);
+    if (!canModerate && message.senderUserId !== userId) {
+      throw new AppError("فقط فرستنده می‌تواند پیام را حذف کند.", 403);
+    }
 
     await this.db.instance
       .update(conversationMessages)
@@ -313,17 +331,29 @@ export class ConversationMessageService {
   }
 
   private async requireMembership(userId: number, publicId: string): Promise<ConversationAccess> {
-    const [row] = await this.db.instance
-      .select({
-        conversationId: conversations.id,
-        publicId: conversations.publicId,
-        leftAt: conversationMembers.leftAt,
-        isHidden: conversationMembers.isHidden,
-      })
-      .from(conversations)
-      .innerJoin(conversationMembers, eq(conversationMembers.conversationId, conversations.id))
-      .where(and(eq(conversations.publicId, publicId), eq(conversationMembers.userId, userId), eq(conversations.isActive, true)))
-      .limit(1);
+    const select = () =>
+      this.db.instance
+        .select({
+          conversationId: conversations.id,
+          publicId: conversations.publicId,
+          kind: conversations.kind,
+          leftAt: conversationMembers.leftAt,
+          isHidden: conversationMembers.isHidden,
+        })
+        .from(conversations)
+        .innerJoin(conversationMembers, eq(conversationMembers.conversationId, conversations.id))
+        .where(
+          and(eq(conversations.publicId, publicId), eq(conversationMembers.userId, userId), eq(conversations.isActive, true)),
+        )
+        .limit(1);
+
+    let [row] = await select();
+
+    // Auto-subscribe on first access to the official channel (deep links, etc.).
+    if (!row && publicId === OFFICIAL_CHANNEL.publicId) {
+      await ensureOfficialMembership(this.db.instance, userId);
+      [row] = await select();
+    }
 
     if (!row || row.leftAt) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
@@ -334,7 +364,7 @@ export class ConversationMessageService {
         .where(and(eq(conversationMembers.conversationId, row.conversationId), eq(conversationMembers.userId, userId)));
     }
 
-    return { conversationId: row.conversationId, publicId: row.publicId };
+    return { conversationId: row.conversationId, publicId: row.publicId, kind: row.kind };
   }
 
   private async broadcastMessage(
