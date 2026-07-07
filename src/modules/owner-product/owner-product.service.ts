@@ -45,7 +45,7 @@ export class OwnerProductService {
   ) {}
 
   async listFeed(query: OwnerProductFeedQuerySchemaType) {
-    const { page, limit, sort, search, categoryId, provinceId, cityId, publishedWithin, promotion } = query;
+    const { page, limit, sort, search, categoryId, provinceId, cityId, publishedWithin, promotion, ids } = query;
     const offset = page * limit;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const now = new Date();
@@ -53,6 +53,7 @@ export class OwnerProductService {
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
+      ids ? inArray(ownerProductRegistrations.id, ids) : undefined,
       listingSearchWhere(ownerProductRegistrations.title, search),
       categoryId ? eq(ownerProductRegistrations.categoryId, categoryId) : undefined,
       cityId ? eq(ownerProductRegistrations.cityId, cityId) : undefined,
@@ -60,7 +61,9 @@ export class OwnerProductService {
       publishedWithinWhere(ownerProductRegistrations.publishedAt, publishedWithin),
       promotion === "quick_sale"
         ? quickSaleWhere(ownerProductRegistrations)
-        : excludeActiveSpecialSaleWhere(ownerProductRegistrations, now),
+        : ids
+          ? undefined
+          : excludeActiveSpecialSaleWhere(ownerProductRegistrations, now),
     );
 
     const orderBy =

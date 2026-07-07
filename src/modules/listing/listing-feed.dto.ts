@@ -16,6 +16,18 @@ export const ListingFeedQuerySchema = PaginationQuerySchema.extend({
   publishedWithin: z.enum(PUBLISHED_WITHIN).optional(),
   sort: z.enum(["newest", "oldest"]).default("newest"),
   promotion: z.enum(["quick_sale"]).optional(),
+  ids: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((value) =>
+      value
+        .split(",")
+        .map((part) => Number.parseInt(part.trim(), 10))
+        .filter((id) => Number.isInteger(id) && id > 0),
+    )
+    .pipe(z.array(z.number().int().positive()).min(1).max(100))
+    .optional(),
 });
 
 export type ListingFeedQuerySchemaType = z.infer<typeof ListingFeedQuerySchema>;

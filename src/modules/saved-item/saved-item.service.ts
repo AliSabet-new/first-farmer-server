@@ -6,7 +6,7 @@ import { ErrorDefinitions } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 
 import { SAVED_ITEM_SELECT } from "@modules/saved-item/saved-item.constants";
-import { assertSaveEntityExists } from "@modules/saved-item/saved-item-entity.utils";
+import { assertSaveEntityExists, buildSavedItemLiveWhere } from "@modules/saved-item/saved-item-entity.utils";
 import type {
   SaveEntityBodySchemaType,
   SavedItemCheckQuerySchemaType,
@@ -41,9 +41,14 @@ export class SavedItemService {
   async listMine(userId: number, query: SavedItemMineQuerySchemaType) {
     const { page, limit, entityType } = query;
     const offset = page * limit;
-    const where = entityType
-      ? and(eq(userSavedItems.userId, userId), eq(userSavedItems.entityType, entityType))
-      : eq(userSavedItems.userId, userId);
+
+    // Only surface bookmarks whose target listing is still live (not expired/deleted).
+    const liveWhere = await buildSavedItemLiveWhere(this.db.instance, entityType);
+    const where = and(
+      eq(userSavedItems.userId, userId),
+      entityType ? eq(userSavedItems.entityType, entityType) : undefined,
+      liveWhere,
+    );
 
     const [rows, [{ total }]] = await Promise.all([
       this.db.instance

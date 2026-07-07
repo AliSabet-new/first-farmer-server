@@ -11,6 +11,7 @@ import {
 import { ErrorDefinitions, type AnyErrorDefinition } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { walletServiceInstance } from "@modules/wallet/wallet.service";
+import { buildSavedItemLiveWhere } from "@modules/saved-item/saved-item-entity.utils";
 
 import type { UserProfileQuerySchemaType, UserUpdateSchemaType } from "@modules/user/user.dto";
 
@@ -39,7 +40,7 @@ export class UserService {
       this.db.instance
         .select({ total: count() })
         .from(userSavedItems)
-        .where(eq(userSavedItems.userId, userId)),
+        .where(and(eq(userSavedItems.userId, userId), await buildSavedItemLiveWhere(this.db.instance))),
     ]);
 
     return {

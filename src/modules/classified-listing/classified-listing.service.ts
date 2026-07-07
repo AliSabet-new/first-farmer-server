@@ -45,7 +45,7 @@ export class ClassifiedListingService {
   ) {}
 
   async listFeed(query: ClassifiedFeedQuerySchemaType) {
-    const { page, limit, sort, search, categoryId, provinceId, cityId, listingType, publishedWithin, promotion } = query;
+    const { page, limit, sort, search, categoryId, provinceId, cityId, listingType, publishedWithin, promotion, ids } = query;
     const offset = page * limit;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const now = new Date();
@@ -53,13 +53,18 @@ export class ClassifiedListingService {
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),
       listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
+      ids ? inArray(classifiedListings.id, ids) : undefined,
       listingSearchWhere(classifiedListings.title, search),
       categoryId ? eq(classifiedListings.categoryId, categoryId) : undefined,
       provinceId ? eq(classifiedListings.provinceId, provinceId) : undefined,
       cityId ? eq(classifiedListings.cityId, cityId) : undefined,
       listingType ? eq(classifiedListings.listingType, listingType) : undefined,
       publishedWithinWhere(classifiedListings.publishedAt, publishedWithin),
-      promotion === "quick_sale" ? quickSaleWhere(classifiedListings) : excludeActiveSpecialSaleWhere(classifiedListings, now),
+      promotion === "quick_sale"
+        ? quickSaleWhere(classifiedListings)
+        : ids
+          ? undefined
+          : excludeActiveSpecialSaleWhere(classifiedListings, now),
     );
 
     const orderBy =
