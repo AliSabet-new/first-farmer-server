@@ -1,12 +1,6 @@
 import { and, count, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 
-import {
-  classifiedListings,
-  conversationMembers,
-  conversations,
-  ownerProductRegistrations,
-  users,
-} from "@/config";
+import { classifiedListings, conversationMembers, conversations, ownerProductRegistrations, users } from "@/config";
 import { ErrorDefinitions } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
@@ -58,9 +52,7 @@ export class ConversationService {
     ]);
 
     const context =
-      row.contextType !== "NONE" && row.contextId != null
-        ? await this.fetchContextSummary(row.contextType, row.contextId)
-        : null;
+      row.contextType !== "NONE" && row.contextId != null ? await this.fetchContextSummary(row.contextType, row.contextId) : null;
 
     return {
       ...row,
@@ -112,12 +104,7 @@ export class ConversationService {
       throw new AppError("کاربر هدف مالک این آگهی نیست.", 400);
     }
 
-    const existing = await this.findExistingContext(
-      userId,
-      data.targetUserId,
-      data.contextType,
-      data.contextId,
-    );
+    const existing = await this.findExistingContext(userId, data.targetUserId, data.contextType, data.contextId);
     if (existing) {
       await this.unhideMembership(existing.conversationId, userId);
       return this.getMine(userId, existing.publicId);
@@ -154,9 +141,7 @@ export class ConversationService {
     await this.db.instance
       .update(conversationMembers)
       .set({ isHidden: true, hiddenAt: sql`NOW(3)`, updatedAt: sql`NOW(3)` })
-      .where(
-        and(eq(conversationMembers.conversationId, access.conversationId), eq(conversationMembers.userId, userId)),
-      );
+      .where(and(eq(conversationMembers.conversationId, access.conversationId), eq(conversationMembers.userId, userId)));
 
     await this.messages.pushUnreadCount(userId);
     return { publicId, hidden: true };
@@ -173,9 +158,7 @@ export class ConversationService {
     await this.db.instance
       .update(conversationMembers)
       .set(patch)
-      .where(
-        and(eq(conversationMembers.conversationId, access.conversationId), eq(conversationMembers.userId, userId)),
-      );
+      .where(and(eq(conversationMembers.conversationId, access.conversationId), eq(conversationMembers.userId, userId)));
 
     return this.getMine(userId, publicId);
   }
@@ -198,7 +181,37 @@ export class ConversationService {
           socket.emit(CONVERSATION_WS_EVENTS.ERROR, { message: "خطا در دریافت تعداد خوانده‌نشده." });
         }
       });
+
+      socket.on(CONVERSATION_WS_EVENTS.TYPING, async (payload: { publicId?: unknown; isTyping?: unknown }) => {
+        try {
+          const publicId = typeof payload?.publicId === "string" ? payload.publicId : null;
+          if (!publicId) return;
+          await this.relayTyping(userId, publicId, Boolean(payload?.isTyping));
+        } catch {
+          // Typing is best-effort; ignore relay failures.
+        }
+      });
     });
+  }
+
+  private async relayTyping(userId: number, publicId: string, isTyping: boolean) {
+    const access = await this.requireConversationRow(userId, publicId);
+
+    const recipients = await this.db.instance
+      .select({ userId: conversationMembers.userId })
+      .from(conversationMembers)
+      .where(
+        and(
+          eq(conversationMembers.conversationId, access.conversationId),
+          ne(conversationMembers.userId, userId),
+          isNull(conversationMembers.leftAt),
+        ),
+      );
+
+    const payload = { publicId, userId, isTyping };
+    for (const recipient of recipients) {
+      this.gateway.emitToUser(String(recipient.userId), CONVERSATION_WS_EVENTS.TYPING, payload);
+    }
   }
 
   private async fetchInbox(userId: number, query: InboxQuerySchemaType) {
@@ -228,18 +241,24 @@ export class ConversationService {
         .where(memberWhere),
     ]);
 
-    const directConversationIds = rows.filter((row) => row.kind === "DIRECT").map((row) => row.conversationId);
+    // Resolve the "other party" for every 1:1 conversation (DIRECT + LISTING) so the
+    // inbox shows the counterpart's name/avatar — otherwise all chats about one listing
+    // render identically with the listing's title/avatar.
+    const peerConversationIds = rows
+      .filter((row) => (row.kind === "DIRECT" || row.kind === "LISTING") && row.memberCount === 2)
+      .map((row) => row.conversationId);
 
     const [peerMap, contextMap] = await Promise.all([
-      this.fetchPeerMap(userId, directConversationIds),
+      this.fetchPeerMap(userId, peerConversationIds),
       this.fetchContextMap(rows),
     ]);
 
     const data = rows.map((row) => {
-      const peer = row.kind === "DIRECT" ? peerMap.get(row.conversationId) ?? null : null;
+      const peer =
+        row.kind === "DIRECT" || row.kind === "LISTING" ? (peerMap.get(row.conversationId) ?? null) : null;
       const context =
         row.contextType !== "NONE" && row.contextId != null
-          ? contextMap.get(`${row.contextType}:${row.contextId}`) ?? { id: row.contextId, title: row.title }
+          ? (contextMap.get(`${row.contextType}:${row.contextId}`) ?? { id: row.contextId, title: row.title })
           : null;
 
       return { ...row, peer, context };

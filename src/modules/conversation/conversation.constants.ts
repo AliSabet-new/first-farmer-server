@@ -4,6 +4,7 @@ export const CONVERSATION_WS_EVENTS = {
   MESSAGE: "conversation:message",
   READ: "conversation:read",
   UNREAD_COUNT: "conversation:unread-count",
+  TYPING: "conversation:typing",
   ERROR: "conversation:error",
 } as const;
 
