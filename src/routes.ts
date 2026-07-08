@@ -26,6 +26,7 @@ import { landingControllerInstance } from "@modules/landing/landing.controller";
 import { marketPriceRoutes } from "@modules/market-price";
 import { listingPromotionRoutes } from "@modules/listing-promotion";
 import { walletRoutes } from "@modules/wallet";
+import { videoRoutes } from "@modules/video";
 
 const rootRouter = Router();
 
@@ -59,6 +60,9 @@ rootRouter.use("/listing-promotions", listingPromotionRoutes);
 
 // ─── Wallet (balance, top-up, transaction history) ───────────────────────────
 rootRouter.use("/wallet", walletRoutes);
+
+// ─── Videos (Arvan Cloud VOD: upload, transcode status, management) ───────────
+rootRouter.use("/videos", videoRoutes);
 
 // ─── Events (legacy: agricultural calendar) ──────────────────────────────────
 rootRouter.use("/events", eventRoutes);

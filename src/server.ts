@@ -9,6 +9,7 @@ import { webSocketGatewayInstance } from "@/gateway";
 import { PORT } from "@/common";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { conversationServiceInstance } from "@modules/conversation";
+import { videoServiceInstance } from "@modules/video";
 
 // Create HTTP server
 const httpServer = createServer(app);
@@ -38,6 +39,12 @@ async function bootstrap() {
 
     const reviewSyncIntervalMs = 6 * 60 * 60 * 1000;
     setInterval(() => {}, reviewSyncIntervalMs);
+
+    // Sweep abandoned (unlinked) video uploads from Arvan + DB every 30 min.
+    const orphanSweepMs = 30 * 60 * 1000;
+    const sweep = () => void videoServiceInstance.cleanupOrphans(120).catch(() => {});
+    setTimeout(sweep, 60_000); // first pass shortly after boot
+    setInterval(sweep, orphanSweepMs);
   });
 }
 

@@ -63,6 +63,8 @@ import {
   TRANSACTION_TYPES,
   USER_LEGACY_SOURCES,
   USER_RESPONSE_STATUSES,
+  VIDEO_ENTITY_TYPES,
+  VIDEO_STATUSES,
 } from "@/config/schema/enums";
 import {
   bigPk,
@@ -886,6 +888,45 @@ export const walletTransactions = mysqlTable(
     index("ix_wallet_transactions_order_id").on(t.orderId),
     index("ix_wallet_transactions_type_status").on(t.type, t.status),
     index("ix_wallet_transactions_created_at").on(t.createdAt),
+  ],
+);
+
+/* Videos hosted on Arvan Cloud VOD (transcoding + HLS delivery offloaded). */
+export const videos = mysqlTable(
+  "videos",
+  {
+    id: bigPk(),
+    publicId: char("public_id", { length: 36 }).notNull(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    title: varchar("title", { length: 255 }),
+    entityType: mysqlEnum("entity_type", VIDEO_ENTITY_TYPES).notNull().default("NONE"),
+    entityId: bigint("entity_id", { mode: "number", unsigned: true }),
+    status: mysqlEnum("status", VIDEO_STATUSES).notNull().default("pending_upload"),
+    /** Random token that authorizes the resumable-upload proxy (revocable, short-lived). */
+    uploadToken: char("upload_token", { length: 36 }).notNull(),
+    /** Arvan identifiers kept for streaming + later deletion / bulk cleanup. */
+    arvanChannelId: varchar("arvan_channel_id", { length: 128 }).notNull(),
+    arvanFileId: varchar("arvan_file_id", { length: 255 }),
+    arvanVideoId: varchar("arvan_video_id", { length: 128 }),
+    /** Arvan TUS upload URL (the resumable-upload proxy forwards chunks here). */
+    arvanUploadUrl: varchar("arvan_upload_url", { length: 1024 }),
+    playerUrl: varchar("player_url", { length: 1024 }),
+    hlsUrl: varchar("hls_url", { length: 1024 }),
+    thumbnailUrl: varchar("thumbnail_url", { length: 1024 }),
+    durationSec: int("duration_sec", { unsigned: true }),
+    sizeBytes: bigint("size_bytes", { mode: "number", unsigned: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_videos_public_id").on(t.publicId),
+    uniqueIndex("uk_videos_upload_token").on(t.uploadToken),
+    index("ix_videos_user_id").on(t.userId),
+    index("ix_videos_entity").on(t.entityType, t.entityId),
+    index("ix_videos_status").on(t.status),
+    index("ix_videos_arvan_video_id").on(t.arvanVideoId),
+    index("ix_videos_created_at").on(t.createdAt),
   ],
 );
 

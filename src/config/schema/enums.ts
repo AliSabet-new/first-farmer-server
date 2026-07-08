@@ -85,3 +85,7 @@ export const TRACK_EVENT_TYPES = ["VIEW", "IMPRESSION", "CLICK", "CONTACT", "SHA
 export const ANALYTICS_PLATFORMS = ["web", "android", "ios", "unknown"] as const;
 
 export const USER_LEGACY_SOURCES = ["MAIN"] as const;
+
+// ─── Videos (Arvan Cloud VOD) ────────────────────────────────────────────────
+export const VIDEO_STATUSES = ["pending_upload", "uploading", "converting", "ready", "failed"] as const;
+export const VIDEO_ENTITY_TYPES = ["NONE", "CLASSIFIED", "OWNER_PRODUCT"] as const;

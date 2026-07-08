@@ -29,6 +29,7 @@ import {
   replaceOwnerProductMedia,
 } from "@modules/listing/listing-media.utils";
 import { allocateListingOrderCode } from "@modules/listing/listing-order-code.utils";
+import { videoServiceInstance } from "@modules/video";
 import {
   listingSearchWhere,
   listingVisibilityWhere,
@@ -428,6 +429,7 @@ export class OwnerProductService {
 
       assertFound(inserted, ErrorDefinitions.Http.Internal);
       await replaceOwnerProductMedia(tx, inserted.id, mediaPaths);
+      await videoServiceInstance.linkToEntity(tx, userId, data.videoPublicId, "OWNER_PRODUCT", inserted.id);
 
       const row = await this.findRowById(tx, inserted.id);
       assertFound(row);
@@ -476,6 +478,7 @@ export class OwnerProductService {
       }
 
       if (mediaPaths) await replaceOwnerProductMedia(tx, id, mediaPaths);
+      await videoServiceInstance.linkToEntity(tx, userId, data.videoPublicId, "OWNER_PRODUCT", id);
 
       const row = await this.findRowById(tx, id);
       assertFound(row);
@@ -495,6 +498,7 @@ export class OwnerProductService {
         ),
       );
 
+    void videoServiceInstance.deleteByEntity("OWNER_PRODUCT", id);
     return { id, deleted: true };
   }
 
@@ -646,9 +650,10 @@ export class OwnerProductService {
   }
 
   private async packDetail(row: NonNullable<Awaited<ReturnType<typeof this.findRowById>>>) {
-    const [media, labels] = await Promise.all([
+    const [media, labels, video] = await Promise.all([
       fetchOwnerProductMediaList(this.db.instance, row.id),
       this.location.getLabelsByCityIds(this.db.instance, row.cityId != null ? [row.cityId] : []),
+      videoServiceInstance.getForEntity("OWNER_PRODUCT", row.id),
     ]);
 
     const location = row.cityId != null ? labels.get(row.cityId) : undefined;
@@ -656,6 +661,7 @@ export class OwnerProductService {
     return {
       ...row,
       media,
+      video,
       cityName: location?.cityName ?? null,
       provinceName: location?.provinceName ?? null,
       locationLabel: location?.label ?? null,

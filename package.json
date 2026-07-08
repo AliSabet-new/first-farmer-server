@@ -12,7 +12,8 @@
     "db:seed": "bun scripts/seed-reference.ts",
     "db:seed:categories": "bun scripts/seed-classified-categories.ts",
     "db:seed:notification": "bun scripts/seed-notification-public.ts",
-    "db:seed:channel": "bun scripts/seed-official-channel.ts"
+    "db:seed:channel": "bun scripts/seed-official-channel.ts",
+    "db:setup:videos": "bun scripts/create-videos-table.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",

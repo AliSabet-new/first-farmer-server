@@ -30,6 +30,9 @@ declare global {
       RATE_LIMIT_MESSAGE?: string;
       DOMAIN: string;
       DEFAULT_CITY_ID?: string;
+      ARVAN_VOD_API_KEY?: string;
+      ARVAN_VOD_CHANNEL_ID?: string;
+      ARVAN_VOD_BASE_URL?: string;
     }
   }
 }

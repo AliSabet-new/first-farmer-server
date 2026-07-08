@@ -70,4 +70,6 @@ export function corsOriginDelegate(origin: string | undefined, callback: CorsCal
 export const CORS_OPTIONS = {
   origin: corsOriginDelegate,
   credentials: true,
-} as const;
+  // Expose TUS resumable-upload headers so the browser client can read them.
+  exposedHeaders: ["Location", "Upload-Offset", "Upload-Length", "Tus-Resumable"] as string[],
+};

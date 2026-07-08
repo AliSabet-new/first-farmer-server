@@ -27,6 +27,8 @@ export const CreateOwnerProductSchema = z.object({
   district: z.string().trim().max(200).optional(),
   plantedAt: z.coerce.date().optional(),
   harvestedAt: z.coerce.date().optional(),
+  /** Optional Arvan VOD video (already uploaded via the video module) to attach on create. */
+  videoPublicId: z.string().trim().uuid().optional(),
 });
 
 export type CreateOwnerProductSchemaType = z.infer<typeof CreateOwnerProductSchema>;

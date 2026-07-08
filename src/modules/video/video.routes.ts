@@ -1,0 +1,48 @@
+import { Router, raw } from "express";
+
+import { authMiddlewareInstance, validate } from "@/core";
+
+import { videoControllerInstance } from "@modules/video/video.controller";
+import {
+  BulkDeleteVideosSchema,
+  InitVideoUploadSchema,
+  ListVideosQuerySchema,
+  VideoPublicIdParamSchema,
+} from "@modules/video/video.dto";
+
+const router = Router();
+
+// ─── TUS resumable-upload proxy (authorized by the per-upload token, NOT cookie) ─
+// Raw body so we can stream the octet chunk straight to Arvan without disk I/O.
+const rawOctet = raw({ type: "application/offset+octet-stream", limit: "24mb" });
+
+router.head("/tus/:token", videoControllerInstance.headChunk);
+router.patch("/tus/:token", rawOctet, videoControllerInstance.patchChunk);
+
+// ─── Arvan VOD webhook (public; configure in Arvan channel → point here) ─────
+// e.g. https://<your-domain>/api/v1/videos/webhook
+router.post("/webhook", videoControllerInstance.webhook);
+
+// ─── Authenticated management API ────────────────────────────────────────────
+router.use(authMiddlewareInstance.authenticate);
+
+router.post("/init", validate({ body: InitVideoUploadSchema }), videoControllerInstance.initUpload);
+router.get("/mine", validate({ query: ListVideosQuerySchema }), videoControllerInstance.listMine);
+router.post(
+  "/finalize/:publicId",
+  validate({ params: VideoPublicIdParamSchema }),
+  videoControllerInstance.finalizeUpload,
+);
+router.get(
+  "/:publicId/status",
+  validate({ params: VideoPublicIdParamSchema }),
+  videoControllerInstance.getStatus,
+);
+router.post("/bulk-delete", validate({ body: BulkDeleteVideosSchema }), videoControllerInstance.bulkRemove);
+router.delete(
+  "/:publicId",
+  validate({ params: VideoPublicIdParamSchema }),
+  videoControllerInstance.remove,
+);
+
+export { router as videoRoutes };

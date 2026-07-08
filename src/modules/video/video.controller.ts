@@ -1,0 +1,92 @@
+import { ApiResponse, catchAsync } from "@/core";
+
+import { VideoService, videoServiceInstance } from "@modules/video/video.service";
+import type {
+  BulkDeleteVideosSchemaType,
+  InitVideoUploadSchemaType,
+  ListVideosQuerySchemaType,
+} from "@modules/video/video.dto";
+
+const TUS_VERSION = "1.0.0";
+const isAdminRole = (role?: string) => role === "ADMIN" || role === "SUPER_ADMIN";
+
+export class VideoController {
+  constructor(private readonly service: VideoService) {}
+
+  initUpload = catchAsync<InitVideoUploadSchemaType>(async (req, res) => {
+    const data = await this.service.initUpload(req.userId!, req.body);
+    res.json(ApiResponse.success(data, "جلسه آپلود ویدیو ایجاد شد"));
+  });
+
+  finalizeUpload = catchAsync(async (req, res) => {
+    const data = await this.service.finalizeUpload(req.userId!, req.params.publicId);
+    res.json(ApiResponse.success(data, "ویدیو در حال پردازش است"));
+  });
+
+  getStatus = catchAsync(async (req, res) => {
+    const data = await this.service.getStatus(req.userId!, req.params.publicId);
+    res.json(ApiResponse.success(data));
+  });
+
+  // Public Arvan VOD webhook (no auth): Arvan notifies us when conversion changes.
+  webhook = catchAsync(async (req, res) => {
+    await this.service.handleWebhook((req.body ?? {}) as Record<string, unknown>);
+    res.json(ApiResponse.success(null, "ok"));
+  });
+
+  listMine = catchAsync(async (req, res) => {
+    const query = (req.validatedQuery as ListVideosQuerySchemaType | undefined) ?? { page: 0, limit: 20 };
+    const result = await this.service.listMine(req.userId!, query);
+    res.json(ApiResponse.success(result));
+  });
+
+  listAll = catchAsync(async (req, res) => {
+    const query = (req.validatedQuery as ListVideosQuerySchemaType | undefined) ?? { page: 0, limit: 20 };
+    const result = await this.service.listAll(query);
+    res.json(ApiResponse.success(result));
+  });
+
+  remove = catchAsync(async (req, res) => {
+    const data = await this.service.remove(req.params.publicId, {
+      userId: req.userId!,
+      isAdmin: isAdminRole(req.role),
+    });
+    res.json(ApiResponse.success(data, "ویدیو حذف شد"));
+  });
+
+  bulkRemove = catchAsync(async (req, res) => {
+    const body = req.body as BulkDeleteVideosSchemaType;
+    const data = await this.service.bulkRemove(body.publicIds, {
+      userId: req.userId!,
+      isAdmin: isAdminRole(req.role),
+    });
+    res.json(ApiResponse.success(data, "ویدیوهای انتخاب‌شده حذف شدند"));
+  });
+
+  // ─── TUS resumable-upload streaming proxy (token-authorized) ─────────────────
+
+  headChunk = catchAsync(async (req, res) => {
+    const { uploadUrl } = await this.service.resolveUploadTarget(req.params.token);
+    const { offset, length } = await this.service.proxyHead(uploadUrl);
+
+    res.setHeader("Tus-Resumable", TUS_VERSION);
+    res.setHeader("Upload-Offset", String(offset));
+    if (length != null) res.setHeader("Upload-Length", String(length));
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).end();
+  });
+
+  patchChunk = catchAsync(async (req, res) => {
+    const { uploadUrl } = await this.service.resolveUploadTarget(req.params.token);
+    const offset = Number(req.header("upload-offset") ?? "0");
+    const chunk = (req.body as Buffer | undefined) ?? Buffer.alloc(0);
+
+    const result = await this.service.proxyPatch(uploadUrl, offset, chunk);
+
+    res.setHeader("Tus-Resumable", TUS_VERSION);
+    res.setHeader("Upload-Offset", String(result.offset));
+    res.status(204).end();
+  });
+}
+
+export const videoControllerInstance = new VideoController(videoServiceInstance);

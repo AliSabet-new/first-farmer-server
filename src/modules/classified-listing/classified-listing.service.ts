@@ -29,6 +29,7 @@ import {
   replaceClassifiedMedia,
 } from "@modules/listing/listing-media.utils";
 import { allocateListingOrderCode } from "@modules/listing/listing-order-code.utils";
+import { videoServiceInstance } from "@modules/video";
 import {
   listingSearchWhere,
   listingVisibilityWhere,
@@ -415,6 +416,7 @@ export class ClassifiedListingService {
 
       assertFound(inserted, ErrorDefinitions.Http.Internal);
       await replaceClassifiedMedia(tx, inserted.id, mediaPaths);
+      await videoServiceInstance.linkToEntity(tx, userId, data.videoPublicId, "CLASSIFIED", inserted.id);
 
       const row = await this.findRowById(tx, inserted.id);
       assertFound(row);
@@ -470,6 +472,7 @@ export class ClassifiedListingService {
       }
 
       if (mediaPaths) await replaceClassifiedMedia(tx, id, mediaPaths);
+      await videoServiceInstance.linkToEntity(tx, userId, data.videoPublicId, "CLASSIFIED", id);
 
       const row = await this.findRowById(tx, id);
       assertFound(row);
@@ -483,6 +486,7 @@ export class ClassifiedListingService {
       .set({ deletedAt: new Date(), status: "INACTIVE" })
       .where(and(eq(classifiedListings.id, id), eq(classifiedListings.userId, userId), isNull(classifiedListings.deletedAt)));
 
+    void videoServiceInstance.deleteByEntity("CLASSIFIED", id);
     return { id, deleted: true };
   }
 
@@ -636,9 +640,10 @@ export class ClassifiedListingService {
   }
 
   private async packDetail(row: Awaited<ReturnType<typeof this.findRowById>> & object) {
-    const [media, labels] = await Promise.all([
+    const [media, labels, video] = await Promise.all([
       fetchClassifiedMediaList(this.db.instance, row.id),
       this.location.getLabelsByCityIds(this.db.instance, row.cityId != null ? [row.cityId] : []),
+      videoServiceInstance.getForEntity("CLASSIFIED", row.id),
     ]);
 
     const location = row.cityId != null ? labels.get(row.cityId) : undefined;
@@ -646,6 +651,7 @@ export class ClassifiedListingService {
     return {
       ...row,
       media,
+      video,
       cityName: location?.cityName ?? null,
       provinceName: location?.provinceName ?? null,
       locationLabel: location?.label ?? null,
