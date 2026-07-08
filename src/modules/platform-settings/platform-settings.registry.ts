@@ -13,6 +13,7 @@ export const PLATFORM_SETTING_KEYS = [
   "landing_services",
   "landing_media",
   "search_suggestions",
+  "user_video_upload",
 ] as const;
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number];
@@ -381,6 +382,13 @@ export const SearchSuggestionsSettingsSchema = z.object({
 
 export type SearchSuggestionsSettings = z.infer<typeof SearchSuggestionsSettingsSchema>;
 
+/** Toggle for the public user video upload page (/video/new). */
+export const UserVideoUploadSettingsSchema = z.object({
+  enabled: z.coerce.boolean().default(false),
+});
+
+export type UserVideoUploadSettings = z.infer<typeof UserVideoUploadSettingsSchema>;
+
 export const DEFAULT_SEARCH_SUGGESTION_ITEMS: SearchSuggestionItem[] = [
   { id: "default-search-1", term: "اجاره زمین", sortOrder: 0, isActive: true },
   { id: "default-search-2", term: "تراکتور", sortOrder: 1, isActive: true },
@@ -401,6 +409,7 @@ export const PLATFORM_SETTING_SCHEMAS = {
   landing_services: LandingServicesSettingsSchema,
   landing_media: LandingMediaSettingsSchema,
   search_suggestions: SearchSuggestionsSettingsSchema,
+  user_video_upload: UserVideoUploadSettingsSchema,
 } as const satisfies Record<PlatformSettingKey, z.ZodTypeAny>;
 
 export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
@@ -417,6 +426,7 @@ export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
     maxDisplay: 6,
     items: DEFAULT_SEARCH_SUGGESTION_ITEMS,
   }),
+  user_video_upload: UserVideoUploadSettingsSchema.parse({ enabled: false }),
 };
 
 export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
@@ -430,9 +440,15 @@ export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
   landing_services: "میانبرهای خدمات صفحه اصلی",
   landing_media: "میانبرهای رسانه صفحه اصلی",
   search_suggestions: "پیشنهادهای جستجو",
+  user_video_upload: "بارگذاری ویدیو توسط کاربر",
 };
 
-export const PUBLIC_PLATFORM_SETTING_KEYS: PlatformSettingKey[] = ["listing_expiry", "promotion_fees", "landing_banners"];
+export const PUBLIC_PLATFORM_SETTING_KEYS: PlatformSettingKey[] = [
+  "listing_expiry",
+  "promotion_fees",
+  "landing_banners",
+  "user_video_upload",
+];
 
 export function coercePlatformSettingValue(value: unknown): unknown {
   let current = value;

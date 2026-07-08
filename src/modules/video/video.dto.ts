@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { VIDEO_UPLOAD_CHANNELS } from "@modules/video/video.constants";
+
 /** 20 MB hard cap for a single video upload session. */
 const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 
@@ -15,6 +17,8 @@ export const InitVideoUploadSchema = z.object({
     .refine((value) => value.startsWith(VIDEO_MIME_PREFIX), "فقط فایل ویدیویی مجاز است."),
   size: z.coerce.number().int().positive().max(MAX_VIDEO_BYTES),
   title: z.string().trim().max(255).optional(),
+  /** Arvan VOD channel bucket: general feed, classified ads, or owner products. */
+  channel: z.enum(VIDEO_UPLOAD_CHANNELS).default("general"),
 });
 export type InitVideoUploadSchemaType = z.infer<typeof InitVideoUploadSchema>;
 
@@ -34,3 +38,10 @@ export const ListVideosQuerySchema = z.object({
   status: z.enum(["pending_upload", "uploading", "converting", "ready", "failed"]).optional(),
 });
 export type ListVideosQuerySchemaType = z.infer<typeof ListVideosQuerySchema>;
+
+/** Source dimensions sent by the client after reading file metadata (for single-quality transcode). */
+export const FinalizeVideoUploadSchema = z.object({
+  width: z.coerce.number().int().positive().max(7680).optional(),
+  height: z.coerce.number().int().positive().max(4320).optional(),
+});
+export type FinalizeVideoUploadSchemaType = z.infer<typeof FinalizeVideoUploadSchema>;

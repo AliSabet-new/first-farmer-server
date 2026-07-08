@@ -5,6 +5,7 @@ import { authMiddlewareInstance, validate } from "@/core";
 import { videoControllerInstance } from "@modules/video/video.controller";
 import {
   BulkDeleteVideosSchema,
+  FinalizeVideoUploadSchema,
   InitVideoUploadSchema,
   ListVideosQuerySchema,
   VideoPublicIdParamSchema,
@@ -23,6 +24,9 @@ router.patch("/tus/:token", rawOctet, videoControllerInstance.patchChunk);
 // e.g. https://<your-domain>/api/v1/videos/webhook
 router.post("/webhook", videoControllerInstance.webhook);
 
+// ─── Public feed (ready videos for the /videos page) ─────────────────────────
+router.get("/feed", validate({ query: ListVideosQuerySchema }), videoControllerInstance.listFeed);
+
 // ─── Authenticated management API ────────────────────────────────────────────
 router.use(authMiddlewareInstance.authenticate);
 
@@ -30,7 +34,7 @@ router.post("/init", validate({ body: InitVideoUploadSchema }), videoControllerI
 router.get("/mine", validate({ query: ListVideosQuerySchema }), videoControllerInstance.listMine);
 router.post(
   "/finalize/:publicId",
-  validate({ params: VideoPublicIdParamSchema }),
+  validate({ params: VideoPublicIdParamSchema, body: FinalizeVideoUploadSchema }),
   videoControllerInstance.finalizeUpload,
 );
 router.get(

@@ -92,10 +92,28 @@ export const DEFAULT_CITY_ID = parseInt(process.env.DEFAULT_CITY_ID || "18", 10)
 
 // ─── Arvan Cloud Video Platform (VOD) ────────────────────────────────────────
 export const ARVAN_VOD_API_KEY = process.env.ARVAN_VOD_API_KEY || "";
-export const ARVAN_VOD_CHANNEL_ID = process.env.ARVAN_VOD_CHANNEL_ID || "";
+export const ARVAN_VOD_GENERAL_CHANNEL_ID = process.env.ARVAN_VOD_GENERAL_CHANNEL_ID || "";
+export const ARVAN_VOD_ADVERTISEMENT_CHANNEL_ID = process.env.ARVAN_VOD_ADVERTISEMENT_CHANNEL_ID || "";
+export const ARVAN_VOD_PRODUCTS_CHANNEL_ID = process.env.ARVAN_VOD_PRODUCTS_CHANNEL_ID || "";
+/** @deprecated Use ARVAN_VOD_GENERAL_CHANNEL_ID — kept for backward compatibility. */
+export const ARVAN_VOD_CHANNEL_ID =
+  process.env.ARVAN_VOD_CHANNEL_ID || ARVAN_VOD_GENERAL_CHANNEL_ID;
 export const ARVAN_VOD_BASE_URL = (process.env.ARVAN_VOD_BASE_URL || "https://napi.arvancloud.ir/vod/2.0").replace(
   /\/$/,
   "",
 );
 /** Auth header value Arvan expects: `Apikey <key>`. */
 export const ARVAN_VOD_AUTH_HEADER = ARVAN_VOD_API_KEY ? `Apikey ${ARVAN_VOD_API_KEY}` : "";
+
+export type ArvanVodUploadChannel = "general" | "advertisement" | "products";
+
+export const resolveArvanVodChannelId = (channel: ArvanVodUploadChannel): string => {
+  const channelId =
+    channel === "advertisement"
+      ? ARVAN_VOD_ADVERTISEMENT_CHANNEL_ID
+      : channel === "products"
+        ? ARVAN_VOD_PRODUCTS_CHANNEL_ID
+        : ARVAN_VOD_GENERAL_CHANNEL_ID;
+
+  return channelId;
+};

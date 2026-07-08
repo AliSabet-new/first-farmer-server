@@ -3,6 +3,7 @@ import { ApiResponse, catchAsync } from "@/core";
 import { VideoService, videoServiceInstance } from "@modules/video/video.service";
 import type {
   BulkDeleteVideosSchemaType,
+  FinalizeVideoUploadSchemaType,
   InitVideoUploadSchemaType,
   ListVideosQuerySchemaType,
 } from "@modules/video/video.dto";
@@ -18,8 +19,8 @@ export class VideoController {
     res.json(ApiResponse.success(data, "جلسه آپلود ویدیو ایجاد شد"));
   });
 
-  finalizeUpload = catchAsync(async (req, res) => {
-    const data = await this.service.finalizeUpload(req.userId!, req.params.publicId);
+  finalizeUpload = catchAsync<FinalizeVideoUploadSchemaType>(async (req, res) => {
+    const data = await this.service.finalizeUpload(req.userId!, req.params.publicId, req.body);
     res.json(ApiResponse.success(data, "ویدیو در حال پردازش است"));
   });
 
@@ -32,6 +33,12 @@ export class VideoController {
   webhook = catchAsync(async (req, res) => {
     await this.service.handleWebhook((req.body ?? {}) as Record<string, unknown>);
     res.json(ApiResponse.success(null, "ok"));
+  });
+
+  listFeed = catchAsync(async (req, res) => {
+    const query = (req.validatedQuery as ListVideosQuerySchemaType | undefined) ?? { page: 0, limit: 20 };
+    const result = await this.service.listFeed(query);
+    res.json(ApiResponse.success(result));
   });
 
   listMine = catchAsync(async (req, res) => {

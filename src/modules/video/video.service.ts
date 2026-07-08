@@ -6,16 +6,23 @@ import { videos } from "@/config";
 import { AppError } from "@/core";
 import { DBService, dbServiceInstance } from "@/core";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
-import { ARVAN_VOD_CHANNEL_ID } from "@/common/constants";
+import { resolveArvanVodChannelId } from "@/common/constants";
 import type { DbOrTx } from "@/common/types/db.types";
 import { type WebSocketGateway, webSocketGatewayInstance } from "@/gateway";
+
+import { platformSettingsServiceInstance } from "@modules/platform-settings/platform-settings.service";
 
 import { arvanVodClient, type ArvanVodClient } from "@modules/video/arvan-vod.client";
 import { VIDEO_UPLOAD_CHUNK_SIZE, VIDEO_WS_EVENTS } from "@modules/video/video.constants";
 import type {
+  FinalizeVideoUploadSchemaType,
   InitVideoUploadSchemaType,
   ListVideosQuerySchemaType,
 } from "@modules/video/video.dto";
+import {
+  DEFAULT_SINGLE_CONVERT_PROFILE,
+  pickSingleConvertProfile,
+} from "@modules/video/video-transcode.utils";
 
 type VideoRow = typeof videos.$inferSelect;
 type VideoEntityType = VideoRow["entityType"];
@@ -57,7 +64,20 @@ export class VideoService {
   // ─── Upload lifecycle ──────────────────────────────────────────────────────
 
   async initUpload(userId: number, data: InitVideoUploadSchemaType) {
+    if (data.channel === "general") {
+      const uploadSettings = await platformSettingsServiceInstance.get("user_video_upload");
+      if (!uploadSettings.enabled) {
+        throw new AppError("امکان بارگذاری ویدیو توسط کاربران فعلاً غیرفعال است.", 403);
+      }
+    }
+
+    const channelId = resolveArvanVodChannelId(data.channel);
+    if (!channelId) {
+      throw new AppError(`کانال ویدیو «${data.channel}» پیکربندی نشده است.`, 503);
+    }
+
     const session = await this.arvan.createUploadSession({
+      channelId,
       filename: data.filename,
       filetype: data.filetype,
       size: data.size,
@@ -72,7 +92,7 @@ export class VideoService {
       title: data.title?.trim() || data.filename,
       status: "uploading",
       uploadToken,
-      arvanChannelId: ARVAN_VOD_CHANNEL_ID,
+      arvanChannelId: channelId,
       arvanFileId: session.fileId,
       arvanUploadUrl: session.uploadUrl,
       sizeBytes: data.size,
@@ -110,15 +130,22 @@ export class VideoService {
     return { uploadUrl: row.arvanUploadUrl };
   }
 
-  async finalizeUpload(userId: number, publicId: string) {
+  async finalizeUpload(userId: number, publicId: string, opts?: FinalizeVideoUploadSchemaType) {
     const row = await this.requireOwned(userId, publicId);
 
     if (!row.arvanFileId) throw new AppError("فایل ویدیو یافت نشد.", 400);
     if (row.status === "ready" || row.status === "converting") return toPublicVideo(row);
 
+    const convertInfo =
+      opts?.width && opts?.height
+        ? pickSingleConvertProfile(opts.width, opts.height)
+        : DEFAULT_SINGLE_CONVERT_PROFILE;
+
     const { videoId } = await this.arvan.createVideo({
+      channelId: row.arvanChannelId,
       fileId: row.arvanFileId,
       title: row.title || "video",
+      convertInfo,
     });
 
     await this.db.instance
@@ -297,17 +324,30 @@ export class VideoService {
     return this.list({ ...query, userId });
   }
 
+  /** Public feed of transcoded videos for the /videos page (general channel only). */
+  async listFeed(query: ListVideosQuerySchemaType) {
+    const generalChannelId = resolveArvanVodChannelId("general");
+    return this.list({
+      ...query,
+      status: "ready",
+      arvanChannelId: generalChannelId || undefined,
+    });
+  }
+
   /** Admin-wide listing for the future management dashboard. */
   async listAll(query: ListVideosQuerySchemaType) {
     return this.list(query);
   }
 
-  private async list(query: ListVideosQuerySchemaType & { userId?: number }) {
-    const { page, limit, status, userId } = query;
+  private async list(
+    query: ListVideosQuerySchemaType & { userId?: number; arvanChannelId?: string },
+  ) {
+    const { page, limit, status, userId, arvanChannelId } = query;
     const where = and(
       isNull(videos.deletedAt),
       userId ? eq(videos.userId, userId) : undefined,
       status ? eq(videos.status, status) : undefined,
+      arvanChannelId ? eq(videos.arvanChannelId, arvanChannelId) : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([

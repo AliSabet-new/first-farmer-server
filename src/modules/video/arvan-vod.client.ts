@@ -1,5 +1,7 @@
-import { ARVAN_VOD_AUTH_HEADER, ARVAN_VOD_BASE_URL, ARVAN_VOD_CHANNEL_ID } from "@/common/constants";
+import { ARVAN_VOD_AUTH_HEADER, ARVAN_VOD_BASE_URL } from "@/common/constants";
 import { AppError } from "@/core";
+
+import type { ArvanConvertInfo } from "@modules/video/video-transcode.utils";
 
 /**
  * Thin, dependency-free client for the ArvanCloud VOD 2.0 API.
@@ -31,9 +33,12 @@ export type ArvanVideoState = {
   durationSec: number | null;
 };
 
-const ensureConfigured = () => {
-  if (!ARVAN_VOD_AUTH_HEADER || !ARVAN_VOD_CHANNEL_ID) {
+const ensureConfigured = (channelId?: string) => {
+  if (!ARVAN_VOD_AUTH_HEADER) {
     throw new AppError("سرویس ویدیو پیکربندی نشده است.", 503);
+  }
+  if (channelId !== undefined && !channelId) {
+    throw new AppError("کانال ویدیو پیکربندی نشده است.", 503);
   }
 };
 
@@ -105,12 +110,17 @@ const toAbsoluteUploadUrl = (location: string): string => {
 
 export class ArvanVodClient {
   /** Creates a TUS upload session and returns the resumable upload URL + file id. */
-  async createUploadSession(params: { filename: string; filetype: string; size: number }): Promise<ArvanTusSession> {
-    ensureConfigured();
+  async createUploadSession(params: {
+    channelId: string;
+    filename: string;
+    filetype: string;
+    size: number;
+  }): Promise<ArvanTusSession> {
+    ensureConfigured(params.channelId);
 
     const metadata = [`filename ${base64(params.filename)}`, `filetype ${base64(params.filetype)}`].join(",");
 
-    const res = await fetchWithRetry(`${ARVAN_VOD_BASE_URL}/channels/${ARVAN_VOD_CHANNEL_ID}/files`, {
+    const res = await fetchWithRetry(`${ARVAN_VOD_BASE_URL}/channels/${params.channelId}/files`, {
       method: "POST",
       headers: authHeaders({
         "Tus-Resumable": TUS_VERSION,
@@ -181,17 +191,24 @@ export class ArvanVodClient {
     return { offset: Number.isFinite(nextOffset) ? nextOffset : params.offset + params.chunk.length };
   }
 
-  /** Registers the uploaded file as a video and starts automatic transcoding. */
-  async createVideo(params: { fileId: string; title: string }): Promise<{ videoId: string }> {
-    ensureConfigured();
+  /** Registers the uploaded file as a video and starts single-quality transcoding. */
+  async createVideo(params: {
+    channelId: string;
+    fileId: string;
+    title: string;
+    convertInfo: ArvanConvertInfo;
+  }): Promise<{ videoId: string }> {
+    ensureConfigured(params.channelId);
 
-    const res = await fetchWithRetry(`${ARVAN_VOD_BASE_URL}/channels/${ARVAN_VOD_CHANNEL_ID}/videos`, {
+    const res = await fetchWithRetry(`${ARVAN_VOD_BASE_URL}/channels/${params.channelId}/videos`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
       body: JSON.stringify({
         title: params.title,
         file_id: params.fileId,
-        convert_mode: "auto",
+        convert_mode: "manual",
+        convert_info: [params.convertInfo],
+        parallel_convert: false,
       }),
     });
 

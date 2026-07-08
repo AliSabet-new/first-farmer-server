@@ -31,6 +31,10 @@ declare global {
       DOMAIN: string;
       DEFAULT_CITY_ID?: string;
       ARVAN_VOD_API_KEY?: string;
+      ARVAN_VOD_GENERAL_CHANNEL_ID?: string;
+      ARVAN_VOD_ADVERTISEMENT_CHANNEL_ID?: string;
+      ARVAN_VOD_PRODUCTS_CHANNEL_ID?: string;
+      /** @deprecated Use ARVAN_VOD_GENERAL_CHANNEL_ID */
       ARVAN_VOD_CHANNEL_ID?: string;
       ARVAN_VOD_BASE_URL?: string;
     }
