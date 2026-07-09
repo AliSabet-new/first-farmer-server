@@ -155,6 +155,13 @@
       "when": 1782834000000,
       "tag": "0022_remove_article_category",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "5",
+      "when": 1782835000000,
+      "tag": "0023_articles_auto_approve",
+      "breakpoints": true
     }
   ]
 }

@@ -4,7 +4,6 @@ import { articles, users } from "@/config";
 import { assertFound, createError, createErrorWithMessage, Errors, patchPayload } from "@/common";
 import type { DbOrTx } from "@/common/types/db.types";
 import { DBService, dbServiceInstance } from "@/core";
-import { notificationServiceInstance } from "@modules/notification/notification.service";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { ARTICLE_ADMIN_LIST_SELECT } from "@modules/article/article.constants";
@@ -89,7 +88,7 @@ export class AdminArticleService {
 
     const articleId = await this.db.instance.transaction(async (tx) => {
       const slug = await resolveUniqueArticleSlug(tx, data.title, data.slug);
-      const publishNow = data.status === "PUBLISHED" && data.approvalStatus === "APPROVED";
+      const publishNow = data.status === "PUBLISHED";
 
       const [inserted] = await tx
         .insert(articles)
@@ -103,7 +102,7 @@ export class AdminArticleService {
           blogPriority: data.blogPriority ?? null,
           coverImagePath: normalizedCover,
           status: data.status ?? "DRAFT",
-          approvalStatus: data.approvalStatus ?? "PENDING",
+          approvalStatus: "APPROVED",
           publishedAt: data.publishedAt ?? (publishNow ? new Date() : null),
         })
         .$returningId();
@@ -164,17 +163,18 @@ export class AdminArticleService {
         slug,
         coverImagePath: data.clearCover ? null : normalizedCover,
         status: data.status,
-        approvalStatus: data.approvalStatus,
         publishedAt: data.publishedAt,
       });
 
-      if (data.approvalStatus === "APPROVED" && payload.publishedAt === undefined) {
-        const [current] = await tx
+      payload.approvalStatus = "APPROVED";
+
+      if (data.status === "PUBLISHED" && payload.publishedAt === undefined) {
+        const [publishedRow] = await tx
           .select({ publishedAt: articles.publishedAt })
           .from(articles)
           .where(eq(articles.id, id))
           .limit(1);
-        if (current && !current.publishedAt) {
+        if (publishedRow && !publishedRow.publishedAt) {
           payload.publishedAt = new Date();
         }
       }
@@ -184,26 +184,6 @@ export class AdminArticleService {
       }
 
       await this.syncArticleTags(tx, id, data);
-
-      if (data.approvalStatus === "APPROVED" || data.approvalStatus === "REJECTED") {
-        const [owner] = await tx
-          .select({ userId: articles.authorUserId, title: articles.title })
-          .from(articles)
-          .where(eq(articles.id, id))
-          .limit(1);
-
-        if (owner && owner.userId !== undefined) {
-          void notificationServiceInstance.createForUser(owner.userId, {
-            type: data.approvalStatus === "APPROVED" ? "LISTING_APPROVAL" : "SYSTEM",
-            title: data.approvalStatus === "APPROVED" ? "مقاله شما تایید شد" : "مقاله شما رد شد",
-            message:
-              data.approvalStatus === "APPROVED"
-                ? `مقاله «${owner.title}» منتشر شد.`
-                : `مقاله «${owner.title}» تایید نشد.`,
-            actionUrl: `/blog/${id}`,
-          });
-        }
-      }
     });
 
     await cleanupRemovedArticleImages(
@@ -252,11 +232,10 @@ export class AdminArticleService {
   }
 
   private buildFilters(query: AdminArticleListQueryType) {
-    const { search, approvalStatus, status, tag, authorUserId } = query;
+    const { search, status, tag, authorUserId } = query;
 
     return and(
       isNull(articles.deletedAt),
-      approvalStatus ? eq(articles.approvalStatus, approvalStatus) : undefined,
       status ? eq(articles.status, status) : undefined,
       tagServiceInstance.articleTagFilter(tag),
       authorUserId ? eq(articles.authorUserId, authorUserId) : undefined,

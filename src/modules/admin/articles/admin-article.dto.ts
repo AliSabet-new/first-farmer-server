@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { APPROVAL_STATUSES, CONTENT_STATUSES } from "@/config/schema/enums";
+import { CONTENT_STATUSES } from "@/config/schema/enums";
 
 const SORTABLE = ["createdAt", "id", "publishedAt", "title", "viewCount"] as const;
 
@@ -46,7 +46,6 @@ export const AdminArticleListQuery = z.object({
   sort: z.enum(SORTABLE).default("createdAt"),
   order: z.enum(["asc", "desc"]).default("desc"),
   search: z.string().trim().min(1).max(100).optional(),
-  approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
   status: z.enum(CONTENT_STATUSES).optional(),
   tag: z.string().trim().min(1).max(255).optional(),
   authorUserId: z.coerce.number().int().positive().optional(),
@@ -67,7 +66,6 @@ const articleFields = {
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
     .optional(),
   status: z.enum(CONTENT_STATUSES).optional(),
-  approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
   publishedAt: z.coerce.date().optional().nullable(),
 };
 
