@@ -22,5 +22,6 @@ router.post(
   validate({ params: TicketIdParamSchema, body: AddTicketMessageSchema }),
   ticketControllerInstance.addMessage,
 );
+router.patch("/:id/close", validate({ params: TicketIdParamSchema }), ticketControllerInstance.close);
 
 export { router as ticketRoutes };

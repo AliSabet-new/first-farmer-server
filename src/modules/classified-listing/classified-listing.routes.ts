@@ -17,7 +17,7 @@ import {
   ClassifiedReviewParamsSchema,
   CreateClassifiedReviewSchema,
 } from "@modules/classified-listing/classified-listing-review.dto";
-import { ListingRecentQuerySchema } from "@modules/listing/listing-feed.dto";
+import { ListingRecentQuerySchema, ListingVisibilitySchema } from "@modules/listing/listing-feed.dto";
 
 const router = Router();
 
@@ -66,6 +66,13 @@ router.post(
   classifiedListingMediaUpload,
   validate({ body: CreateClassifiedListingSchema }),
   classifiedListingControllerInstance.create,
+);
+
+router.patch(
+  "/:id/visibility",
+  authMiddlewareInstance.authenticate,
+  validate({ params: ClassifiedIdParamSchema, body: ListingVisibilitySchema }),
+  classifiedListingControllerInstance.setVisibility,
 );
 
 router.patch(

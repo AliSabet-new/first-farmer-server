@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
-import { APPROVAL_STATUSES, LISTING_TYPES } from "@/config/schema/enums";
+import { APPROVAL_STATUSES, LISTING_TYPES, STATUSES } from "@/config/schema/enums";
 
 import { PUBLISHED_WITHIN } from "@modules/listing/listing-feed.utils";
 
@@ -44,6 +44,12 @@ export const ListingIdParamSchema = z.object({
 });
 
 export type ListingIdParamSchemaType = z.infer<typeof ListingIdParamSchema>;
+
+export const ListingVisibilitySchema = z.object({
+  status: z.enum(STATUSES),
+});
+
+export type ListingVisibilitySchemaType = z.infer<typeof ListingVisibilitySchema>;
 
 export const ListingRecentQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(24).default(8),

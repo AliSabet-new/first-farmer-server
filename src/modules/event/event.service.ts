@@ -1,4 +1,4 @@
-import { and, asc, count, eq, exists, gt, isNull } from "drizzle-orm";
+import { and, asc, count, eq, exists, gt, isNull, or } from "drizzle-orm";
 
 import { eventMedia, events } from "@/config";
 import { ErrorDefinitions } from "@/common";
@@ -12,6 +12,13 @@ import type { EventListQuerySchemaType } from "@modules/event/event.dto";
 export class EventService {
   constructor(private readonly db: DBService) {}
 
+  private buildNotEndedWhere(now: Date) {
+    return or(
+      gt(events.endsAt, now),
+      and(isNull(events.endsAt), gt(events.startsAt, now)),
+    );
+  }
+
   async listUpcoming(query: EventListQuerySchemaType) {
     const { page, limit, category } = query;
     const offset = page * limit;
@@ -19,7 +26,7 @@ export class EventService {
 
     const where = and(
       isNull(events.deletedAt),
-      gt(events.startsAt, now),
+      this.buildNotEndedWhere(now),
       category ? eq(events.category, category) : undefined,
     );
 
@@ -60,7 +67,7 @@ export class EventService {
       .where(
         and(
           isNull(events.deletedAt),
-          gt(events.startsAt, now),
+          this.buildNotEndedWhere(now),
           exists(
             this.db.instance
               .select({ id: eventMedia.id })

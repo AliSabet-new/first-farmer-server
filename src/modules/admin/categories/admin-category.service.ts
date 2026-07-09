@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
 
 import { categories } from "@/config";
 import { createError, createErrorWithMessage, Errors, patchPayload } from "@/common";
+import type { DbOrTx } from "@/common/types/db.types";
 import { DBService, dbServiceInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
@@ -48,28 +49,14 @@ export class AdminCategoryService {
   }
 
   async findOne(id: number) {
-    const [row] = await this.db.instance
-      .select(CATEGORY_DETAIL_SELECT)
-      .from(categories)
-      .where(and(eq(categories.id, id), isNull(categories.deletedAt)))
-      .limit(1);
-
-    if (!row) throw createError(Errors.NotFound);
-
-    const children = await this.db.instance
-      .select(CATEGORY_LIST_SELECT)
-      .from(categories)
-      .where(and(eq(categories.parentId, id), isNull(categories.deletedAt)))
-      .orderBy(asc(categories.sortOrder));
-
-    return { ...row, children };
+    return this.findOneFrom(this.db.instance, id);
   }
 
   async create(data: AdminCategoryCreateBodyType, images: ImagePayload = {}) {
     if (data.parentId != null) await this.assertParent(data.parentId, data.domain);
 
     return this.db.instance.transaction(async (tx) => {
-      const slug = await resolveUniqueCategorySlug(tx, data.domain, data.name, data.slug);
+      const slug = await resolveUniqueCategorySlug(tx, data.domain, data.name);
 
       try {
         const [inserted] = await tx
@@ -85,7 +72,7 @@ export class AdminCategoryService {
           })
           .$returningId();
 
-        return this.findOne(inserted.id);
+        return this.findOneFrom(tx, inserted.id);
       } catch (error) {
         this.throwWriteError(error);
       }
@@ -114,7 +101,7 @@ export class AdminCategoryService {
 
     return this.db.instance.transaction(async (tx) => {
       let slug: string | undefined;
-      if (data.slug != null || data.name != null) {
+      if (data.name != null || data.domain != null) {
         const [row] = await tx
           .select({ name: categories.name, slug: categories.slug })
           .from(categories)
@@ -127,7 +114,7 @@ export class AdminCategoryService {
           tx,
           domain,
           data.name ?? row.name,
-          data.slug ?? row.slug,
+          undefined,
           id,
         );
       }
@@ -142,11 +129,11 @@ export class AdminCategoryService {
         sortOrder: data.sortOrder,
       });
 
-      if (Object.keys(payload).length === 0) return this.findOne(id);
+      if (Object.keys(payload).length === 0) return this.findOneFrom(tx, id);
 
       try {
         await tx.update(categories).set(payload).where(eq(categories.id, id));
-        return this.findOne(id);
+        return this.findOneFrom(tx, id);
       } catch (error) {
         this.throwWriteError(error);
       }
@@ -181,6 +168,24 @@ export class AdminCategoryService {
       .limit(1);
 
     if (!row) throw createError(Errors.NotFound);
+  }
+
+  private async findOneFrom(tx: DbOrTx, id: number) {
+    const [row] = await tx
+      .select(CATEGORY_DETAIL_SELECT)
+      .from(categories)
+      .where(and(eq(categories.id, id), isNull(categories.deletedAt)))
+      .limit(1);
+
+    if (!row) throw createError(Errors.NotFound);
+
+    const children = await tx
+      .select(CATEGORY_LIST_SELECT)
+      .from(categories)
+      .where(and(eq(categories.parentId, id), isNull(categories.deletedAt)))
+      .orderBy(asc(categories.sortOrder));
+
+    return { ...row, children };
   }
 
   private async assertParent(parentId: number, domain: CategoryDomain) {

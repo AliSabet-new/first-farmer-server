@@ -2,7 +2,7 @@ import { ApiResponse, catchAsync } from "@/core";
 
 import { NotificationService, notificationServiceInstance } from "@modules/notification/notification.service";
 
-import type { NotificationListQueryType } from "@modules/notification/notification.dto";
+import type { NotificationListQueryType, UserNotificationBulkDeleteBodyType } from "@modules/notification/notification.dto";
 
 export class NotificationController {
   constructor(private readonly service: NotificationService) {}
@@ -30,6 +30,16 @@ export class NotificationController {
   markAllAsRead = catchAsync(async (req, res) => {
     const data = await this.service.markAllAsRead(req.userId!);
     res.json(ApiResponse.success(data, "همه اعلان‌ها خوانده شدند"));
+  });
+
+  remove = catchAsync(async (req, res) => {
+    const data = await this.service.remove(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "اعلان حذف شد"));
+  });
+
+  bulkRemove = catchAsync(async (req, res) => {
+    const data = await this.service.bulkRemove(req.userId!, req.body as UserNotificationBulkDeleteBodyType);
+    res.json(ApiResponse.success(data, "اعلان‌ها حذف شدند"));
   });
 
   unreadCount = catchAsync(async (req, res) => {

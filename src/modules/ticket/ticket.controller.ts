@@ -30,6 +30,11 @@ export class TicketController {
     const data = await this.service.addMessage(req.userId!, Number(req.params.id), req.body);
     res.json(ApiResponse.success(data, "پیام ارسال شد"));
   });
+
+  close = catchAsync(async (req, res) => {
+    const data = await this.service.close(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "تیکت بسته شد"));
+  });
 }
 
 export const ticketControllerInstance = new TicketController(ticketServiceInstance);

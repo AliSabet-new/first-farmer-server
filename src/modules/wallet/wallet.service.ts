@@ -160,6 +160,55 @@ export class WalletService {
 
     return { balance: nextBalance, spent: amount };
   }
+
+  async adminAdjust(userId: number, input: { amount: number; direction: "credit" | "debit"; description?: string }) {
+    const amount = Number(input.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new AppError("مبلغ باید بیشتر از صفر باشد.", 400);
+    }
+
+    if (input.direction === "credit") {
+      return this.deposit(userId, amount, input.description?.trim() || "تنظیم کیف پول توسط ادمین");
+    }
+
+    return this.db.instance.transaction(async (tx) => {
+      const wallet = await this.findOrCreate(userId, tx);
+      if (wallet.isLocked) throw new AppError("کیف پول قفل است.", 403);
+
+      const balance = Number(wallet.balance);
+      if (balance < amount) throw new AppError("موجودی کیف پول کافی نیست.", 402);
+
+      const nextBalance = balance - amount;
+      const now = new Date();
+
+      await tx
+        .update(wallets)
+        .set({ balance: nextBalance.toFixed(2), updatedAt: now })
+        .where(eq(wallets.id, wallet.id));
+
+      const [inserted] = await tx
+        .insert(walletTransactions)
+        .values({
+          walletId: wallet.id,
+          type: "WITHDRAW",
+          status: "COMPLETED",
+          amount: amount.toFixed(2),
+          balanceAfter: nextBalance.toFixed(2),
+          referenceCode: `ADMIN-WITHDRAW-${now.getTime()}`,
+          description: input.description?.trim() || "برداشت کیف پول توسط ادمین",
+          processedAt: now,
+        })
+        .$returningId();
+
+      const [transaction] = await tx
+        .select(TRANSACTION_SELECT)
+        .from(walletTransactions)
+        .where(eq(walletTransactions.id, inserted.id))
+        .limit(1);
+
+      return { balance: nextBalance, withdrawn: amount, transaction };
+    });
+  }
 }
 
 export const walletServiceInstance = new WalletService(dbServiceInstance);

@@ -6,7 +6,7 @@ const positiveInt = (message: string) => z.coerce.number({ error: message }).int
 
 export const BlogFeedQuerySchema = PaginationQuerySchema.extend({
   search: z.string().trim().min(1).max(100).optional(),
-  categoryId: positiveInt("شناسه دسته‌بندی نامعتبر است").optional(),
+  tag: z.string().trim().min(1).max(255).optional(),
   excludeId: positiveInt("شناسه مقاله نامعتبر است").optional(),
   sort: z.enum(["newest", "oldest", "popular"]).default("newest"),
 });

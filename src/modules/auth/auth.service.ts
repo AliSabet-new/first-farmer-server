@@ -28,6 +28,7 @@ import {
 } from "@/core";
 
 import type { OtpLoginSchemaType, VerifyOtpSchemaType } from "@modules/auth/auth.dto";
+import { assertUserCanAccess } from "@modules/user/user-access.utils";
 
 export class AuthService {
   constructor(
@@ -49,13 +50,15 @@ export class AuthService {
     return createHash("sha256").update(token).digest("hex");
   }
 
-  private assertCanLogin(user: { status: string; deletedAt: Date | null }) {
-    if (user.deletedAt != null) {
-      throw new AppError(...ErrorDefinitions.Resource.Deleted);
-    }
-    if (user.status !== "ACTIVE") {
-      throw new AppError(...ErrorDefinitions.Auth.UserInactive);
-    }
+  private assertCanLogin(user: {
+    status: string;
+    deletedAt: Date | null;
+    isBanned: boolean;
+    banReason: string | null;
+    banExpiry: Date | null;
+    bannedAt: Date | null;
+  }) {
+    assertUserCanAccess(user);
   }
 
   async otpLogin({ phone, meta, intent, ip, userAgent }: OtpLoginSchemaType) {
@@ -252,7 +255,16 @@ export class AuthService {
         }
 
         const [user] = await tx
-          .select({ id: users.id, role: users.role, status: users.status, deletedAt: users.deletedAt })
+          .select({
+            id: users.id,
+            role: users.role,
+            status: users.status,
+            deletedAt: users.deletedAt,
+            isBanned: users.isBanned,
+            banReason: users.banReason,
+            banExpiry: users.banExpiry,
+            bannedAt: users.bannedAt,
+          })
           .from(users)
           .where(eq(users.id, payload.userId));
         this.checkExist(user, ErrorDefinitions.Auth.Unauthorized);

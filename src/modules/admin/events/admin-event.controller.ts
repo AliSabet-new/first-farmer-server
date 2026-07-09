@@ -32,7 +32,8 @@ export class AdminEventController {
   });
 
   update = catchAsync<AdminEventUpdateBodyType>(async (req, res) => {
-    const data = await this.service.update(AdminUtils.parseId(req), req.body);
+    const media = this.files.getFilesByField(req, "media").map((f) => f.path);
+    const data = await this.service.update(AdminUtils.parseId(req), req.body, media);
     res.json(ApiResponse.success(data, "رویداد به‌روزرسانی شد"));
   });
 

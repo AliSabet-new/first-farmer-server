@@ -4,6 +4,8 @@ import { AdminUtils } from "@modules/admin/admin.utils";
 import { AdminNotificationService, adminNotificationService } from "@modules/admin/notifications/admin-notification.service";
 
 import type {
+  AdminNotificationDeleteQueryType,
+  BulkDeleteNotificationsBodyType,
   CreateNotificationBodyType,
   FindNotificationsQueryType,
   UpdateNotificationBodyType,
@@ -34,8 +36,19 @@ export class AdminNotificationController {
   });
 
   remove = catchAsync(async (req, res) => {
-    const data = await this.service.remove(AdminUtils.parseId(req));
-    res.json(ApiResponse.success(data, "اعلان حذف شد"));
+    const query = (req.validatedQuery as AdminNotificationDeleteQueryType | undefined) ?? { hard: true };
+    const data = await this.service.remove(AdminUtils.parseId(req), query.hard);
+    res.json(ApiResponse.success(data, query.hard ? "اعلان برای همیشه حذف شد" : "اعلان حذف شد"));
+  });
+
+  bulkRemove = catchAsync<BulkDeleteNotificationsBodyType>(async (req, res) => {
+    const data = await this.service.bulkRemove(req.body);
+    res.json(
+      ApiResponse.success(
+        data,
+        data.hard ? `${data.deleted} اعلان برای همیشه حذف شد` : `${data.deleted} اعلان حذف شد`,
+      ),
+    );
   });
 }
 

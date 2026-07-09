@@ -26,6 +26,7 @@ router.post("/webhook", videoControllerInstance.webhook);
 
 // ─── Public feed (ready videos for the /videos page) ─────────────────────────
 router.get("/feed", validate({ query: ListVideosQuerySchema }), videoControllerInstance.listFeed);
+router.get("/feed/:publicId", validate({ params: VideoPublicIdParamSchema }), videoControllerInstance.getFeedVideo);
 
 // ─── Authenticated management API ────────────────────────────────────────────
 router.use(authMiddlewareInstance.authenticate);

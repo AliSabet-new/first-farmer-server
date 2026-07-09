@@ -7,6 +7,7 @@ export const ARTICLE_LIST_SELECT = {
   excerpt: articles.excerpt,
   coverImagePath: articles.coverImagePath,
   categoryId: articles.categoryId,
+  kind: articles.kind,
   publishedAt: articles.publishedAt,
   viewCount: articles.viewCount,
   createdAt: articles.createdAt,

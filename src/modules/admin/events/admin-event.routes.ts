@@ -21,6 +21,7 @@ router.get("/:id", validate({ params: AdminIntIdParamSchema }), adminEventContro
 router.post("/", adminEventMediaUpload, validate({ body: AdminEventBody }), adminEventController.create);
 router.patch(
   "/:id",
+  adminEventMediaUpload,
   validate({ params: AdminIntIdParamSchema, body: AdminEventUpdateBody }),
   adminEventController.update,
 );

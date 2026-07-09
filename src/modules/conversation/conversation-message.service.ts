@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNull, lt, ne, sql } from "drizzle-orm";
 
 import { conversationMembers, conversationMessages, conversations } from "@/config";
 import { ErrorDefinitions } from "@/common";
@@ -196,17 +196,12 @@ export class ConversationMessageService {
 
     if (!message) throw new AppError("پیام برای علامت‌گذاری خوانده‌شده یافت نشد.", 404);
 
-    const [{ unread }] = await this.db.instance
-      .select({ unread: count() })
-      .from(conversationMessages)
-      .where(
-        and(
-          eq(conversationMessages.conversationId, access.conversationId),
-          gt(conversationMessages.id, data.lastReadMessageId),
-          ne(conversationMessages.senderUserId, userId),
-          isNull(conversationMessages.deletedAt),
-        ),
-      );
+    const unread = await this.countUnreadForMember(
+      this.db.instance,
+      access.conversationId,
+      userId,
+      data.lastReadMessageId,
+    );
 
     await this.db.instance
       .update(conversationMembers)
@@ -256,10 +251,54 @@ export class ConversationMessageService {
       throw new AppError("فقط فرستنده می‌تواند پیام را حذف کند.", 403);
     }
 
-    await this.db.instance
-      .update(conversationMessages)
-      .set({ deletedAt: sql`NOW(3)` })
-      .where(eq(conversationMessages.id, messageId));
+    await this.db.instance.transaction(async (tx) => {
+      await tx
+        .update(conversationMessages)
+        .set({ deletedAt: sql`NOW(3)` })
+        .where(eq(conversationMessages.id, messageId));
+
+      const [conversation] = await tx
+        .select({ lastMessageId: conversations.lastMessageId })
+        .from(conversations)
+        .where(eq(conversations.id, access.conversationId))
+        .limit(1);
+
+      if (conversation?.lastMessageId === messageId) {
+        const [previous] = await tx
+          .select({
+            id: conversationMessages.id,
+            createdAt: conversationMessages.createdAt,
+            kind: conversationMessages.kind,
+            body: conversationMessages.body,
+            metadata: conversationMessages.metadata,
+          })
+          .from(conversationMessages)
+          .where(
+            and(
+              eq(conversationMessages.conversationId, access.conversationId),
+              isNull(conversationMessages.deletedAt),
+            ),
+          )
+          .orderBy(desc(conversationMessages.id))
+          .limit(1);
+
+        await tx
+          .update(conversations)
+          .set({
+            lastMessageId: previous?.id ?? null,
+            lastMessageAt: previous?.createdAt ?? null,
+            lastMessagePreview: previous
+              ? buildMessagePreview(previous.kind, previous.body, previous.metadata as Record<string, unknown> | null)
+              : null,
+            updatedAt: sql`NOW(3)`,
+          })
+          .where(eq(conversations.id, access.conversationId));
+      }
+
+      await this.recalculateUnreadForConversation(tx, access.conversationId);
+    });
+
+    await this.broadcastUnreadAfterDelete(access.publicId, access.conversationId);
 
     return { id: messageId, deleted: true };
   }
@@ -279,6 +318,82 @@ export class ConversationMessageService {
     const unread = Number(total) || 0;
     this.gateway.emitToUser(String(userId), CONVERSATION_WS_EVENTS.UNREAD_COUNT, { unread });
     return { unread };
+  }
+
+  private async countUnreadForMember(
+    db: DbOrTx,
+    conversationId: number,
+    userId: number,
+    lastReadMessageId: number | null,
+  ) {
+    const [{ unread }] = await db
+      .select({ unread: count() })
+      .from(conversationMessages)
+      .where(
+        and(
+          eq(conversationMessages.conversationId, conversationId),
+          ne(conversationMessages.senderUserId, userId),
+          isNull(conversationMessages.deletedAt),
+          lastReadMessageId != null ? gt(conversationMessages.id, lastReadMessageId) : undefined,
+        ),
+      );
+
+    return unread;
+  }
+
+  private async recalculateUnreadForConversation(db: DbOrTx, conversationId: number) {
+    await db.execute(sql`
+      UPDATE conversation_members cm
+      SET
+        unread_count = (
+          SELECT COUNT(*)
+          FROM conversation_messages m
+          WHERE m.conversation_id = cm.conversation_id
+            AND m.deleted_at IS NULL
+            AND m.sender_user_id != cm.user_id
+            AND (cm.last_read_message_id IS NULL OR m.id > cm.last_read_message_id)
+        ),
+        last_read_message_id = CASE
+          WHEN cm.last_read_message_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1
+            FROM conversation_messages m
+            WHERE m.id = cm.last_read_message_id
+              AND m.deleted_at IS NULL
+          ) THEN (
+            SELECT MAX(m.id)
+            FROM conversation_messages m
+            WHERE m.conversation_id = cm.conversation_id
+              AND m.deleted_at IS NULL
+              AND m.id < cm.last_read_message_id
+          )
+          ELSE cm.last_read_message_id
+        END,
+        updated_at = NOW(3)
+      WHERE cm.conversation_id = ${conversationId}
+        AND cm.left_at IS NULL
+    `);
+  }
+
+  private async broadcastUnreadAfterDelete(publicId: string, conversationId: number) {
+    const members = await this.db.instance
+      .select({
+        userId: conversationMembers.userId,
+        unreadCount: conversationMembers.unreadCount,
+        lastReadMessageId: conversationMembers.lastReadMessageId,
+      })
+      .from(conversationMembers)
+      .where(and(eq(conversationMembers.conversationId, conversationId), isNull(conversationMembers.leftAt)));
+
+    await Promise.all(
+      members.map(async (member) => {
+        this.gateway.emitToUser(String(member.userId), CONVERSATION_WS_EVENTS.READ, {
+          publicId,
+          lastReadMessageId: member.lastReadMessageId,
+          unreadCount: member.unreadCount,
+        });
+        await this.pushUnreadCount(member.userId);
+      }),
+    );
   }
 
   private buildCursor(rows: { id: number }[], mode: "before" | "after" | "initial") {

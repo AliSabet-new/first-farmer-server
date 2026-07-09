@@ -34,6 +34,23 @@ export const UpdateNotificationBody = z.object({
   metadata: z.record(z.string(), z.unknown()).optional().nullable(),
 });
 
+export const AdminNotificationDeleteQuery = z.object({
+  hard: z.coerce.boolean().default(true),
+});
+
+export const BulkDeleteNotificationsBody = z.object({
+  ids: z.array(z.coerce.number().int().positive()).max(500).optional(),
+  readOnly: z.coerce.boolean().default(false),
+  hard: z.coerce.boolean().default(true),
+  type: z.enum(NOTIFICATION_TYPES).optional(),
+  status: z.enum(NOTIFICATION_STATUSES).optional(),
+  userId: z.coerce.number().int().positive().optional(),
+  scope: z.enum(["private", "public"]).optional(),
+  search: z.string().trim().min(1).max(100).optional(),
+});
+
 export type FindNotificationsQueryType = z.infer<typeof FindNotificationsQuery>;
 export type CreateNotificationBodyType = z.infer<typeof CreateNotificationBody>;
 export type UpdateNotificationBodyType = z.infer<typeof UpdateNotificationBody>;
+export type AdminNotificationDeleteQueryType = z.infer<typeof AdminNotificationDeleteQuery>;
+export type BulkDeleteNotificationsBodyType = z.infer<typeof BulkDeleteNotificationsBody>;

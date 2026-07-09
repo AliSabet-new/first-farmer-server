@@ -5,6 +5,20 @@ import { MARKET_PRICE_SOURCES, PRICE_UNITS } from "@/config/schema/enums";
 import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
 import { LandingMarketPricesSettingsSchema } from "@modules/platform-settings/platform-settings.registry";
 
+/** Parse YYYY-MM-DD (or Date) as a local calendar date without UTC shift. */
+const coerceLocalDate = z.preprocess((value) => {
+  if (value instanceof Date) {
+    return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  }
+  if (typeof value === "string") {
+    const matched = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+    if (matched) {
+      return new Date(Number(matched[1]), Number(matched[2]) - 1, Number(matched[3]));
+    }
+  }
+  return value;
+}, z.date());
+
 export const AdminMarketPriceHubBodySchema = z.object({
   name: z.string().trim().min(1).max(150),
   slug: z.string().trim().min(1).max(150).optional(),
@@ -65,7 +79,7 @@ export const AdminMarketPriceSnapshotBodySchema = z.object({
   minPrice: z.coerce.number().min(0),
   maxPrice: z.coerce.number().min(0),
   referencePrice: z.coerce.number().min(0).optional().nullable(),
-  effectiveDate: z.coerce.date(),
+  effectiveDate: coerceLocalDate,
   source: z.enum(MARKET_PRICE_SOURCES).default("MANUAL"),
   note: z.string().trim().max(1000).optional().nullable(),
 });
@@ -93,6 +107,14 @@ export const AdminMarketPriceCommodityListQuerySchema = z.object({
 
 export const AdminLandingMarketPricesConfigSchema = LandingMarketPricesSettingsSchema.partial();
 
+export const AdminMarketPriceImportTemplateQuerySchema = z.object({
+  hubId: z.coerce.number().int().positive().optional(),
+});
+
+export const AdminMarketPriceImportQuerySchema = z.object({
+  hubId: z.coerce.number().int().positive().optional(),
+});
+
 export type AdminMarketPriceHubBodyType = z.infer<typeof AdminMarketPriceHubBodySchema>;
 export type AdminMarketPriceHubUpdateType = z.infer<typeof AdminMarketPriceHubUpdateSchema>;
 export type AdminMarketPriceCommodityBodyType = z.infer<typeof AdminMarketPriceCommodityBodySchema>;
@@ -106,5 +128,7 @@ export type AdminMarketPriceSnapshotUpdateType = z.infer<typeof AdminMarketPrice
 export type AdminMarketPriceSnapshotListQueryType = z.infer<typeof AdminMarketPriceSnapshotListQuerySchema>;
 export type AdminMarketPriceCommodityListQueryType = z.infer<typeof AdminMarketPriceCommodityListQuerySchema>;
 export type AdminLandingMarketPricesConfigType = z.infer<typeof AdminLandingMarketPricesConfigSchema>;
+export type AdminMarketPriceImportTemplateQueryType = z.infer<typeof AdminMarketPriceImportTemplateQuerySchema>;
+export type AdminMarketPriceImportQueryType = z.infer<typeof AdminMarketPriceImportQuerySchema>;
 
 export { AdminIntIdParamSchema };

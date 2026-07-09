@@ -6,6 +6,7 @@ import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
 import {
   adminMarketPriceCommodityIconUpload,
   adminMarketPriceController,
+  adminMarketPriceImportUpload,
 } from "@modules/admin/market-prices/admin-market-price.controller";
 import {
   AdminLandingMarketPricesConfigSchema,
@@ -15,6 +16,8 @@ import {
   AdminMarketPriceHubBodySchema,
   AdminMarketPriceHubIdParamSchema,
   AdminMarketPriceHubUpdateSchema,
+  AdminMarketPriceImportQuerySchema,
+  AdminMarketPriceImportTemplateQuerySchema,
   AdminMarketPriceSnapshotBodySchema,
   AdminMarketPriceSnapshotListQuerySchema,
   AdminMarketPriceSnapshotUpdateSchema,
@@ -31,6 +34,18 @@ router.patch(
   "/landing-config",
   validate({ body: AdminLandingMarketPricesConfigSchema }),
   adminMarketPriceController.updateLandingConfig,
+);
+
+router.get(
+  "/import/template",
+  validate({ query: AdminMarketPriceImportTemplateQuerySchema }),
+  adminMarketPriceController.downloadImportTemplate,
+);
+router.post(
+  "/import",
+  adminMarketPriceImportUpload,
+  validate({ query: AdminMarketPriceImportQuerySchema }),
+  adminMarketPriceController.importFromSpreadsheet,
 );
 
 router.get("/hubs", adminMarketPriceController.listHubs);
@@ -106,6 +121,11 @@ router.delete(
   "/tracked-items/:id",
   validate({ params: AdminIntIdParamSchema }),
   adminMarketPriceController.deleteTrackedItem,
+);
+router.get(
+  "/tracked-items/:id/history",
+  validate({ params: AdminIntIdParamSchema }),
+  adminMarketPriceController.getTrackedItemHistory,
 );
 
 router.get(

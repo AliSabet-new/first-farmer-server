@@ -1,0 +1,206 @@
+import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
+
+import { articleTags, articles, tags, videoTags, videos } from "@/config";
+import type { DbOrTx } from "@/common/types/db.types";
+import { AppError, DBService, dbServiceInstance } from "@/core";
+
+import { slugifyTagName, type TagRecord } from "@modules/tag/tag.utils";
+
+const CONTENT_SCOPE = "CONTENT" as const;
+
+export class TagService {
+  constructor(private readonly db: DBService) {}
+
+  async listContentTags(search?: string) {
+    return this.db.instance
+      .select({ id: tags.id, name: tags.name, slug: tags.slug })
+      .from(tags)
+      .where(
+        and(
+          eq(tags.scope, CONTENT_SCOPE),
+          search?.trim()
+            ? or(like(tags.name, `%${search.trim()}%`), like(tags.slug, `%${search.trim()}%`))
+            : undefined,
+        ),
+      )
+      .orderBy(asc(tags.name))
+      .limit(100);
+  }
+
+  async createContentTag(name: string, slug?: string) {
+    const normalizedName = name.trim();
+    if (!normalizedName) throw new AppError("نام برچسب الزامی است.", 400);
+
+    const finalSlug = (slug?.trim() || slugifyTagName(normalizedName)).slice(0, 255);
+
+    const [existing] = await this.db.instance
+      .select({ id: tags.id, name: tags.name, slug: tags.slug })
+      .from(tags)
+      .where(and(eq(tags.scope, CONTENT_SCOPE), eq(tags.slug, finalSlug)))
+      .limit(1);
+
+    if (existing) return existing;
+
+    const [inserted] = await this.db.instance
+      .insert(tags)
+      .values({ name: normalizedName, slug: finalSlug, scope: CONTENT_SCOPE })
+      .$returningId();
+
+    if (!inserted) throw new AppError("ایجاد برچسب ناموفق بود.", 500);
+
+    return { id: inserted.id, name: normalizedName, slug: finalSlug };
+  }
+
+  async ensureTagIds(tx: DbOrTx, namesOrSlugs: string[]): Promise<number[]> {
+    const unique = [...new Set(namesOrSlugs.map((item) => item.trim()).filter(Boolean))];
+    if (unique.length === 0) return [];
+
+    const ids: number[] = [];
+
+    for (const value of unique) {
+      const [bySlug] = await tx
+        .select({ id: tags.id })
+        .from(tags)
+        .where(and(eq(tags.scope, CONTENT_SCOPE), eq(tags.slug, value)))
+        .limit(1);
+
+      if (bySlug) {
+        ids.push(bySlug.id);
+        continue;
+      }
+
+      const [byName] = await tx
+        .select({ id: tags.id })
+        .from(tags)
+        .where(and(eq(tags.scope, CONTENT_SCOPE), eq(tags.name, value)))
+        .limit(1);
+
+      if (byName) {
+        ids.push(byName.id);
+        continue;
+      }
+
+      const slug = slugifyTagName(value);
+      const [inserted] = await tx
+        .insert(tags)
+        .values({ name: value, slug, scope: CONTENT_SCOPE })
+        .onDuplicateKeyUpdate({ set: { name: sql`VALUES(name)` } })
+        .$returningId();
+
+      if (inserted) {
+        ids.push(inserted.id);
+        continue;
+      }
+
+      const [resolved] = await tx
+        .select({ id: tags.id })
+        .from(tags)
+        .where(and(eq(tags.scope, CONTENT_SCOPE), eq(tags.slug, slug)))
+        .limit(1);
+
+      if (resolved) ids.push(resolved.id);
+    }
+
+    return [...new Set(ids)];
+  }
+
+  async replaceArticleTags(tx: DbOrTx, articleId: number, tagIds: number[]) {
+    await tx.delete(articleTags).where(eq(articleTags.articleId, articleId));
+    if (tagIds.length === 0) return;
+
+    await tx.insert(articleTags).values(tagIds.map((tagId) => ({ articleId, tagId })));
+  }
+
+  async replaceVideoTags(tx: DbOrTx, videoId: number, tagIds: number[]) {
+    await tx.delete(videoTags).where(eq(videoTags.videoId, videoId));
+    if (tagIds.length === 0) return;
+
+    await tx.insert(videoTags).values(tagIds.map((tagId) => ({ videoId, tagId })));
+  }
+
+  async getTagsForArticles(articleIds: number[]): Promise<Map<number, TagRecord[]>> {
+    const map = new Map<number, TagRecord[]>();
+    if (articleIds.length === 0) return map;
+
+    const rows = await this.db.instance
+      .select({
+        articleId: articleTags.articleId,
+        id: tags.id,
+        name: tags.name,
+        slug: tags.slug,
+      })
+      .from(articleTags)
+      .innerJoin(tags, eq(articleTags.tagId, tags.id))
+      .where(inArray(articleTags.articleId, articleIds))
+      .orderBy(asc(tags.name));
+
+    for (const row of rows) {
+      const list = map.get(row.articleId) ?? [];
+      list.push({ id: row.id, name: row.name, slug: row.slug });
+      map.set(row.articleId, list);
+    }
+
+    return map;
+  }
+
+  async getTagsForVideos(videoIds: number[]): Promise<Map<number, TagRecord[]>> {
+    const map = new Map<number, TagRecord[]>();
+    if (videoIds.length === 0) return map;
+
+    const rows = await this.db.instance
+      .select({
+        videoId: videoTags.videoId,
+        id: tags.id,
+        name: tags.name,
+        slug: tags.slug,
+      })
+      .from(videoTags)
+      .innerJoin(tags, eq(videoTags.tagId, tags.id))
+      .where(inArray(videoTags.videoId, videoIds))
+      .orderBy(asc(tags.name));
+
+    for (const row of rows) {
+      const list = map.get(row.videoId) ?? [];
+      list.push({ id: row.id, name: row.name, slug: row.slug });
+      map.set(row.videoId, list);
+    }
+
+    return map;
+  }
+
+  articleTagFilter(tagSlug?: string) {
+    if (!tagSlug?.trim()) return undefined;
+
+    return sql`EXISTS (
+      SELECT 1
+      FROM article_tags at
+      INNER JOIN tags t ON t.id = at.tag_id
+      WHERE at.article_id = ${articles.id}
+        AND t.slug = ${tagSlug.trim()}
+        AND t.scope = ${CONTENT_SCOPE}
+    )`;
+  }
+
+  videoTagFilter(tagSlug?: string) {
+    if (!tagSlug?.trim()) return undefined;
+
+    return sql`EXISTS (
+      SELECT 1
+      FROM video_tags vt
+      INNER JOIN tags t ON t.id = vt.tag_id
+      WHERE vt.video_id = ${videos.id}
+        AND t.slug = ${tagSlug.trim()}
+        AND t.scope = ${CONTENT_SCOPE}
+    )`;
+  }
+
+  videoTagsFilter(tagSlugs?: string[]) {
+    if (!tagSlugs?.length) return undefined;
+    if (tagSlugs.length === 1) return this.videoTagFilter(tagSlugs[0]);
+
+    const filters = tagSlugs.map((slug) => this.videoTagFilter(slug)).filter(Boolean);
+    return filters.length > 0 ? or(...filters) : undefined;
+  }
+}
+
+export const tagServiceInstance = new TagService(dbServiceInstance);

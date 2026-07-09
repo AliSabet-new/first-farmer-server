@@ -11,7 +11,7 @@ import type {
   UpdateOwnerProductSchemaType,
 } from "@modules/owner-product/owner-product.dto";
 import type { CreateOwnerProductReviewSchemaType } from "@modules/owner-product/owner-product-review.dto";
-import type { ListingRecentQuerySchemaType } from "@modules/listing/listing-feed.dto";
+import type { ListingRecentQuerySchemaType, ListingVisibilitySchemaType } from "@modules/listing/listing-feed.dto";
 
 export class OwnerProductController {
   constructor(
@@ -79,6 +79,11 @@ export class OwnerProductController {
     const media = mediaFiles.length > 0 ? mediaFiles.map((f) => f.path) : undefined;
     const data = await this.service.update(req.userId!, Number(req.params.id), req.body, media);
     res.json(ApiResponse.success(data, "محصول به‌روزرسانی شد"));
+  });
+
+  setVisibility = catchAsync<ListingVisibilitySchemaType>(async (req, res) => {
+    const data = await this.service.setVisibility(req.userId!, Number(req.params.id), req.body.status);
+    res.json(ApiResponse.success(data, req.body.status === "ACTIVE" ? "محصول فعال شد" : "محصول غیرفعال شد"));
   });
 
   remove = catchAsync(async (req, res) => {

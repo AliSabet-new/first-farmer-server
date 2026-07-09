@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 
-import { articles, categories, users } from "@/config";
+import { articles, users } from "@/config";
 import { ErrorDefinitions } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -8,37 +8,26 @@ import { AppError, DBService, dbServiceInstance } from "@/core";
 import { ARTICLE_DETAIL_SELECT, ARTICLE_LIST_SELECT } from "@modules/article/article.constants";
 import { mergeArticleWhere, publishableArticleWhere } from "@modules/article/article-feed.utils";
 import { listingSearchWhere } from "@modules/listing/listing-feed.utils";
-import { CATEGORY_LIST_SELECT } from "@modules/category/category.constants";
 import { BLOG_PRIORITY } from "@modules/blog/blog.constants";
+import { tagServiceInstance } from "@modules/tag";
 import type { BlogFeedQuerySchemaType, BlogRecommendedQuerySchemaType } from "@modules/blog/blog.dto";
-
-const BLOG_DOMAIN = "BLOG" as const;
-
-const blogCategoryWhere = and(
-  eq(categories.domain, BLOG_DOMAIN),
-  eq(categories.status, "ACTIVE"),
-  isNull(categories.deletedAt),
-);
 
 export class BlogService {
   constructor(private readonly db: DBService) {}
 
-  async listCategories() {
-    return this.db.instance
-      .select(CATEGORY_LIST_SELECT)
-      .from(categories)
-      .where(blogCategoryWhere)
-      .orderBy(asc(categories.sortOrder), asc(categories.name));
+  async listTags() {
+    return tagServiceInstance.listContentTags();
   }
 
   async listPosts(query: BlogFeedQuerySchemaType) {
-    const { page, limit, sort, search, categoryId, excludeId } = query;
+    const { page, limit, sort, search, tag, excludeId } = query;
     const offset = page * limit;
 
     const where = mergeArticleWhere(
       publishableArticleWhere(articles),
+      eq(articles.kind, "ARTICLE"),
       listingSearchWhere(articles.title, search),
-      categoryId ? eq(articles.categoryId, categoryId) : undefined,
+      tagServiceInstance.articleTagFilter(tag),
       excludeId ? ne(articles.id, excludeId) : undefined,
     );
 
@@ -51,25 +40,23 @@ export class BlogService {
 
     const [rows, [{ total }]] = await Promise.all([
       this.db.instance
-        .select({
-          ...ARTICLE_LIST_SELECT,
-          categoryName: categories.name,
-        })
+        .select(ARTICLE_LIST_SELECT)
         .from(articles)
-        .innerJoin(categories, and(eq(articles.categoryId, categories.id), blogCategoryWhere))
         .where(where)
         .orderBy(...orderBy)
         .limit(limit)
         .offset(offset),
-      this.db.instance
-        .select({ total: count() })
-        .from(articles)
-        .innerJoin(categories, and(eq(articles.categoryId, categories.id), blogCategoryWhere))
-        .where(where),
+      this.db.instance.select({ total: count() }).from(articles).where(where),
     ]);
 
+    const tagMap = await tagServiceInstance.getTagsForArticles(rows.map((row) => row.id));
+
     return {
-      data: rows,
+      data: rows.map((row) => ({
+        ...row,
+        categoryName: null,
+        tags: tagMap.get(row.id) ?? [],
+      })),
       pagination: buildPagePagination(page, limit, total),
     };
   }
@@ -77,24 +64,27 @@ export class BlogService {
   async getSpotlight() {
     const where = mergeArticleWhere(
       publishableArticleWhere(articles),
+      eq(articles.kind, "ARTICLE"),
       isNotNull(articles.coverImagePath),
       eq(articles.blogPriority, BLOG_PRIORITY.TODAY_SPECIAL),
     );
 
     const [row] = await this.db.instance
-      .select({
-        ...ARTICLE_LIST_SELECT,
-        categoryName: categories.name,
-      })
+      .select(ARTICLE_LIST_SELECT)
       .from(articles)
-      .innerJoin(categories, and(eq(articles.categoryId, categories.id), blogCategoryWhere))
       .where(where)
       .orderBy(desc(articles.publishedAt), desc(articles.id))
       .limit(1);
 
     if (!row?.coverImagePath?.trim()) return null;
 
-    return row;
+    const tagMap = await tagServiceInstance.getTagsForArticles([row.id]);
+
+    return {
+      ...row,
+      categoryName: null,
+      tags: tagMap.get(row.id) ?? [],
+    };
   }
 
   async listRecommended(query: BlogRecommendedQuerySchemaType) {
@@ -102,49 +92,54 @@ export class BlogService {
 
     const where = mergeArticleWhere(
       publishableArticleWhere(articles),
+      eq(articles.kind, "ARTICLE"),
       isNotNull(articles.coverImagePath),
       eq(articles.blogPriority, BLOG_PRIORITY.SPECIAL),
       excludeId ? ne(articles.id, excludeId) : undefined,
     );
 
     const rows = await this.db.instance
-      .select({
-        ...ARTICLE_LIST_SELECT,
-        categoryName: categories.name,
-      })
+      .select(ARTICLE_LIST_SELECT)
       .from(articles)
-      .innerJoin(categories, and(eq(articles.categoryId, categories.id), blogCategoryWhere))
       .where(where)
       .orderBy(desc(articles.publishedAt), desc(articles.id))
       .limit(limit);
 
-    return rows.filter((row) => Boolean(row.coverImagePath?.trim()));
+    const tagMap = await tagServiceInstance.getTagsForArticles(rows.map((row) => row.id));
+
+    return rows
+      .filter((row) => Boolean(row.coverImagePath?.trim()))
+      .map((row) => ({
+        ...row,
+        categoryName: null,
+        tags: tagMap.get(row.id) ?? [],
+      }));
   }
 
   async getPostById(id: number) {
     const [row] = await this.db.instance
       .select({
         ...ARTICLE_DETAIL_SELECT,
-        categoryName: categories.name,
         authorFirstName: users.firstName,
         authorLastName: users.lastName,
       })
       .from(articles)
-      .innerJoin(categories, and(eq(articles.categoryId, categories.id), blogCategoryWhere))
       .innerJoin(users, eq(articles.authorUserId, users.id))
-      .where(and(publishableArticleWhere(articles), eq(articles.id, id)))
+      .where(and(publishableArticleWhere(articles), eq(articles.kind, "ARTICLE"), eq(articles.id, id)))
       .limit(1);
 
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
     void this.incrementViewCount(id);
 
-    const { authorFirstName, authorLastName, categoryName, ...article } = row;
+    const { authorFirstName, authorLastName, ...article } = row;
+    const tagMap = await tagServiceInstance.getTagsForArticles([article.id]);
 
     return {
       ...article,
-      categoryName: categoryName ?? null,
+      categoryName: null,
       authorName: [authorFirstName, authorLastName].filter(Boolean).join(" ") || null,
+      tags: tagMap.get(article.id) ?? [],
     };
   }
 

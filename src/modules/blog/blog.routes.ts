@@ -11,7 +11,7 @@ import {
 
 const router = Router();
 
-router.get("/categories", blogControllerInstance.listCategories);
+router.get("/tags", blogControllerInstance.listTags);
 router.get("/posts", validate({ query: BlogFeedQuerySchema }), blogControllerInstance.listPosts);
 router.get("/spotlight", blogControllerInstance.getSpotlight);
 router.get("/recommended", validate({ query: BlogRecommendedQuerySchema }), blogControllerInstance.listRecommended);

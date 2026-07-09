@@ -27,6 +27,7 @@ import { marketPriceRoutes } from "@modules/market-price";
 import { listingPromotionRoutes } from "@modules/listing-promotion";
 import { walletRoutes } from "@modules/wallet";
 import { videoRoutes } from "@modules/video";
+import { tagRoutes } from "@modules/tag";
 
 const rootRouter = Router();
 
@@ -60,6 +61,9 @@ rootRouter.use("/listing-promotions", listingPromotionRoutes);
 
 // ─── Wallet (balance, top-up, transaction history) ───────────────────────────
 rootRouter.use("/wallet", walletRoutes);
+
+// ─── Content tags ─────────────────────────────────────────────────────────────
+rootRouter.use("/tags", tagRoutes);
 
 // ─── Videos (Arvan Cloud VOD: upload, transcode status, management) ───────────
 rootRouter.use("/videos", videoRoutes);

@@ -101,6 +101,21 @@ export class TicketService {
     return this.getMine(userId, ticketId);
   }
 
+  async close(userId: number, ticketId: number) {
+    const ticket = await this.findOwnedTicket(ticketId, userId);
+
+    if (ticket.status === "CLOSED" || ticket.status === "RESOLVED") {
+      throw new AppError("این تیکت قبلاً بسته شده است.", 400);
+    }
+
+    await this.db.instance
+      .update(tickets)
+      .set({ status: "CLOSED", closedAt: new Date() })
+      .where(eq(tickets.id, ticketId));
+
+    return this.getMine(userId, ticketId);
+  }
+
   private async findOwnedTicket(id: number, userId: number, tx: DbOrTx = this.db.instance) {
     const [row] = await tx
       .select(TICKET_DETAIL_SELECT)

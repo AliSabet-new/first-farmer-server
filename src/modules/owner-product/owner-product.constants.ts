@@ -32,6 +32,7 @@ export const OWNER_PRODUCT_DETAIL_SELECT = {
   district: ownerProductRegistrations.district,
   status: ownerProductRegistrations.status,
   approvalStatus: ownerProductRegistrations.approvalStatus,
+  approvalRejectReason: ownerProductRegistrations.approvalRejectReason,
   updatedAt: ownerProductRegistrations.updatedAt,
 };
 

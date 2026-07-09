@@ -6,6 +6,7 @@ import type {
   FinalizeVideoUploadSchemaType,
   InitVideoUploadSchemaType,
   ListVideosQuerySchemaType,
+  UpdateVideoMetadataSchemaType,
 } from "@modules/video/video.dto";
 
 const TUS_VERSION = "1.0.0";
@@ -17,6 +18,29 @@ export class VideoController {
   initUpload = catchAsync<InitVideoUploadSchemaType>(async (req, res) => {
     const data = await this.service.initUpload(req.userId!, req.body);
     res.json(ApiResponse.success(data, "جلسه آپلود ویدیو ایجاد شد"));
+  });
+
+  adminInitUpload = catchAsync<InitVideoUploadSchemaType>(async (req, res) => {
+    const data = await this.service.initUpload(req.userId!, { ...req.body, channel: "general" }, { isAdmin: true });
+    res.json(ApiResponse.success(data, "جلسه آپلود ویدیو ایجاد شد"));
+  });
+
+  adminFinalizeUpload = catchAsync<FinalizeVideoUploadSchemaType>(async (req, res) => {
+    const data = await this.service.finalizeUpload(req.userId!, req.params.publicId, req.body);
+    res.json(ApiResponse.success(data, "ویدیو در حال پردازش است"));
+  });
+
+  adminGetStatus = catchAsync(async (req, res) => {
+    const data = await this.service.getStatus(req.userId!, req.params.publicId);
+    res.json(ApiResponse.success(data));
+  });
+
+  adminUpdateMetadata = catchAsync(async (req, res) => {
+    const data = await this.service.updateMetadata(req.params.publicId, req.body as UpdateVideoMetadataSchemaType, {
+      userId: req.userId!,
+      isAdmin: isAdminRole(req.role),
+    });
+    res.json(ApiResponse.success(data, "ویدیو به‌روزرسانی شد"));
   });
 
   finalizeUpload = catchAsync<FinalizeVideoUploadSchemaType>(async (req, res) => {
@@ -39,6 +63,11 @@ export class VideoController {
     const query = (req.validatedQuery as ListVideosQuerySchemaType | undefined) ?? { page: 0, limit: 20 };
     const result = await this.service.listFeed(query);
     res.json(ApiResponse.success(result));
+  });
+
+  getFeedVideo = catchAsync(async (req, res) => {
+    const data = await this.service.getFeedByPublicId(req.params.publicId);
+    res.json(ApiResponse.success(data));
   });
 
   listMine = catchAsync(async (req, res) => {

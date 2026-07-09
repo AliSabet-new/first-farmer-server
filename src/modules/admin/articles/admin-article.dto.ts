@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { APPROVAL_STATUSES, CONTENT_STATUSES } from "@/config/schema/enums";
+import { APPROVAL_STATUSES, ARTICLE_KINDS, CONTENT_STATUSES } from "@/config/schema/enums";
 
 const SORTABLE = ["createdAt", "id", "publishedAt", "title", "viewCount"] as const;
 
@@ -13,6 +13,8 @@ export const AdminArticleListQuery = z.object({
   approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
   status: z.enum(CONTENT_STATUSES).optional(),
   categoryId: z.coerce.number().int().positive().optional(),
+  kind: z.enum(ARTICLE_KINDS).optional(),
+  tag: z.string().trim().min(1).max(255).optional(),
   authorUserId: z.coerce.number().int().positive().optional(),
 });
 
@@ -21,6 +23,8 @@ const articleFields = {
   excerpt: z.string().trim().max(500).optional().nullable(),
   body: z.string().trim().min(10).max(50000),
   categoryId: z.coerce.number().int().positive().optional().nullable(),
+  kind: z.enum(ARTICLE_KINDS).optional(),
+  tagSlugs: z.array(z.string().trim().min(1).max(255)).max(20).optional(),
   slug: z
     .string()
     .trim()

@@ -1,19 +1,23 @@
 import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
 
-import { ownerProductRegistrations, users } from "@/config";
+import { ownerProductRegistrationMedia, ownerProductRegistrations, users } from "@/config";
 import { createError, Errors, patchPayload } from "@/common";
 import { DBService, dbServiceInstance } from "@/core";
 import { LocationService, locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
+import { ownerProductServiceInstance } from "@modules/owner-product/owner-product.service";
+import { videoServiceInstance } from "@modules/video";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { OWNER_PRODUCT_ADMIN_LIST_SELECT } from "@modules/owner-product/owner-product.constants";
 import { fetchOwnerProductMediaList } from "@modules/listing/listing-media.utils";
 
 import type {
+  AdminOwnerProductCreateBodyType,
   AdminOwnerProductListQueryType,
   AdminOwnerProductUpdateBodyType,
 } from "@modules/admin/owner-products/admin-owner-product.dto";
+import { resolveApprovalRejectReasonPatch } from "@modules/admin/listings/admin-listing-approval.utils";
 
 const SORT_MAP = {
   createdAt: ownerProductRegistrations.createdAt,
@@ -69,37 +73,91 @@ export class AdminOwnerProductService {
 
     if (!row) throw createError(Errors.NotFound);
 
-    const [media, labels] = await Promise.all([
+    const [media, labels, video] = await Promise.all([
       fetchOwnerProductMediaList(this.db.instance, id),
       this.location.getLabelsByCityIds(this.db.instance, row.cityId != null ? [row.cityId] : []),
+      videoServiceInstance.getForEntity("OWNER_PRODUCT", id),
     ]);
 
     const loc = row.cityId != null ? labels.get(row.cityId) : undefined;
-    return { ...row, media, cityName: loc?.cityName ?? null, provinceName: loc?.provinceName ?? null };
+    return { ...row, media, video, cityName: loc?.cityName ?? null, provinceName: loc?.provinceName ?? null };
   }
 
-  async update(id: number, data: AdminOwnerProductUpdateBodyType) {
+  async create(data: AdminOwnerProductCreateBodyType, mediaPaths: string[], actorUserId: number) {
+    const { userId, ...product } = data;
+    return ownerProductServiceInstance.create(userId, product, mediaPaths, actorUserId);
+  }
+
+  async update(id: number, data: AdminOwnerProductUpdateBodyType, actorUserId?: number) {
     await this.assertExists(id);
+
+    const rejectReasonPatch = resolveApprovalRejectReasonPatch(
+      data.approvalStatus,
+      data.approvalRejectReason,
+    );
 
     const payload = patchPayload({
       title: data.title,
       description: data.description,
+      phone: data.phone,
+      categoryId: data.categoryId,
+      cityId: data.cityId,
+      price: data.price != null ? String(data.price) : undefined,
+      weight: data.weight != null ? String(data.weight) : undefined,
+      isFixedPrice: data.isFixedPrice,
+      isExchangeable: data.isExchangeable,
+      discount: data.discount != null ? String(data.discount) : undefined,
+      latitude: data.latitude != null ? String(data.latitude) : undefined,
+      longitude: data.longitude != null ? String(data.longitude) : undefined,
+      address: data.address,
+      district: data.district,
+      plantedAt: data.plantedAt,
+      harvestedAt: data.harvestedAt,
+      userId: data.userId,
       approvalStatus: data.approvalStatus,
+      approvalRejectReason: rejectReasonPatch,
       status: data.status,
       publishedAt: data.publishedAt,
     });
 
-    if (data.approvalStatus === "APPROVED") {
-      payload.status = "ACTIVE";
-      if (payload.publishedAt === undefined) payload.publishedAt = new Date();
-    }
-
-    if (data.approvalStatus === "REJECTED") {
-      payload.status = "INACTIVE";
-    }
-
     if (Object.keys(payload).length > 0) {
       await this.db.instance.update(ownerProductRegistrations).set(payload).where(eq(ownerProductRegistrations.id, id));
+    }
+
+    if (data.approvalStatus === "APPROVED" && payload.publishedAt === undefined) {
+      const [current] = await this.db.instance
+        .select({ publishedAt: ownerProductRegistrations.publishedAt })
+        .from(ownerProductRegistrations)
+        .where(eq(ownerProductRegistrations.id, id))
+        .limit(1);
+      if (current && !current.publishedAt) {
+        await this.db.instance
+          .update(ownerProductRegistrations)
+          .set({ publishedAt: new Date(), updatedAt: new Date() })
+          .where(eq(ownerProductRegistrations.id, id));
+      }
+    }
+
+    if (data.videoPublicId) {
+      let uploaderUserId = actorUserId;
+      if (uploaderUserId == null) {
+        const [owner] = await this.db.instance
+          .select({ userId: ownerProductRegistrations.userId })
+          .from(ownerProductRegistrations)
+          .where(eq(ownerProductRegistrations.id, id))
+          .limit(1);
+        uploaderUserId = owner?.userId;
+      }
+
+      if (uploaderUserId != null) {
+        await videoServiceInstance.linkToEntity(
+          this.db.instance,
+          uploaderUserId,
+          data.videoPublicId,
+          "OWNER_PRODUCT",
+          id,
+        );
+      }
     }
 
     if (data.approvalStatus === "APPROVED" || data.approvalStatus === "REJECTED") {
@@ -110,18 +168,60 @@ export class AdminOwnerProductService {
         .limit(1);
 
       if (owner) {
+        const rejectReason = data.approvalRejectReason?.trim();
         void notificationServiceInstance.createForUser(owner.userId, {
           type: data.approvalStatus === "APPROVED" ? "LISTING_APPROVAL" : "SYSTEM",
           title: data.approvalStatus === "APPROVED" ? "محصول شما تایید شد" : "محصول شما رد شد",
           message:
             data.approvalStatus === "APPROVED"
-              ? `ثبت «${owner.title ?? "محصول"}» منتشر شد.`
-              : `ثبت «${owner.title ?? "محصول"}» تایید نشد.`,
-          actionUrl: `/owner-products/${id}`,
+              ? `ثبت «${owner.title ?? "محصول"}» توسط ادمین تأیید شد.`
+              : `ثبت «${owner.title ?? "محصول"}» تایید نشد.${rejectReason ? `\nدلیل: ${rejectReason}` : ""}`,
+          actionUrl: `/profile/products/${id}`,
         });
       }
     }
 
+    return this.findOne(id);
+  }
+
+  async addMedia(id: number, mediaPaths: string[]) {
+    await this.assertExists(id);
+    if (!mediaPaths.length) return this.findOne(id);
+    const existing = await fetchOwnerProductMediaList(this.db.instance, id);
+    const nextSortOrder = existing.length;
+    await this.db.instance.insert(ownerProductRegistrationMedia).values(
+      mediaPaths.map((filePath, index) => ({
+        registrationId: id,
+        filePath,
+        mediaKind: "IMAGE" as const,
+        sortOrder: nextSortOrder + index,
+      })),
+    );
+    return this.findOne(id);
+  }
+
+  async removeMedia(id: number, mediaId: number) {
+    await this.assertExists(id);
+    await this.db.instance
+      .delete(ownerProductRegistrationMedia)
+      .where(and(eq(ownerProductRegistrationMedia.id, mediaId), eq(ownerProductRegistrationMedia.registrationId, id)));
+    return this.findOne(id);
+  }
+
+  async setCover(id: number, mediaId: number) {
+    await this.assertExists(id);
+    const media = await fetchOwnerProductMediaList(this.db.instance, id);
+    const target = media.find((item) => item.id === mediaId);
+    if (!target) throw createError(Errors.NotFound);
+    const sorted = [target, ...media.filter((item) => item.id !== mediaId)];
+    for (let index = 0; index < sorted.length; index += 1) {
+      const item = sorted[index];
+      if (!item.id) continue;
+      await this.db.instance
+        .update(ownerProductRegistrationMedia)
+        .set({ sortOrder: index })
+        .where(eq(ownerProductRegistrationMedia.id, item.id));
+    }
     return this.findOne(id);
   }
 

@@ -3,6 +3,7 @@ import { Router } from "express";
 import { authMiddlewareInstance } from "@/core";
 
 import { adminNotificationRoutes } from "@modules/admin/notifications";
+import { adminUserRoutes } from "@modules/admin/users";
 import { adminClassifiedListingRoutes } from "@modules/admin/classified-listings/admin-classified-listing.routes";
 import { adminOwnerProductRoutes } from "@modules/admin/owner-products/admin-owner-product.routes";
 import { adminEventRoutes } from "@modules/admin/events/admin-event.routes";
@@ -13,12 +14,14 @@ import { adminTicketRoutes } from "@modules/admin/tickets/admin-ticket.routes";
 import { adminPlatformSettingsRoutes } from "@modules/admin/platform-settings";
 import { adminMarketPriceRoutes } from "@modules/admin/market-prices";
 import { adminVideoRoutes } from "@modules/admin/videos/admin-video.routes";
+import { adminTagRoutes } from "@modules/admin/tags/admin-tag.routes";
 
 const router = Router();
 
 router.use(authMiddlewareInstance.authenticate, authMiddlewareInstance.authorization(["ADMIN", "SUPER_ADMIN"]));
 
 router.use("/notifications", adminNotificationRoutes);
+router.use("/users", adminUserRoutes);
 router.use("/classified-listings", adminClassifiedListingRoutes);
 router.use("/owner-products", adminOwnerProductRoutes);
 router.use("/events", adminEventRoutes);
@@ -29,5 +32,6 @@ router.use("/tickets", adminTicketRoutes);
 router.use("/platform-settings", adminPlatformSettingsRoutes);
 router.use("/market-prices", adminMarketPriceRoutes);
 router.use("/videos", adminVideoRoutes);
+router.use("/tags", adminTagRoutes);
 
 export { router as adminRoutes };

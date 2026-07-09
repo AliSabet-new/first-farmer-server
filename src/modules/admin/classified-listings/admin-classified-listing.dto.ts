@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 import { APPROVAL_STATUSES, LISTING_TYPES, STATUSES } from "@/config/schema/enums";
+import { CreateClassifiedListingSchema } from "@modules/classified-listing/classified-listing.dto";
+import {
+  adminListingRejectReasonField,
+  refineAdminListingApproval,
+} from "@modules/admin/listings/admin-listing-approval.dto";
 
 const SORTABLE = ["createdAt", "id", "publishedAt", "approvalStatus"] as const;
 
@@ -19,13 +24,21 @@ export const AdminClassifiedListQuery = z.object({
   listingType: z.enum(LISTING_TYPES).optional(),
 });
 
-export const AdminClassifiedUpdateBody = z.object({
-  approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
-  status: z.enum(STATUSES).optional(),
-  publishedAt: z.coerce.date().optional().nullable(),
-  title: z.string().trim().min(3).max(255).optional(),
-  description: z.string().trim().max(5000).optional().nullable(),
+export const AdminClassifiedUpdateBody = z
+  .object({
+    ...CreateClassifiedListingSchema.partial().shape,
+    userId: z.coerce.number().int().positive().optional(),
+    approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
+    approvalRejectReason: adminListingRejectReasonField,
+    status: z.enum(STATUSES).optional(),
+    publishedAt: z.coerce.date().optional().nullable(),
+  })
+  .superRefine(refineAdminListingApproval);
+
+export const AdminClassifiedCreateBody = CreateClassifiedListingSchema.extend({
+  userId: z.coerce.number().int().positive(),
 });
 
 export type AdminClassifiedListQueryType = z.infer<typeof AdminClassifiedListQuery>;
 export type AdminClassifiedUpdateBodyType = z.infer<typeof AdminClassifiedUpdateBody>;
+export type AdminClassifiedCreateBodyType = z.infer<typeof AdminClassifiedCreateBody>;

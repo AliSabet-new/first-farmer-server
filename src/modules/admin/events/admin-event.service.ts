@@ -111,25 +111,41 @@ export class AdminEventService {
     });
   }
 
-  async update(id: number, data: AdminEventUpdateBodyType) {
+  async update(id: number, data: AdminEventUpdateBodyType, mediaPaths: string[] = []) {
     await this.assertExists(id);
 
-    const payload = patchPayload({
-      title: data.title,
-      startsAt: data.startsAt,
-      endsAt: data.endsAt,
-      location: data.location,
-      description: data.description,
-      executor: data.executor,
-      sponsor: data.sponsor,
-      category: data.category,
+    return this.db.instance.transaction(async (tx) => {
+      const payload = patchPayload({
+        title: data.title,
+        startsAt: data.startsAt,
+        endsAt: data.endsAt,
+        location: data.location,
+        description: data.description,
+        executor: data.executor,
+        sponsor: data.sponsor,
+        category: data.category,
+      });
+
+      if (Object.keys(payload).length > 0) {
+        await tx.update(events).set(payload).where(eq(events.id, id));
+      }
+
+      if (mediaPaths.length > 0) {
+        const existingCount = await countEventMedia(tx, id);
+        this.assertMediaCount(mediaPaths, existingCount);
+        await appendEventMedia(tx, id, mediaPaths, existingCount);
+      }
+
+      const [row] = await tx
+        .select(EVENT_DETAIL_SELECT)
+        .from(events)
+        .where(and(eq(events.id, id), isNull(events.deletedAt)))
+        .limit(1);
+
+      assertFound(row, Errors.Internal);
+      const media = await fetchEventMediaList(tx, id);
+      return { ...row, media };
     });
-
-    if (Object.keys(payload).length > 0) {
-      await this.db.instance.update(events).set(payload).where(eq(events.id, id));
-    }
-
-    return this.findOne(id);
   }
 
   async remove(id: number) {

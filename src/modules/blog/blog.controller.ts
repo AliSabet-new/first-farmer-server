@@ -6,9 +6,9 @@ import type { BlogFeedQuerySchemaType, BlogRecommendedQuerySchemaType } from "@m
 export class BlogController {
   constructor(private readonly service: BlogService) {}
 
-  listCategories = catchAsync(async (_req, res) => {
-    const data = await this.service.listCategories();
-    res.json(ApiResponse.success(data, "دسته‌بندی‌های مجله"));
+  listTags = catchAsync(async (_req, res) => {
+    const data = await this.service.listTags();
+    res.json(ApiResponse.success(data, "برچسب‌های مجله"));
   });
 
   listPosts = catchAsync(async (req, res) => {

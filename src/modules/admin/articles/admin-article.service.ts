@@ -9,6 +9,7 @@ import { notificationServiceInstance } from "@modules/notification/notification.
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { ARTICLE_ADMIN_LIST_SELECT } from "@modules/article/article.constants";
 import { resolveUniqueArticleSlug } from "@modules/article/article.utils";
+import { tagServiceInstance } from "@modules/tag";
 
 import type {
   AdminArticleCreateBodyType,
@@ -45,10 +46,13 @@ export class AdminArticleService {
       this.db.instance.select({ total: count() }).from(articles).where(where),
     ]);
 
+    const tagMap = await tagServiceInstance.getTagsForArticles(data.map((row) => row.id));
+
     return {
       data: data.map((row) => ({
         ...row,
         authorName: [row.authorFirstName, row.authorLastName].filter(Boolean).join(" ") || null,
+        tags: tagMap.get(row.id) ?? [],
       })),
       pagination: AdminUtils.buildPagination(page, limit, total),
     };
@@ -68,6 +72,7 @@ export class AdminArticleService {
     return {
       ...row,
       authorName: [row.authorFirstName, row.authorLastName].filter(Boolean).join(" ") || null,
+      tags: (await tagServiceInstance.getTagsForArticles([row.id])).get(row.id) ?? [],
     };
   }
 
@@ -89,6 +94,7 @@ export class AdminArticleService {
           excerpt: data.excerpt ?? null,
           body: data.body,
           categoryId: data.categoryId ?? null,
+          kind: data.kind ?? "ARTICLE",
           coverImagePath: coverPath ?? null,
           status: data.status ?? "DRAFT",
           approvalStatus: data.approvalStatus ?? "PENDING",
@@ -97,6 +103,12 @@ export class AdminArticleService {
         .$returningId();
 
       assertFound(inserted, Errors.Internal);
+
+      if (data.tagSlugs?.length) {
+        const tagIds = await tagServiceInstance.ensureTagIds(tx, data.tagSlugs);
+        await tagServiceInstance.replaceArticleTags(tx, inserted.id, tagIds);
+      }
+
       return this.findOne(inserted.id);
     });
   }
@@ -129,6 +141,7 @@ export class AdminArticleService {
         excerpt: data.excerpt,
         body: data.body,
         categoryId: data.categoryId,
+        kind: data.kind,
         slug,
         coverImagePath: coverPath,
         status: data.status,
@@ -136,17 +149,24 @@ export class AdminArticleService {
         publishedAt: data.publishedAt,
       });
 
-      if (data.approvalStatus === "APPROVED") {
-        payload.status = "PUBLISHED";
-        if (payload.publishedAt === undefined) payload.publishedAt = new Date();
-      }
-
-      if (data.approvalStatus === "REJECTED") {
-        payload.status = "DRAFT";
+      if (data.approvalStatus === "APPROVED" && payload.publishedAt === undefined) {
+        const [current] = await tx
+          .select({ publishedAt: articles.publishedAt })
+          .from(articles)
+          .where(eq(articles.id, id))
+          .limit(1);
+        if (current && !current.publishedAt) {
+          payload.publishedAt = new Date();
+        }
       }
 
       if (Object.keys(payload).length > 0) {
         await tx.update(articles).set(payload).where(eq(articles.id, id));
+      }
+
+      if (data.tagSlugs) {
+        const tagIds = await tagServiceInstance.ensureTagIds(tx, data.tagSlugs);
+        await tagServiceInstance.replaceArticleTags(tx, id, tagIds);
       }
 
       if (data.approvalStatus === "APPROVED" || data.approvalStatus === "REJECTED") {
@@ -183,13 +203,15 @@ export class AdminArticleService {
   }
 
   private buildFilters(query: AdminArticleListQueryType) {
-    const { search, approvalStatus, status, categoryId, authorUserId } = query;
+    const { search, approvalStatus, status, categoryId, kind, tag, authorUserId } = query;
 
     return and(
       isNull(articles.deletedAt),
       approvalStatus ? eq(articles.approvalStatus, approvalStatus) : undefined,
       status ? eq(articles.status, status) : undefined,
       categoryId ? eq(articles.categoryId, categoryId) : undefined,
+      kind ? eq(articles.kind, kind) : undefined,
+      tagServiceInstance.articleTagFilter(tag),
       authorUserId ? eq(articles.authorUserId, authorUserId) : undefined,
       search
         ? or(

@@ -22,7 +22,9 @@ import { sql } from "drizzle-orm";
 import {
   APPROVAL_STATUSES,
   AUDIT_LOG_CATEGORIES,
+  ARTICLE_KINDS,
   CATEGORY_DOMAINS,
+  TAG_SCOPES,
   CONTENT_ENTITY_TYPES,
   CONTENT_STATUSES,
   CONVERSATION_CONTEXT_TYPES,
@@ -91,6 +93,10 @@ export const users = mysqlTable(
     role: mysqlEnum("role", ROLES).notNull().default("CUSTOMER"),
     status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
     isVerified: boolean("is_verified").notNull().default(false),
+    isBanned: boolean("is_banned").notNull().default(false),
+    banReason: text("ban_reason"),
+    banExpiry: timestamp("ban_expiry", { fsp: 3, mode: "date" }),
+    bannedAt: timestamp("banned_at", { fsp: 3, mode: "date" }),
     responseStatus: mysqlEnum("response_status", USER_RESPONSE_STATUSES).notNull().default("AVAILABLE"),
     smsNotificationsEnabled: boolean("sms_notifications_enabled").notNull().default(true),
     otpCode: varchar("otp_code", { length: 10 }),
@@ -192,7 +198,7 @@ export const categories = mysqlTable(
   {
     id: intPk(),
     parentId: int("parent_id", { unsigned: true }),
-    domain: mysqlEnum("domain", CATEGORY_DOMAINS).notNull().default("CORE"),
+    domain: mysqlEnum("domain", CATEGORY_DOMAINS).notNull().default("CLASSIFIED"),
     name: varchar("name", { length: 150 }).notNull(),
     slug: varchar("slug", { length: 150 }).notNull(),
     icon: varchar("icon", { length: 500 }),
@@ -240,6 +246,7 @@ export const classifiedListings = mysqlTable(
     attributes: json("attributes"),
     status: mysqlEnum("status", STATUSES).notNull().default("INACTIVE"),
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
+    approvalRejectReason: text("approval_reject_reason"),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     viewCount: int("view_count", { unsigned: true }).notNull().default(0),
     promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
@@ -308,6 +315,7 @@ export const ownerProductRegistrations = mysqlTable(
     viewCount: int("view_count", { unsigned: true }).notNull().default(0),
     status: mysqlEnum("status", STATUSES).notNull().default("INACTIVE"),
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
+    approvalRejectReason: text("approval_reject_reason"),
     promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
     promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
     promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
@@ -503,6 +511,7 @@ export const articles = mysqlTable(
       onDelete: "set null",
       onUpdate: "cascade",
     }),
+    kind: mysqlEnum("kind", ARTICLE_KINDS).notNull().default("ARTICLE"),
     title: varchar("title", { length: 255 }).notNull(),
     slug: varchar("slug", { length: 255 }).notNull(),
     excerpt: text("excerpt"),
@@ -520,6 +529,7 @@ export const articles = mysqlTable(
     ...publishableFeedIndexes("articles", t),
     index("ix_articles_author_id").on(t.authorUserId),
     index("ix_articles_category_id").on(t.categoryId),
+    index("ix_articles_kind_feed").on(t.kind, t.publishedAt),
     index("ix_articles_blog_priority").on(t.blogPriority),
   ],
 );
@@ -530,9 +540,13 @@ export const tags = mysqlTable(
     id: bigPk(),
     name: varchar("name", { length: 255 }).notNull(),
     slug: varchar("slug", { length: 255 }).notNull(),
+    scope: mysqlEnum("scope", TAG_SCOPES).notNull().default("CONTENT"),
     createdAt: createdAtCol(),
   },
-  (t) => [uniqueIndex("uk_tags_slug").on(t.slug)],
+  (t) => [
+    uniqueIndex("uk_tags_slug_scope").on(t.slug, t.scope),
+    index("ix_tags_scope_name").on(t.scope, t.name),
+  ],
 );
 export const articleTags = mysqlTable(
   "article_tags",
@@ -545,7 +559,10 @@ export const articleTags = mysqlTable(
       .references(() => tags.id, { onDelete: "cascade", onUpdate: "cascade" }),
     createdAt: createdAtCol(),
   },
-  (t) => [primaryKey({ columns: [t.articleId, t.tagId], name: "pk_article_tags" })],
+  (t) => [
+    primaryKey({ columns: [t.articleId, t.tagId], name: "pk_article_tags" }),
+    index("ix_article_tags_tag_id").on(t.tagId),
+  ],
 );
 
 export const contentReactions = mysqlTable(
@@ -901,6 +918,7 @@ export const videos = mysqlTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
     title: varchar("title", { length: 255 }),
+    description: text("description"),
     entityType: mysqlEnum("entity_type", VIDEO_ENTITY_TYPES).notNull().default("NONE"),
     entityId: bigint("entity_id", { mode: "number", unsigned: true }),
     status: mysqlEnum("status", VIDEO_STATUSES).notNull().default("pending_upload"),
@@ -914,9 +932,12 @@ export const videos = mysqlTable(
     arvanUploadUrl: varchar("arvan_upload_url", { length: 1024 }),
     playerUrl: varchar("player_url", { length: 1024 }),
     hlsUrl: varchar("hls_url", { length: 1024 }),
+    mp4Url: varchar("mp4_url", { length: 1024 }),
     thumbnailUrl: varchar("thumbnail_url", { length: 1024 }),
     durationSec: int("duration_sec", { unsigned: true }),
     sizeBytes: bigint("size_bytes", { mode: "number", unsigned: true }),
+    publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
+    viewCount: int("view_count", { unsigned: true }).notNull().default(0),
     ...timestamps(),
   },
   (t) => [
@@ -927,6 +948,24 @@ export const videos = mysqlTable(
     index("ix_videos_status").on(t.status),
     index("ix_videos_arvan_video_id").on(t.arvanVideoId),
     index("ix_videos_created_at").on(t.createdAt),
+    index("ix_videos_public_feed").on(t.status, t.publishedAt, t.deletedAt),
+  ],
+);
+
+export const videoTags = mysqlTable(
+  "video_tags",
+  {
+    videoId: bigint("video_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    tagId: bigint("tag_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    createdAt: createdAtCol(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.videoId, t.tagId], name: "pk_video_tags" }),
+    index("ix_video_tags_tag_id").on(t.tagId),
   ],
 );
 
@@ -1084,6 +1123,21 @@ export const notifications = mysqlTable(
     index("ix_notifications_status_created").on(t.status, t.createdAt),
     index("ix_notifications_deleted_at").on(t.deletedAt),
   ],
+);
+
+/** Per-user hide for broadcast notifications (userId NULL on notifications row). */
+export const notificationDismissals = mysqlTable(
+  "notification_dismissals",
+  {
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    notificationId: bigint("notification_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => notifications.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    createdAt: createdAtCol(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.notificationId], name: "pk_notification_dismissals" })],
 );
 
 export const deviceTokens = mysqlTable(

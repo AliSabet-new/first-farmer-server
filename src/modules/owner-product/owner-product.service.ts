@@ -26,6 +26,7 @@ import {
   fetchOwnerProductHasVideoSet,
   fetchOwnerProductImageCountMap,
   fetchOwnerProductMediaList,
+  mergeOwnerProductMedia,
   replaceOwnerProductMedia,
 } from "@modules/listing/listing-media.utils";
 import { allocateListingOrderCode } from "@modules/listing/listing-order-code.utils";
@@ -390,7 +391,7 @@ export class OwnerProductService {
     return this.packDetail(row);
   }
 
-  async create(userId: number, data: CreateOwnerProductSchemaType, mediaPaths: string[]) {
+  async create(userId: number, data: CreateOwnerProductSchemaType, mediaPaths: string[], videoUploaderUserId?: number) {
     this.assertMediaCount(mediaPaths);
 
     return this.db.instance.transaction(async (tx) => {
@@ -429,7 +430,13 @@ export class OwnerProductService {
 
       assertFound(inserted, ErrorDefinitions.Http.Internal);
       await replaceOwnerProductMedia(tx, inserted.id, mediaPaths);
-      await videoServiceInstance.linkToEntity(tx, userId, data.videoPublicId, "OWNER_PRODUCT", inserted.id);
+      await videoServiceInstance.linkToEntity(
+        tx,
+        videoUploaderUserId ?? userId,
+        data.videoPublicId,
+        "OWNER_PRODUCT",
+        inserted.id,
+      );
 
       const row = await this.findRowById(tx, inserted.id);
       assertFound(row);
@@ -439,6 +446,13 @@ export class OwnerProductService {
 
   async update(userId: number, id: number, data: UpdateOwnerProductSchemaType, mediaPaths?: string[]) {
     if (mediaPaths) this.assertMediaCount(mediaPaths);
+    if (data.keptMediaIds !== undefined || mediaPaths !== undefined) {
+      const keptCount = data.keptMediaIds?.length ?? 0;
+      const newCount = mediaPaths?.length ?? 0;
+      if (keptCount + newCount < 1 || keptCount + newCount > 10) {
+        throw new AppError("تعداد تصاویر باید بین ۱ تا ۱۰ باشد.", 400);
+      }
+    }
 
     return this.db.instance.transaction(async (tx) => {
       const existing = await this.findOwnedRow(id, userId, tx);
@@ -470,20 +484,39 @@ export class OwnerProductService {
         plantedAt: data.plantedAt,
         harvestedAt: data.harvestedAt,
         approvalStatus: "PENDING" as const,
-        status: "INACTIVE" as const,
+        approvalRejectReason: null,
       });
 
       if (Object.keys(payload).length > 0) {
         await tx.update(ownerProductRegistrations).set(payload).where(eq(ownerProductRegistrations.id, id));
       }
 
-      if (mediaPaths) await replaceOwnerProductMedia(tx, id, mediaPaths);
+      if (data.keptMediaIds !== undefined || mediaPaths !== undefined) {
+        await mergeOwnerProductMedia(tx, id, data.keptMediaIds ?? [], mediaPaths ?? []);
+      } else if (mediaPaths) {
+        await replaceOwnerProductMedia(tx, id, mediaPaths);
+      }
       await videoServiceInstance.linkToEntity(tx, userId, data.videoPublicId, "OWNER_PRODUCT", id);
 
       const row = await this.findRowById(tx, id);
       assertFound(row);
       return this.packDetail(row);
     });
+  }
+
+  async setVisibility(userId: number, id: number, status: "ACTIVE" | "INACTIVE") {
+    await this.findOwnedRow(id, userId);
+    await this.db.instance
+      .update(ownerProductRegistrations)
+      .set({ status, updatedAt: new Date() })
+      .where(
+        and(
+          eq(ownerProductRegistrations.id, id),
+          eq(ownerProductRegistrations.userId, userId),
+          isNull(ownerProductRegistrations.deletedAt),
+        ),
+      );
+    return this.getMine(userId, id);
   }
 
   async remove(userId: number, id: number) {
@@ -512,7 +545,7 @@ export class OwnerProductService {
     const [row] = await tx
       .select({ id: categories.id })
       .from(categories)
-      .where(and(eq(categories.id, categoryId), eq(categories.domain, "CLASSIFIED"), isNull(categories.deletedAt)))
+      .where(and(eq(categories.id, categoryId), eq(categories.domain, "OWNER_PRODUCT"), isNull(categories.deletedAt)))
       .limit(1);
 
     if (!row) throw new AppError("دسته‌بندی انتخاب‌شده معتبر نیست.", 400);
@@ -664,6 +697,7 @@ export class OwnerProductService {
       video,
       cityName: location?.cityName ?? null,
       provinceName: location?.provinceName ?? null,
+      provinceId: location?.provinceId ?? null,
       locationLabel: location?.label ?? null,
     };
   }

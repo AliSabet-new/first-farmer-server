@@ -8,6 +8,7 @@ import {
   ListingIdParamSchema,
   ListingMineQuerySchema,
 } from "@modules/listing/listing-feed.dto";
+import { keptMediaIdsField } from "@modules/listing/listing-update-media.dto";
 
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
 const optionalDecimal = z.coerce.number().nonnegative().optional();
@@ -24,14 +25,14 @@ const locationFields = {
 
 export const CreateClassifiedListingSchema = z.object({
   title: z.string().trim().min(3, "عنوان باید حداقل ۳ کاراکتر باشد").max(255),
-  description: z.string().trim().max(5000).optional(),
+  description: z.string().trim().max(5000).nullish(),
   listingType: z.enum(LISTING_TYPES).default("SALE"),
   price: optionalDecimal,
   isFixedPrice: z.coerce.boolean().default(true),
   isExchangeable: z.coerce.boolean().default(false),
   discount: z.coerce.number().min(0).max(100).optional(),
   contactPhone: iranPhoneSchema.optional(),
-  attributes: z.record(z.string(), z.unknown()).optional(),
+  attributes: z.record(z.string(), z.unknown()).nullish(),
   /** Optional Arvan VOD video (already uploaded via the video module) to attach on create. */
   videoPublicId: z.string().trim().uuid().optional(),
   ...locationFields,
@@ -39,7 +40,9 @@ export const CreateClassifiedListingSchema = z.object({
 
 export type CreateClassifiedListingSchemaType = z.infer<typeof CreateClassifiedListingSchema>;
 
-export const UpdateClassifiedListingSchema = CreateClassifiedListingSchema.partial();
+export const UpdateClassifiedListingSchema = CreateClassifiedListingSchema.partial().extend({
+  keptMediaIds: keptMediaIdsField,
+});
 export type UpdateClassifiedListingSchemaType = z.infer<typeof UpdateClassifiedListingSchema>;
 
 export const ClassifiedFeedQuerySchema = ListingFeedQuerySchema;

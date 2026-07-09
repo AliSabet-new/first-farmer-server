@@ -2,7 +2,7 @@ export const ROLES = ["SUPER_ADMIN", "ADMIN", "SELLER", "CUSTOMER", "VERIFIED_CU
 export const STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export const USER_RESPONSE_STATUSES = ["AVAILABLE", "BUSY"] as const;
 export const APPROVAL_STATUSES = ["APPROVED", "PENDING", "REJECTED"] as const;
-export const CATEGORY_DOMAINS = ["CLASSIFIED", "ARTICLE", "BLOG", "FEED", "EQUIPMENT", "MARKET_PRICE", "CORE"] as const;
+export const CATEGORY_DOMAINS = ["CLASSIFIED", "OWNER_PRODUCT", "ARTICLE", "EVENT"] as const;
 
 export const LISTING_TYPES = ["SALE", "RENTAL", "WANTED", "SERVICE"] as const;
 export const LISTING_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT"] as const;
@@ -13,8 +13,10 @@ export const SPECIAL_SALE_DAY_OPTIONS = [3, 5, 7] as const;
 export const LISTING_PRICE_OFFER_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN", "EXPIRED"] as const;
 
 export const FEED_FORMATS = ["STORY", "GALLERY", "SHORT_VIDEO", "SINGLE_CARD"] as const;
+export const ARTICLE_KINDS = ["NEWS", "ARTICLE"] as const;
 export const CONTENT_ENTITY_TYPES = ["FEED_ITEM", "ARTICLE"] as const;
 export const CONTENT_STATUSES = ["DRAFT", "PUBLISHED", "ARCHIVED"] as const;
+export const TAG_SCOPES = ["CONTENT"] as const;
 export const LINK_TARGET_TYPES = ["URL", "PROPERTY", "CLASSIFIED", "ARTICLE", "FEED_ITEM"] as const;
 export const MEDIA_KINDS = ["IMAGE", "VIDEO", "AUDIO", "DOCUMENT"] as const;
 

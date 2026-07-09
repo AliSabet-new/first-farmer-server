@@ -13,4 +13,10 @@ export const NotificationParamSchema = z.object({
   id: z.coerce.number().int().positive(),
 });
 
+export const UserNotificationBulkDeleteBody = z.object({
+  ids: z.array(z.coerce.number().int().positive()).max(200).optional(),
+  readOnly: z.coerce.boolean().default(true),
+});
+
 export type NotificationListQueryType = z.infer<typeof NotificationListQuery>;
+export type UserNotificationBulkDeleteBodyType = z.infer<typeof UserNotificationBulkDeleteBody>;

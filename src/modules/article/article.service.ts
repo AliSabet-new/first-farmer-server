@@ -10,6 +10,7 @@ import { listingSearchWhere, publishedWithinWhere } from "@modules/listing/listi
 import { ARTICLE_DETAIL_SELECT, ARTICLE_LIST_SELECT } from "@modules/article/article.constants";
 import { mergeArticleWhere, publishableArticleWhere } from "@modules/article/article-feed.utils";
 import { resolveUniqueArticleSlug } from "@modules/article/article.utils";
+import { tagServiceInstance } from "@modules/tag";
 import type {
   ArticleFeedQuerySchemaType,
   ArticleMineQuerySchemaType,
@@ -21,13 +22,15 @@ export class ArticleService {
   constructor(private readonly db: DBService) {}
 
   async listFeed(query: ArticleFeedQuerySchemaType) {
-    const { page, limit, sort, search, categoryId, publishedWithin } = query;
+    const { page, limit, sort, search, categoryId, kind, tag, publishedWithin } = query;
     const offset = page * limit;
 
     const where = mergeArticleWhere(
       publishableArticleWhere(articles),
       listingSearchWhere(articles.title, search),
       categoryId ? eq(articles.categoryId, categoryId) : undefined,
+      kind ? eq(articles.kind, kind) : undefined,
+      tagServiceInstance.articleTagFilter(tag),
       publishedWithinWhere(articles.publishedAt, publishedWithin),
     );
 
@@ -49,14 +52,23 @@ export class ArticleService {
       this.db.instance.select({ total: count() }).from(articles).where(where),
     ]);
 
+    const tagMap = await tagServiceInstance.getTagsForArticles(rows.map((row) => row.id));
+
     return {
-      data: rows,
+      data: rows.map((row) => ({
+        ...row,
+        tags: tagMap.get(row.id) ?? [],
+      })),
       pagination: buildPagePagination(page, limit, total),
     };
   }
 
   async listRecentForLanding(limit = 8) {
-    const where = mergeArticleWhere(publishableArticleWhere(articles), isNotNull(articles.coverImagePath));
+    const where = mergeArticleWhere(
+      publishableArticleWhere(articles),
+      isNotNull(articles.coverImagePath),
+      eq(articles.kind, "NEWS"),
+    );
 
     const rows = await this.db.instance
       .select({
@@ -69,7 +81,14 @@ export class ArticleService {
       .orderBy(desc(articles.publishedAt), desc(articles.id))
       .limit(limit);
 
-    return rows.filter((row) => Boolean(row.coverImagePath?.trim()));
+    const tagMap = await tagServiceInstance.getTagsForArticles(rows.map((row) => row.id));
+
+    return rows
+      .filter((row) => Boolean(row.coverImagePath?.trim()))
+      .map((row) => ({
+        ...row,
+        tags: tagMap.get(row.id) ?? [],
+      }));
   }
 
   async getPublicById(id: number) {
@@ -132,6 +151,7 @@ export class ArticleService {
           excerpt: data.excerpt,
           body: data.body,
           categoryId: data.categoryId ?? null,
+          kind: data.kind ?? "ARTICLE",
           coverImagePath: coverPath ?? null,
           status: "DRAFT",
           approvalStatus: "PENDING",
@@ -139,6 +159,11 @@ export class ArticleService {
         .$returningId();
 
       assertFound(inserted, ErrorDefinitions.Http.Internal);
+
+      if (data.tagSlugs?.length) {
+        const tagIds = await tagServiceInstance.ensureTagIds(tx, data.tagSlugs);
+        await tagServiceInstance.replaceArticleTags(tx, inserted.id, tagIds);
+      }
       const row = await this.findRowById(tx, inserted.id);
       assertFound(row);
       return this.packDetail(row);
@@ -168,6 +193,7 @@ export class ArticleService {
         excerpt: data.excerpt,
         body: data.body,
         categoryId: data.categoryId,
+        kind: data.kind,
         slug,
         coverImagePath: coverPath,
         status: "DRAFT" as const,
@@ -176,6 +202,11 @@ export class ArticleService {
 
       if (Object.keys(payload).length > 0) {
         await tx.update(articles).set(payload).where(eq(articles.id, id));
+      }
+
+      if (data.tagSlugs) {
+        const tagIds = await tagServiceInstance.ensureTagIds(tx, data.tagSlugs);
+        await tagServiceInstance.replaceArticleTags(tx, id, tagIds);
       }
 
       const row = await this.findRowById(tx, id);
@@ -210,10 +241,13 @@ export class ArticleService {
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
     const { authorFirstName, authorLastName, categoryName, ...article } = row;
+    const tagMap = await tagServiceInstance.getTagsForArticles([article.id]);
+
     return {
       ...article,
       categoryName: categoryName ?? null,
       authorName: [authorFirstName, authorLastName].filter(Boolean).join(" ") || null,
+      tags: tagMap.get(article.id) ?? [],
     };
   }
 
@@ -255,7 +289,7 @@ export class ArticleService {
     return row;
   }
 
-  private async packDetail(row: Awaited<ReturnType<typeof this.findRowById>> & { categoryName?: string | null }) {
+  private async packDetail(row: NonNullable<Awaited<ReturnType<typeof this.findRowById>>> & { categoryName?: string | null }) {
     let categoryName = row.categoryName ?? null;
 
     if (categoryName == null && row.categoryId != null) {
@@ -267,7 +301,9 @@ export class ArticleService {
       categoryName = cat?.name ?? null;
     }
 
-    return { ...row, categoryName };
+    const tagMap = await tagServiceInstance.getTagsForArticles([row.id]);
+
+    return { ...row, categoryName, tags: tagMap.get(row.id) ?? [] };
   }
 }
 

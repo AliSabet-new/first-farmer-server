@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 import { APPROVAL_STATUSES, STATUSES } from "@/config/schema/enums";
+import { CreateOwnerProductSchema } from "@modules/owner-product/owner-product.dto";
+import {
+  adminListingRejectReasonField,
+  refineAdminListingApproval,
+} from "@modules/admin/listings/admin-listing-approval.dto";
 
 const SORTABLE = ["createdAt", "id", "publishedAt", "approvalStatus"] as const;
 
@@ -17,13 +22,21 @@ export const AdminOwnerProductListQuery = z.object({
   userId: z.coerce.number().int().positive().optional(),
 });
 
-export const AdminOwnerProductUpdateBody = z.object({
-  approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
-  status: z.enum(STATUSES).optional(),
-  publishedAt: z.coerce.date().optional().nullable(),
-  title: z.string().trim().min(3).max(255).optional(),
-  description: z.string().trim().max(5000).optional().nullable(),
+export const AdminOwnerProductUpdateBody = z
+  .object({
+    ...CreateOwnerProductSchema.partial().shape,
+    userId: z.coerce.number().int().positive().optional(),
+    approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
+    approvalRejectReason: adminListingRejectReasonField,
+    status: z.enum(STATUSES).optional(),
+    publishedAt: z.coerce.date().optional().nullable(),
+  })
+  .superRefine(refineAdminListingApproval);
+
+export const AdminOwnerProductCreateBody = CreateOwnerProductSchema.extend({
+  userId: z.coerce.number().int().positive(),
 });
 
 export type AdminOwnerProductListQueryType = z.infer<typeof AdminOwnerProductListQuery>;
 export type AdminOwnerProductUpdateBodyType = z.infer<typeof AdminOwnerProductUpdateBody>;
+export type AdminOwnerProductCreateBodyType = z.infer<typeof AdminOwnerProductCreateBody>;

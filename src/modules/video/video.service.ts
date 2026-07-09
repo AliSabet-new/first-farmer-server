@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 
-import { and, count, desc, eq, inArray, isNull, lt } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, like, lt, or, sql } from "drizzle-orm";
 
 import { videos } from "@/config";
 import { AppError } from "@/core";
@@ -23,6 +23,8 @@ import {
   DEFAULT_SINGLE_CONVERT_PROFILE,
   pickSingleConvertProfile,
 } from "@modules/video/video-transcode.utils";
+import { tagServiceInstance } from "@modules/tag";
+import type { UpdateVideoMetadataSchemaType } from "@modules/video/video.dto";
 
 type VideoRow = typeof videos.$inferSelect;
 type VideoEntityType = VideoRow["entityType"];
@@ -34,21 +36,31 @@ const POLL_MAX_ATTEMPTS = 240; // ~20 minutes
 export type PublicVideo = {
   publicId: string;
   title: string | null;
+  description: string | null;
   status: VideoRow["status"];
   playerUrl: string | null;
   hlsUrl: string | null;
+  mp4Url: string | null;
   thumbnailUrl: string | null;
   durationSec: number | null;
+  publishedAt: Date | null;
+  viewCount: number;
+  tags: { id: number; name: string; slug: string }[];
 };
 
-const toPublicVideo = (row: VideoRow): PublicVideo => ({
+const toPublicVideo = (row: VideoRow, tags: PublicVideo["tags"] = []): PublicVideo => ({
   publicId: row.publicId,
   title: row.title,
+  description: row.description ?? null,
   status: row.status,
   playerUrl: row.playerUrl,
   hlsUrl: row.hlsUrl,
+  mp4Url: row.mp4Url,
   thumbnailUrl: row.thumbnailUrl,
   durationSec: row.durationSec,
+  publishedAt: row.publishedAt ?? null,
+  viewCount: row.viewCount ?? 0,
+  tags,
 });
 
 export class VideoService {
@@ -63,8 +75,8 @@ export class VideoService {
 
   // ─── Upload lifecycle ──────────────────────────────────────────────────────
 
-  async initUpload(userId: number, data: InitVideoUploadSchemaType) {
-    if (data.channel === "general") {
+  async initUpload(userId: number, data: InitVideoUploadSchemaType, opts?: { isAdmin?: boolean }) {
+    if (data.channel === "general" && !opts?.isAdmin) {
       const uploadSettings = await platformSettingsServiceInstance.get("user_video_upload");
       if (!uploadSettings.enabled) {
         throw new AppError("امکان بارگذاری ویدیو توسط کاربران فعلاً غیرفعال است.", 403);
@@ -90,12 +102,14 @@ export class VideoService {
       publicId,
       userId,
       title: data.title?.trim() || data.filename,
+      description: null,
       status: "uploading",
       uploadToken,
       arvanChannelId: channelId,
       arvanFileId: session.fileId,
       arvanUploadUrl: session.uploadUrl,
       sizeBytes: data.size,
+      publishedAt: data.channel === "general" ? null : undefined,
     });
 
     return {
@@ -162,8 +176,9 @@ export class VideoService {
 
   async getStatus(userId: number, publicId: string): Promise<PublicVideo> {
     const row = await this.requireOwned(userId, publicId);
-    const reconciled = await this.reconcile(row);
-    return toPublicVideo(reconciled);
+    const reconciled = await this.ensurePlaybackUrls(await this.reconcile(row));
+    const tagMap = await tagServiceInstance.getTagsForVideos([reconciled.id]);
+    return toPublicVideo(reconciled, tagMap.get(reconciled.id) ?? []);
   }
 
   /**
@@ -197,7 +212,13 @@ export class VideoService {
    * to a server restart.
    */
   private async reconcile(row: VideoRow): Promise<VideoRow> {
-    if (row.status !== "converting" || !row.arvanVideoId) return row;
+    if (!row.arvanVideoId) return row;
+
+    const needsRefresh =
+      row.status === "converting" ||
+      (row.status === "ready" && (!row.hlsUrl || !row.playerUrl || !row.mp4Url));
+
+    if (!needsRefresh) return row;
 
     let state;
     try {
@@ -214,8 +235,10 @@ export class VideoService {
             status: "ready",
             playerUrl: state.playerUrl,
             hlsUrl: state.hlsUrl,
+            mp4Url: state.mp4Url,
             thumbnailUrl: state.thumbnailUrl,
             durationSec: state.durationSec,
+            publishedAt: this.resolvePublishedAtOnReady(row),
             updatedAt: new Date(),
           }
         : { status: "failed", updatedAt: new Date() };
@@ -225,6 +248,14 @@ export class VideoService {
     const next = { ...row, ...patch } as VideoRow;
     this.notify(next);
     return next;
+  }
+
+  private resolvePublishedAtOnReady(row: VideoRow) {
+    if (row.publishedAt) return row.publishedAt;
+    // Listing-attached videos go live when transcoding finishes.
+    if (row.entityType !== "NONE") return new Date();
+    // General feed videos stay draft until explicit publish (title/description/tags).
+    return null;
   }
 
   private notify(row: VideoRow) {
@@ -269,8 +300,8 @@ export class VideoService {
   // ─── Linking to listings (classified / owner product) ───────────────────────
 
   /**
-   * Attaches a user's uploaded video to a listing during creation. Safe no-op
-   * when `publicId` is empty. Runs inside the caller's transaction.
+   * Attaches a user's uploaded video to a listing. Safe no-op when `publicId` is
+   * empty, or when the video is already linked to the same entity (e.g. edit save).
    */
   async linkToEntity(
     tx: DbOrTx,
@@ -284,12 +315,21 @@ export class VideoService {
     const [row] = await tx
       .select()
       .from(videos)
-      .where(and(eq(videos.publicId, publicId), eq(videos.userId, userId), isNull(videos.deletedAt)))
+      .where(and(eq(videos.publicId, publicId), isNull(videos.deletedAt)))
       .limit(1);
 
     if (!row) throw new AppError("ویدیوی انتخاب‌شده یافت نشد.", 404);
-    if (row.entityType !== "NONE" && row.entityId) {
+
+    if (row.entityType === entityType && row.entityId === entityId) {
+      return;
+    }
+
+    if (row.entityType !== "NONE" && row.entityId != null) {
       throw new AppError("این ویدیو قبلاً به یک آگهی متصل شده است.", 409);
+    }
+
+    if (row.userId !== userId) {
+      throw new AppError("ویدیوی انتخاب‌شده یافت نشد.", 404);
     }
 
     await tx
@@ -314,8 +354,72 @@ export class VideoService {
       .limit(1);
 
     if (!row) return null;
-    const reconciled = await this.reconcile(row);
+    const reconciled = await this.ensurePlaybackUrls(await this.reconcile(row));
     return toPublicVideo(reconciled);
+  }
+
+  /** Backfill / refresh Arvan playback URLs (mp4 + hls + embed) for ready videos. */
+  private async ensurePlaybackUrls(row: VideoRow): Promise<VideoRow> {
+    if (row.status !== "ready" || !row.arvanVideoId) return row;
+    if (row.mp4Url && row.hlsUrl && row.playerUrl) return row;
+
+    let state;
+    try {
+      state = await this.arvan.getVideo(row.arvanVideoId);
+    } catch {
+      return row;
+    }
+
+    if (state.status !== "ready") return row;
+
+    const patch: Partial<VideoRow> = {
+      playerUrl: state.playerUrl ?? row.playerUrl,
+      hlsUrl: state.hlsUrl ?? row.hlsUrl,
+      mp4Url: state.mp4Url ?? row.mp4Url,
+      thumbnailUrl: state.thumbnailUrl ?? row.thumbnailUrl,
+      durationSec: state.durationSec ?? row.durationSec,
+      updatedAt: new Date(),
+    };
+
+    const unchanged =
+      patch.playerUrl === row.playerUrl &&
+      patch.hlsUrl === row.hlsUrl &&
+      patch.mp4Url === row.mp4Url &&
+      patch.thumbnailUrl === row.thumbnailUrl &&
+      patch.durationSec === row.durationSec;
+
+    if (unchanged) return row;
+
+    await this.db.instance.update(videos).set(patch).where(eq(videos.id, row.id));
+    return { ...row, ...patch } as VideoRow;
+  }
+
+  /** Entity ids that have a linked VOD row (any non-deleted status). */
+  async fetchLinkedEntityIds(
+    entityType: Exclude<VideoEntityType, "NONE">,
+    entityIds: number[],
+    tx: DbOrTx = this.db.instance,
+  ) {
+    const uniqueIds = [...new Set(entityIds.filter((id) => id > 0))];
+    const linked = new Set<number>();
+    if (uniqueIds.length === 0) return linked;
+
+    const rows = await tx
+      .select({ entityId: videos.entityId })
+      .from(videos)
+      .where(
+        and(
+          eq(videos.entityType, entityType),
+          inArray(videos.entityId, uniqueIds),
+          isNull(videos.deletedAt),
+        ),
+      );
+
+    for (const row of rows) {
+      if (row.entityId != null) linked.add(row.entityId);
+    }
+
+    return linked;
   }
 
   // ─── Listing + management (dashboard) ───────────────────────────────────────
@@ -331,23 +435,110 @@ export class VideoService {
       ...query,
       status: "ready",
       arvanChannelId: generalChannelId || undefined,
+      feedOnly: true,
     });
   }
 
-  /** Admin-wide listing for the future management dashboard. */
+  async getFeedByPublicId(publicId: string) {
+    const generalChannelId = resolveArvanVodChannelId("general");
+
+    const [row] = await this.db.instance
+      .select()
+      .from(videos)
+      .where(
+        and(
+          eq(videos.publicId, publicId),
+          eq(videos.status, "ready"),
+          eq(videos.entityType, "NONE"),
+          isNotNull(videos.publishedAt),
+          isNull(videos.deletedAt),
+          generalChannelId ? eq(videos.arvanChannelId, generalChannelId) : undefined,
+        ),
+      )
+      .limit(1);
+
+    if (!row) throw new AppError("ویدیو یافت نشد.", 404);
+
+    const reconciled = await this.ensurePlaybackUrls(await this.reconcile(row));
+    void this.incrementViewCount(reconciled.id);
+
+    const tagMap = await tagServiceInstance.getTagsForVideos([reconciled.id]);
+    return {
+      ...toPublicVideo(reconciled, tagMap.get(reconciled.id) ?? []),
+      entityType: reconciled.entityType,
+      entityId: reconciled.entityId,
+      createdAt: reconciled.createdAt,
+    };
+  }
+
+  async updateMetadata(publicId: string, data: UpdateVideoMetadataSchemaType, opts: { userId: number; isAdmin: boolean }) {
+    const row = await this.requireOwnedOrAdmin(publicId, opts);
+
+    return this.db.instance.transaction(async (tx) => {
+      const payload: Partial<VideoRow> = {
+        updatedAt: new Date(),
+      };
+
+      if (data.title !== undefined) payload.title = data.title;
+      if (data.description !== undefined) payload.description = data.description;
+
+      if (data.published !== undefined) {
+        payload.publishedAt = data.published ? row.publishedAt ?? new Date() : null;
+      }
+
+      if (Object.keys(payload).length > 1) {
+        await tx.update(videos).set(payload).where(eq(videos.id, row.id));
+      }
+
+      if (data.tagIds !== undefined) {
+        await tagServiceInstance.replaceVideoTags(tx, row.id, data.tagIds);
+      } else if (data.tagSlugs) {
+        const tagIds = await tagServiceInstance.ensureTagIds(tx, data.tagSlugs);
+        await tagServiceInstance.replaceVideoTags(tx, row.id, tagIds);
+      }
+
+      const [updated] = await tx.select().from(videos).where(eq(videos.id, row.id)).limit(1);
+      if (!updated) throw new AppError("ویدیو یافت نشد.", 404);
+
+      const tagMap = await tagServiceInstance.getTagsForVideos([updated.id]);
+      return toPublicVideo(updated, tagMap.get(updated.id) ?? []);
+    });
+  }
+
+  /** Admin dashboard: general-channel feed videos only (not ad/product listing videos). */
   async listAll(query: ListVideosQuerySchemaType) {
-    return this.list(query);
+    const generalChannelId = resolveArvanVodChannelId("general");
+    return this.list({
+      ...query,
+      arvanChannelId: generalChannelId || undefined,
+    });
   }
 
   private async list(
-    query: ListVideosQuerySchemaType & { userId?: number; arvanChannelId?: string },
+    query: ListVideosQuerySchemaType & {
+      userId?: number;
+      arvanChannelId?: string;
+      feedOnly?: boolean;
+    },
   ) {
-    const { page, limit, status, userId, arvanChannelId } = query;
+    const { page, limit, status, userId, arvanChannelId, feedOnly, tag, tags, search, publishState } = query;
+    const tagSlugs = tags ?? (tag ? [tag] : undefined);
     const where = and(
       isNull(videos.deletedAt),
       userId ? eq(videos.userId, userId) : undefined,
       status ? eq(videos.status, status) : undefined,
       arvanChannelId ? eq(videos.arvanChannelId, arvanChannelId) : undefined,
+      feedOnly ? and(eq(videos.entityType, "NONE"), isNotNull(videos.publishedAt)) : undefined,
+      publishState === "draft"
+        ? and(eq(videos.entityType, "NONE"), isNull(videos.publishedAt))
+        : undefined,
+      publishState === "published"
+        ? and(eq(videos.entityType, "NONE"), isNotNull(videos.publishedAt))
+        : undefined,
+      tagServiceInstance.videoTagsFilter(tagSlugs),
+      search?.trim()
+        ? or(like(videos.title, `%${search.trim()}%`), like(videos.description, `%${search.trim()}%`))
+        : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([
@@ -355,21 +546,43 @@ export class VideoService {
         .select()
         .from(videos)
         .where(where)
-        .orderBy(desc(videos.createdAt), desc(videos.id))
+        .orderBy(desc(videos.publishedAt), desc(videos.createdAt), desc(videos.id))
         .limit(limit)
         .offset(page * limit),
       this.db.instance.select({ total: count() }).from(videos).where(where),
     ]);
 
+    const tagMap = await tagServiceInstance.getTagsForVideos(rows.map((row) => row.id));
+
     return {
       data: rows.map((row) => ({
-        ...toPublicVideo(row),
+        ...toPublicVideo(row, tagMap.get(row.id) ?? []),
         entityType: row.entityType,
         entityId: row.entityId,
         createdAt: row.createdAt,
       })),
       pagination: buildPagePagination(page, limit, total),
     };
+  }
+
+  private async incrementViewCount(id: number) {
+    await this.db.instance
+      .update(videos)
+      .set({ viewCount: sql`${videos.viewCount} + 1` })
+      .where(eq(videos.id, id));
+  }
+
+  private async requireOwnedOrAdmin(publicId: string, opts: { userId: number; isAdmin: boolean }) {
+    const [row] = await this.db.instance
+      .select()
+      .from(videos)
+      .where(and(eq(videos.publicId, publicId), isNull(videos.deletedAt)))
+      .limit(1);
+
+    if (!row) throw new AppError("ویدیو یافت نشد.", 404);
+    if (!opts.isAdmin && row.userId !== opts.userId) throw new AppError("ویدیو یافت نشد.", 404);
+
+    return row;
   }
 
   async remove(publicId: string, opts: { userId: number; isAdmin: boolean }) {

@@ -10,6 +10,7 @@ import {
   OwnerProductMineQuerySchema,
   UpdateOwnerProductSchema,
 } from "@modules/owner-product/owner-product.dto";
+import { ListingVisibilitySchema } from "@modules/listing/listing-feed.dto";
 import { CreateOwnerProductReviewSchema, OwnerProductReviewParamsSchema } from "@modules/owner-product/owner-product-review.dto";
 import { ListingRecentQuerySchema } from "@modules/listing/listing-feed.dto";
 
@@ -52,6 +53,13 @@ router.post(
   ownerProductMediaUpload,
   validate({ body: CreateOwnerProductSchema }),
   ownerProductControllerInstance.create,
+);
+
+router.patch(
+  "/:id/visibility",
+  authMiddlewareInstance.authenticate,
+  validate({ params: OwnerProductIdParamSchema, body: ListingVisibilitySchema }),
+  ownerProductControllerInstance.setVisibility,
 );
 
 router.patch(

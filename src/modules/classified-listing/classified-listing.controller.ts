@@ -14,7 +14,7 @@ import type {
   UpdateClassifiedListingSchemaType,
 } from "@modules/classified-listing/classified-listing.dto";
 import type { CreateClassifiedReviewSchemaType } from "@modules/classified-listing/classified-listing-review.dto";
-import type { ListingRecentQuerySchemaType } from "@modules/listing/listing-feed.dto";
+import type { ListingRecentQuerySchemaType, ListingVisibilitySchemaType } from "@modules/listing/listing-feed.dto";
 
 export class ClassifiedListingController {
   constructor(
@@ -82,6 +82,11 @@ export class ClassifiedListingController {
     const media = mediaFiles.length > 0 ? mediaFiles.map((f) => f.path) : undefined;
     const data = await this.service.update(req.userId!, Number(req.params.id), req.body, media);
     res.json(ApiResponse.success(data, "آگهی به‌روزرسانی شد"));
+  });
+
+  setVisibility = catchAsync<ListingVisibilitySchemaType>(async (req, res) => {
+    const data = await this.service.setVisibility(req.userId!, Number(req.params.id), req.body.status);
+    res.json(ApiResponse.success(data, req.body.status === "ACTIVE" ? "آگهی فعال شد" : "آگهی غیرفعال شد"));
   });
 
   remove = catchAsync(async (req, res) => {

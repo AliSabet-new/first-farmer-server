@@ -6,6 +6,7 @@ import { AppError } from "@/core/api/api-response";
 import { catchAsync } from "@/core/utils/catch-async";
 import { dbServiceInstance, DBService } from "@/core/services/database/database.service";
 import { jwtUtilInstance, type JwtUtil } from "@/core/utils/jwt/jwt.utils";
+import { assertUserCanAccess } from "@modules/user/user-access.utils";
 
 import type { Request } from "express";
 
@@ -53,14 +54,20 @@ export class AuthMiddleware {
         role: users.role,
         status: users.status,
         deletedAt: users.deletedAt,
+        isBanned: users.isBanned,
+        banReason: users.banReason,
+        banExpiry: users.banExpiry,
+        bannedAt: users.bannedAt,
       })
       .from(users)
       .where(and(eq(users.id, payload.userId), isNull(users.deletedAt)));
 
     this.checkExist(user);
 
-    if (user.status !== "ACTIVE") {
-      return next(new AppError(...ErrorDefinitions.Auth.UserInactive));
+    try {
+      assertUserCanAccess(user);
+    } catch (error) {
+      return next(error);
     }
 
     req.userId = user.id;

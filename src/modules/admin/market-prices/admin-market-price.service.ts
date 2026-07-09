@@ -31,6 +31,43 @@ import type {
 
 type ImagePayload = { icon?: string | null };
 
+function resolveComparablePrice(rule: {
+  minPrice: string;
+  maxPrice: string;
+  referencePrice: string | null;
+}): number | null {
+  const min = Number(rule.minPrice);
+  const max = Number(rule.maxPrice);
+  const reference = rule.referencePrice != null ? Number(rule.referencePrice) : NaN;
+
+  if (Number.isFinite(reference) && reference > 0) return reference;
+  if (Number.isFinite(min) && Number.isFinite(max) && min > 0 && max > 0) {
+    return (min + max) / 2;
+  }
+
+  return null;
+}
+
+function computePriceChangePercent(
+  currentPrice: number | null,
+  previousPrice: number | null,
+): { percent: number | null; direction: "up" | "down" | "neutral" } {
+  if (
+    currentPrice == null ||
+    previousPrice == null ||
+    !Number.isFinite(currentPrice) ||
+    !Number.isFinite(previousPrice) ||
+    previousPrice <= 0
+  ) {
+    return { percent: null, direction: "neutral" };
+  }
+
+  const delta = ((currentPrice - previousPrice) / previousPrice) * 100;
+  const percent = Math.round(Math.abs(delta));
+  if (percent === 0) return { percent: 0, direction: "neutral" };
+  return { percent, direction: delta > 0 ? "up" : "down" };
+}
+
 export class AdminMarketPriceService {
   constructor(private readonly db: DBService) {}
 
@@ -284,7 +321,7 @@ export class AdminMarketPriceService {
   async listTrackedItems(hubId: number) {
     await this.getHub(hubId);
 
-    return this.db.instance
+    const rows = await this.db.instance
       .select({
         id: marketHubTrackedItems.id,
         hubId: marketHubTrackedItems.hubId,
@@ -301,6 +338,110 @@ export class AdminMarketPriceService {
       .leftJoin(priceCommodityVariants, eq(priceCommodityVariants.id, marketHubTrackedItems.variantId))
       .where(eq(marketHubTrackedItems.hubId, hubId))
       .orderBy(desc(marketHubTrackedItems.isFeatured), asc(marketHubTrackedItems.displayOrder));
+
+    if (rows.length === 0) return rows;
+
+    const snapshots = await this.db.instance
+      .select({
+        commodityId: marketPriceSnapshots.commodityId,
+        variantId: marketPriceSnapshots.variantId,
+        minPrice: marketPriceSnapshots.minPrice,
+        maxPrice: marketPriceSnapshots.maxPrice,
+        referencePrice: marketPriceSnapshots.referencePrice,
+        effectiveDate: marketPriceSnapshots.effectiveDate,
+      })
+      .from(marketPriceSnapshots)
+      .where(eq(marketPriceSnapshots.hubId, hubId))
+      .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id));
+
+    const latestByScope = new Map<string, (typeof snapshots)[number]>();
+    for (const snap of snapshots) {
+      const key = `${snap.commodityId}:${snap.variantId ?? ""}`;
+      if (!latestByScope.has(key)) latestByScope.set(key, snap);
+    }
+
+    return rows.map((row) => {
+      const latest = latestByScope.get(`${row.commodityId}:${row.variantId ?? ""}`);
+      return {
+        ...row,
+        latestMinPrice: latest?.minPrice ?? null,
+        latestMaxPrice: latest?.maxPrice ?? null,
+        latestReferencePrice: latest?.referencePrice ?? null,
+        latestEffectiveDate: latest?.effectiveDate ?? null,
+      };
+    });
+  }
+
+  async getTrackedItemHistory(trackedItemId: number) {
+    const [item] = await this.db.instance
+      .select({
+        id: marketHubTrackedItems.id,
+        hubId: marketHubTrackedItems.hubId,
+        commodityId: marketHubTrackedItems.commodityId,
+        variantId: marketHubTrackedItems.variantId,
+        commodityName: priceCommodities.name,
+        hubName: marketHubs.name,
+        variantName: priceCommodityVariants.name,
+      })
+      .from(marketHubTrackedItems)
+      .innerJoin(priceCommodities, eq(priceCommodities.id, marketHubTrackedItems.commodityId))
+      .innerJoin(marketHubs, eq(marketHubs.id, marketHubTrackedItems.hubId))
+      .leftJoin(priceCommodityVariants, eq(priceCommodityVariants.id, marketHubTrackedItems.variantId))
+      .where(eq(marketHubTrackedItems.id, trackedItemId))
+      .limit(1);
+
+    if (!item) throw createError(Errors.NotFound);
+
+    const rows = await this.db.instance
+      .select({
+        id: marketPriceSnapshots.id,
+        minPrice: marketPriceSnapshots.minPrice,
+        maxPrice: marketPriceSnapshots.maxPrice,
+        referencePrice: marketPriceSnapshots.referencePrice,
+        effectiveDate: marketPriceSnapshots.effectiveDate,
+        source: marketPriceSnapshots.source,
+        note: marketPriceSnapshots.note,
+        createdAt: marketPriceSnapshots.createdAt,
+      })
+      .from(marketPriceSnapshots)
+      .where(
+        and(
+          eq(marketPriceSnapshots.hubId, item.hubId),
+          eq(marketPriceSnapshots.commodityId, item.commodityId),
+          item.variantId != null
+            ? eq(marketPriceSnapshots.variantId, item.variantId)
+            : isNull(marketPriceSnapshots.variantId),
+        ),
+      )
+      .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id));
+
+    const entries = rows.map((row, index) => {
+      const price = resolveComparablePrice(row);
+      const older = rows[index + 1];
+      const previousPrice = older ? resolveComparablePrice(older) : null;
+      const change = computePriceChangePercent(price, previousPrice);
+
+      return {
+        ...row,
+        isActive: index === 0,
+        comparablePrice: price != null ? String(price) : null,
+        changePercent: change.percent,
+        changeDirection: change.direction,
+      };
+    });
+
+    return {
+      scope: {
+        trackedItemId: item.id,
+        hubId: item.hubId,
+        hubName: item.hubName,
+        commodityId: item.commodityId,
+        commodityName: item.commodityName,
+        variantId: item.variantId,
+        variantName: item.variantName,
+      },
+      entries,
+    };
   }
 
   async createTrackedItem(hubId: number, data: AdminMarketPriceTrackedItemBodyType) {
@@ -396,6 +537,8 @@ export class AdminMarketPriceService {
 
     const effectiveDate =
       data.effectiveDate instanceof Date ? data.effectiveDate : new Date(data.effectiveDate);
+    // Persist as YYYY-MM-DD so MySQL DATE never shifts by timezone.
+    const effectiveDateValue = `${effectiveDate.getFullYear()}-${String(effectiveDate.getMonth() + 1).padStart(2, "0")}-${String(effectiveDate.getDate()).padStart(2, "0")}`;
 
     const values = {
       hubId: data.hubId,
@@ -404,7 +547,7 @@ export class AdminMarketPriceService {
       minPrice: toDecimalString(data.minPrice)!,
       maxPrice: toDecimalString(data.maxPrice)!,
       referencePrice: data.referencePrice != null ? toDecimalString(data.referencePrice)! : null,
-      effectiveDate,
+      effectiveDate: effectiveDateValue as unknown as Date,
       source: data.source ?? "MANUAL",
       note: data.note ?? null,
       createdByUserId: userId ?? null,
@@ -434,7 +577,7 @@ export class AdminMarketPriceService {
           data.variantId != null
             ? eq(marketPriceSnapshots.variantId, data.variantId)
             : isNull(marketPriceSnapshots.variantId),
-          eq(marketPriceSnapshots.effectiveDate, effectiveDate),
+          eq(marketPriceSnapshots.effectiveDate, effectiveDateValue as unknown as Date),
         ),
       )
       .limit(1);

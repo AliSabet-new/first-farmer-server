@@ -1,11 +1,14 @@
-import { and, count, desc, eq, isNull, or } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
-import { notifications } from "@/config";
+import { notificationDismissals, notifications } from "@/config";
 import { ErrorDefinitions } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { type WebSocketGateway, webSocketGatewayInstance } from "@/gateway";
 
-import type { NotificationListQueryType } from "@modules/notification/notification.dto";
+import type {
+  NotificationListQueryType,
+  UserNotificationBulkDeleteBodyType,
+} from "@modules/notification/notification.dto";
 
 const LIST_COLUMNS = {
   id: notifications.id,
@@ -28,6 +31,12 @@ const WS_EVENTS = {
   PRIVATE: "notification:private",
 } as const;
 
+const notDismissedForUser = (userId: number) =>
+  sql`NOT EXISTS (
+    SELECT 1 FROM notification_dismissals nd
+    WHERE nd.user_id = ${userId} AND nd.notification_id = ${notifications.id}
+  )`;
+
 type CreateUserNotificationInput = {
   type: (typeof notifications.$inferInsert)["type"];
   title: string;
@@ -42,12 +51,19 @@ export class NotificationService {
     private readonly gateway: WebSocketGateway,
   ) {}
 
+  private visibleToUser(userId: number) {
+    return and(
+      isNull(notifications.deletedAt),
+      or(eq(notifications.userId, userId), isNull(notifications.userId)),
+      notDismissedForUser(userId),
+    );
+  }
+
   async list(userId: number, query: NotificationListQueryType) {
     const { page, limit, type, unreadOnly } = query;
 
     const where = and(
-      isNull(notifications.deletedAt),
-      or(eq(notifications.userId, userId), isNull(notifications.userId)),
+      this.visibleToUser(userId),
       type ? eq(notifications.type, type) : undefined,
       unreadOnly ? eq(notifications.status, "UNREAD") : undefined,
     );
@@ -82,13 +98,7 @@ export class NotificationService {
     const [row] = await this.db.instance
       .select(LIST_COLUMNS)
       .from(notifications)
-      .where(
-        and(
-          eq(notifications.id, id),
-          isNull(notifications.deletedAt),
-          or(eq(notifications.userId, userId), isNull(notifications.userId)),
-        ),
-      )
+      .where(and(eq(notifications.id, id), this.visibleToUser(userId)))
       .limit(1);
 
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
@@ -117,13 +127,7 @@ export class NotificationService {
     const result = await this.db.instance
       .update(notifications)
       .set({ status: "READ", readAt: new Date() })
-      .where(
-        and(
-          eq(notifications.status, "UNREAD"),
-          isNull(notifications.deletedAt),
-          or(eq(notifications.userId, userId), isNull(notifications.userId)),
-        ),
-      );
+      .where(and(eq(notifications.status, "UNREAD"), this.visibleToUser(userId)));
 
     return { marked: result[0].affectedRows ?? 0 };
   }
@@ -132,15 +136,78 @@ export class NotificationService {
     const [{ total }] = await this.db.instance
       .select({ total: count() })
       .from(notifications)
-      .where(
-        and(
-          eq(notifications.status, "UNREAD"),
-          isNull(notifications.deletedAt),
-          or(eq(notifications.userId, userId), isNull(notifications.userId)),
-        ),
-      );
+      .where(and(eq(notifications.status, "UNREAD"), this.visibleToUser(userId)));
 
     return { unread: total };
+  }
+
+  async remove(userId: number, id: number) {
+    const [row] = await this.db.instance
+      .select({ id: notifications.id, userId: notifications.userId, status: notifications.status })
+      .from(notifications)
+      .where(and(eq(notifications.id, id), this.visibleToUser(userId)))
+      .limit(1);
+
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    if (row.userId === userId) {
+      await this.db.instance.delete(notifications).where(eq(notifications.id, id));
+    } else {
+      await this.db.instance
+        .insert(notificationDismissals)
+        .values({ userId, notificationId: id })
+        .onDuplicateKeyUpdate({ set: { createdAt: sql`VALUES(created_at)` } });
+    }
+
+    if (row.status === "UNREAD") {
+      await this.pushUnreadCount(userId);
+    }
+
+    return { id, deleted: true };
+  }
+
+  async bulkRemove(userId: number, body: UserNotificationBulkDeleteBodyType) {
+    const { readOnly, ids } = body;
+
+    if (ids?.length) {
+      let removed = 0;
+      for (const id of ids) {
+        try {
+          await this.remove(userId, id);
+          removed += 1;
+        } catch {
+          // skip inaccessible ids
+        }
+      }
+      return { deleted: removed };
+    }
+
+    const where = and(
+      this.visibleToUser(userId),
+      readOnly ? eq(notifications.status, "READ") : undefined,
+    );
+
+    const rows = await this.db.instance
+      .select({ id: notifications.id, userId: notifications.userId })
+      .from(notifications)
+      .where(where);
+
+    let deleted = 0;
+    for (const row of rows) {
+      if (row.userId === userId) {
+        await this.db.instance.delete(notifications).where(eq(notifications.id, row.id));
+        deleted += 1;
+      } else {
+        await this.db.instance
+          .insert(notificationDismissals)
+          .values({ userId, notificationId: row.id })
+          .onDuplicateKeyUpdate({ set: { createdAt: sql`VALUES(created_at)` } });
+        deleted += 1;
+      }
+    }
+
+    await this.pushUnreadCount(userId);
+    return { deleted };
   }
 
   registerSocketHandlers() {

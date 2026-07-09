@@ -3,6 +3,10 @@ import { ApiResponse, catchAsync } from "@/core";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import {
+  AdminMarketPriceImportService,
+  adminMarketPriceImportService,
+} from "@modules/admin/market-prices/admin-market-price.import.service";
+import {
   AdminMarketPriceService,
   adminMarketPriceServiceInstance,
 } from "@modules/admin/market-prices/admin-market-price.service";
@@ -13,6 +17,8 @@ import type {
   AdminMarketPriceCommodityUpdateType,
   AdminMarketPriceHubBodyType,
   AdminMarketPriceHubUpdateType,
+  AdminMarketPriceImportQueryType,
+  AdminMarketPriceImportTemplateQueryType,
   AdminMarketPriceSnapshotBodyType,
   AdminMarketPriceSnapshotListQueryType,
   AdminMarketPriceSnapshotUpdateType,
@@ -25,6 +31,7 @@ import type {
 export class AdminMarketPriceController {
   constructor(
     private readonly service: AdminMarketPriceService,
+    private readonly importService: AdminMarketPriceImportService,
     private readonly files: FileHelpers,
   ) {}
 
@@ -126,6 +133,11 @@ export class AdminMarketPriceController {
     res.json(ApiResponse.success(data, "محصول از میدان حذف شد"));
   });
 
+  getTrackedItemHistory = catchAsync(async (req, res) => {
+    const data = await this.service.getTrackedItemHistory(Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
   listSnapshots = catchAsync(async (req, res) => {
     const query = req.validatedQuery as AdminMarketPriceSnapshotListQueryType;
     const data = await this.service.listSnapshots(query);
@@ -146,10 +158,61 @@ export class AdminMarketPriceController {
     const data = await this.service.deleteSnapshot(Number(req.params.id));
     res.json(ApiResponse.success(data, "قیمت حذف شد"));
   });
+
+  downloadImportTemplate = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as AdminMarketPriceImportTemplateQueryType;
+    const buffer = await this.importService.buildTemplateBuffer(query.hubId);
+    const suffix = query.hubId != null ? `-hub-${query.hubId}` : "";
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="hub-prices-template${suffix}.xlsx"`,
+    );
+    res.send(buffer);
+  });
+
+  importFromSpreadsheet = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as AdminMarketPriceImportQueryType;
+    const file = req.file as (Express.Multer.File & { buffer?: Buffer; path?: string }) | undefined;
+    if (!file?.buffer && !file?.path) {
+      res.status(400).json(ApiResponse.error("فایل اکسل ارسال نشده است."));
+      return;
+    }
+
+    const fs = await import("fs");
+    const buffer = file.buffer ?? fs.readFileSync(file.path!);
+    if (file.path && !file.buffer) {
+      fs.unlink(file.path, () => undefined);
+    }
+
+    const result = await this.importService.importFromBuffer(
+      Buffer.from(buffer),
+      { hubId: query.hubId },
+      req.userId,
+    );
+    const changed = result.created + result.updated;
+    const parts = [
+      result.created > 0 ? `${result.created} ایجاد` : null,
+      result.updated > 0 ? `${result.updated} به‌روزرسانی` : null,
+    ].filter(Boolean);
+
+    const message =
+      result.errors.length > 0
+        ? `${parts.join("، ") || "هیچ تغییری"}؛ ${result.errors.length} ردیف با خطا مواجه شد`
+        : changed > 0
+          ? `قیمت‌ها با موفقیت ${parts.join(" و ")} شدند`
+          : "هیچ قیمتی وارد نشد";
+
+    res.json(ApiResponse.success(result, message));
+  });
 }
 
 export const adminMarketPriceController = new AdminMarketPriceController(
   adminMarketPriceServiceInstance,
+  adminMarketPriceImportService,
   fileHelpers,
 );
 
@@ -160,4 +223,23 @@ export const adminMarketPriceCommodityIconUpload = uploadMiddleware.single(
     allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
   },
   { format: "webp", quality: 85, resize: IMAGE_SIZES.SMALL },
+);
+
+export const adminMarketPriceImportUpload = uploadMiddleware.single(
+  "file",
+  {
+    destination: "./tmp/imports",
+    allowedExtensions: [".xlsx", ".xls", ".csv"],
+    allowedMimeTypes: [
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-excel",
+      "text/csv",
+      "application/csv",
+      "text/plain",
+      "application/octet-stream",
+    ],
+    strictValidation: false,
+    maxFileSize: 5 * 1024 * 1024,
+  },
+  { enabled: false },
 );

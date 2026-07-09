@@ -29,6 +29,7 @@ export type ArvanVideoState = {
   status: "converting" | "ready" | "failed";
   playerUrl: string | null;
   hlsUrl: string | null;
+  mp4Url: string | null;
   thumbnailUrl: string | null;
   durationSec: number | null;
 };
@@ -278,20 +279,38 @@ const asNumber = (value: unknown): number | null => {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
 };
 
+const pickMp4Url = (data: Record<string, unknown>): string | null => {
+  const mp4Videos = data.mp4_videos;
+  if (!Array.isArray(mp4Videos) || mp4Videos.length === 0) return null;
+
+  const last = mp4Videos[mp4Videos.length - 1];
+  if (typeof last === "string") return asString(last);
+  if (last && typeof last === "object") {
+    const record = last as Record<string, unknown>;
+    return (
+      asString(record.url) ??
+      asString(record.file_url) ??
+      asString(record.link) ??
+      asString(record.mp4) ??
+      null
+    );
+  }
+
+  return null;
+};
+
 /**
  * Maps Arvan's video payload (shape confirmed against the live VOD 2.0 API)
  * into our normalized state.
  *
  * Relevant fields: `status` ("complete"/"failed"/…), `play_ready`, `available`,
- * `hls_playlist`, `player_url`, `thumbnail_url`, and nested
+ * `hls_playlist`, `player_url`, `thumbnail_url`, `mp4_videos`, and nested
  * `file_info.general.duration`.
  */
 function normalizeVideoState(videoId: string, data: Record<string, unknown>): ArvanVideoState {
   const playerUrl = asString(data.player_url);
-  const hlsUrl =
-    asString(data.hls_playlist) ??
-    asString(data.hls_url) ??
-    (Array.isArray(data.mp4_videos) ? asString(data.mp4_videos[data.mp4_videos.length - 1]) : null);
+  const hlsUrl = asString(data.hls_playlist) ?? asString(data.hls_url);
+  const mp4Url = pickMp4Url(data);
   const thumbnailUrl = asString(data.thumbnail_url) ?? asString(data.thumbnail);
 
   const fileInfo = (data.file_info ?? {}) as { general?: { duration?: unknown } };
@@ -299,7 +318,7 @@ function normalizeVideoState(videoId: string, data: Record<string, unknown>): Ar
 
   const rawStatus = String(data.status ?? "").toLowerCase();
   const playReady = Number(data.play_ready) === 1 || Number(data.available) === 1;
-  const hasPlayback = Boolean(hlsUrl || playerUrl);
+  const hasPlayback = Boolean(hlsUrl || mp4Url || playerUrl);
 
   let status: ArvanVideoState["status"] = "converting";
   if (rawStatus === "failed" || rawStatus === "error") {
@@ -313,6 +332,7 @@ function normalizeVideoState(videoId: string, data: Record<string, unknown>): Ar
     status,
     playerUrl,
     hlsUrl,
+    mp4Url,
     thumbnailUrl,
     durationSec,
   };

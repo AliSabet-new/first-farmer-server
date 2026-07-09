@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNotNull, isNull, like, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, or } from "drizzle-orm";
 
 import { notifications } from "@/config";
 import { Errors, createError, patchPayload } from "@/common";
@@ -10,6 +10,7 @@ import { DETAIL_COLUMNS, LIST_COLUMNS, SORT_MAP, WS_EVENTS } from "@modules/admi
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 
 import type {
+  BulkDeleteNotificationsBodyType,
   CreateNotificationBodyType,
   FindNotificationsQueryType,
   UpdateNotificationBodyType,
@@ -94,13 +95,62 @@ export class AdminNotificationService {
     return this.findOne(id);
   }
 
-  async remove(id: number) {
+  async remove(id: number, hard = true) {
     await this.assertExists(id);
-    await this.db.instance
-      .update(notifications)
-      .set({ deletedAt: new Date() })
-      .where(eq(notifications.id, id));
-    return { id, deleted: true };
+
+    if (hard) {
+      await this.db.instance.delete(notifications).where(eq(notifications.id, id));
+    } else {
+      await this.db.instance
+        .update(notifications)
+        .set({ deletedAt: new Date() })
+        .where(eq(notifications.id, id));
+    }
+
+    return { id, deleted: true, hard };
+  }
+
+  async bulkRemove(body: BulkDeleteNotificationsBodyType) {
+    const { ids, readOnly, hard, type, status, userId, scope, search } = body;
+
+    const where = and(
+      isNull(notifications.deletedAt),
+      ids?.length ? inArray(notifications.id, ids) : undefined,
+      readOnly ? eq(notifications.status, "READ") : undefined,
+      type ? eq(notifications.type, type) : undefined,
+      status ? eq(notifications.status, status) : undefined,
+      userId ? eq(notifications.userId, userId) : undefined,
+      scope === "private" ? isNotNull(notifications.userId) : undefined,
+      scope === "public" ? isNull(notifications.userId) : undefined,
+      search
+        ? or(like(notifications.title, `%${search}%`), like(notifications.message, `%${search}%`))
+        : undefined,
+    );
+
+    const rows = await this.db.instance
+      .select({ id: notifications.id, userId: notifications.userId })
+      .from(notifications)
+      .where(where);
+
+    if (rows.length === 0) return { deleted: 0, hard };
+
+    const rowIds = rows.map((row) => row.id);
+
+    if (hard) {
+      await this.db.instance.delete(notifications).where(inArray(notifications.id, rowIds));
+    } else {
+      await this.db.instance
+        .update(notifications)
+        .set({ deletedAt: new Date() })
+        .where(inArray(notifications.id, rowIds));
+    }
+
+    const affectedUserIds = [...new Set(rows.map((row) => row.userId).filter((value): value is number => value != null))];
+    for (const affectedUserId of affectedUserIds) {
+      void notificationServiceInstance.pushUnreadCount(affectedUserId);
+    }
+
+    return { deleted: rowIds.length, hard };
   }
 
   private broadcast(notification: Record<string, unknown>) {

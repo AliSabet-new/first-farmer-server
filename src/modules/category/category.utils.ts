@@ -16,7 +16,7 @@ export async function resolveUniqueCategorySlug(
   explicitSlug?: string,
   excludeId?: number,
 ): Promise<string> {
-  const base = explicitSlug?.trim() || slugify(name, domain.toLowerCase().slice(0, 3));
+  const base = explicitSlug?.trim() || slugify(name, "avalkeshavarz-category");
 
   let candidate = base;
   let suffix = 0;
