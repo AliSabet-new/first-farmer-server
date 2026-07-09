@@ -2,7 +2,7 @@ export const ROLES = ["SUPER_ADMIN", "ADMIN", "SELLER", "CUSTOMER", "VERIFIED_CU
 export const STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export const USER_RESPONSE_STATUSES = ["AVAILABLE", "BUSY"] as const;
 export const APPROVAL_STATUSES = ["APPROVED", "PENDING", "REJECTED"] as const;
-export const CATEGORY_DOMAINS = ["CLASSIFIED", "OWNER_PRODUCT", "ARTICLE", "EVENT"] as const;
+export const CATEGORY_DOMAINS = ["CLASSIFIED", "OWNER_PRODUCT", "EVENT"] as const;
 
 export const LISTING_TYPES = ["SALE", "RENTAL", "WANTED", "SERVICE"] as const;
 export const LISTING_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT"] as const;

@@ -49,7 +49,7 @@ rootRouter.use("/notifications", notificationRoutes);
 // ─── Locations (provinces / cities) ──────────────────────────────────────────
 rootRouter.use("/locations", locationRoutes);
 
-// ─── Categories (by domain: CLASSIFIED, ARTICLE, FEED, …) ────────────────────
+// ─── Categories (by domain: CLASSIFIED, OWNER_PRODUCT, EVENT) ─────────────────
 rootRouter.use("/categories", categoryRoutes);
 
 // ─── Classified ads & owner products (legacy: advertisements / properties) ───

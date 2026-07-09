@@ -1,13 +1,22 @@
 import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
 
-import { articles, categories, users } from "@/config";
-import { assertFound, createError, Errors, patchPayload } from "@/common";
+import { articles, users } from "@/config";
+import { assertFound, createError, createErrorWithMessage, Errors, patchPayload } from "@/common";
 import type { DbOrTx } from "@/common/types/db.types";
-import { AppError, DBService, dbServiceInstance } from "@/core";
+import { DBService, dbServiceInstance } from "@/core";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { ARTICLE_ADMIN_LIST_SELECT } from "@modules/article/article.constants";
+import {
+  collectArticleImagePaths,
+  cleanupDeletedArticleImages,
+  cleanupRemovedArticleImages,
+  deleteArticleImageFiles,
+  isArticleImagePath,
+  normalizeArticleImagePath,
+  normalizeUploadedArticleImagePath,
+} from "@modules/article/article-image.utils";
 import { resolveUniqueArticleSlug } from "@modules/article/article.utils";
 import { tagServiceInstance } from "@modules/tag";
 
@@ -38,7 +47,6 @@ export class AdminArticleService {
         .select(ARTICLE_ADMIN_LIST_SELECT)
         .from(articles)
         .innerJoin(users, eq(articles.authorUserId, users.id))
-        .leftJoin(categories, eq(articles.categoryId, categories.id))
         .where(where)
         .orderBy(orderBy)
         .limit(limit)
@@ -63,7 +71,6 @@ export class AdminArticleService {
       .select(ARTICLE_ADMIN_LIST_SELECT)
       .from(articles)
       .innerJoin(users, eq(articles.authorUserId, users.id))
-      .leftJoin(categories, eq(articles.categoryId, categories.id))
       .where(and(eq(articles.id, id), isNull(articles.deletedAt)))
       .limit(1);
 
@@ -78,10 +85,9 @@ export class AdminArticleService {
 
   async create(adminUserId: number, data: AdminArticleCreateBodyType, coverPath?: string) {
     const authorUserId = data.authorUserId ?? adminUserId;
+    const normalizedCover = coverPath ? normalizeUploadedArticleImagePath(coverPath) : null;
 
-    return this.db.instance.transaction(async (tx) => {
-      if (data.categoryId != null) await this.assertCategory(tx, data.categoryId);
-
+    const articleId = await this.db.instance.transaction(async (tx) => {
       const slug = await resolveUniqueArticleSlug(tx, data.title, data.slug);
       const publishNow = data.status === "PUBLISHED" && data.approvalStatus === "APPROVED";
 
@@ -93,9 +99,9 @@ export class AdminArticleService {
           slug,
           excerpt: data.excerpt ?? null,
           body: data.body,
-          categoryId: data.categoryId ?? null,
-          kind: data.kind ?? "ARTICLE",
-          coverImagePath: coverPath ?? null,
+          kind: "ARTICLE",
+          blogPriority: data.blogPriority ?? null,
+          coverImagePath: normalizedCover,
           status: data.status ?? "DRAFT",
           approvalStatus: data.approvalStatus ?? "PENDING",
           publishedAt: data.publishedAt ?? (publishNow ? new Date() : null),
@@ -104,21 +110,35 @@ export class AdminArticleService {
 
       assertFound(inserted, Errors.Internal);
 
-      if (data.tagSlugs?.length) {
-        const tagIds = await tagServiceInstance.ensureTagIds(tx, data.tagSlugs);
-        await tagServiceInstance.replaceArticleTags(tx, inserted.id, tagIds);
-      }
+      await this.syncArticleTags(tx, inserted.id, data);
 
-      return this.findOne(inserted.id);
+      return inserted.id;
     });
+
+    return this.findOne(articleId);
   }
 
   async update(id: number, data: AdminArticleUpdateBodyType, coverPath?: string) {
-    await this.assertExists(id);
+    const [current] = await this.db.instance
+      .select({
+        body: articles.body,
+        coverImagePath: articles.coverImagePath,
+      })
+      .from(articles)
+      .where(and(eq(articles.id, id), isNull(articles.deletedAt)))
+      .limit(1);
 
-    return this.db.instance.transaction(async (tx) => {
-      if (data.categoryId != null) await this.assertCategory(tx, data.categoryId);
+    if (!current) throw createError(Errors.NotFound);
 
+    const normalizedCover = coverPath ? normalizeUploadedArticleImagePath(coverPath) : undefined;
+    const nextCover = data.clearCover
+      ? null
+      : normalizedCover !== undefined
+        ? normalizedCover
+        : current.coverImagePath;
+    const nextBody = data.body ?? current.body;
+
+    await this.db.instance.transaction(async (tx) => {
       let slug: string | undefined;
       if (data.slug != null || data.title != null) {
         const [current] = await tx
@@ -140,10 +160,9 @@ export class AdminArticleService {
         title: data.title,
         excerpt: data.excerpt,
         body: data.body,
-        categoryId: data.categoryId,
-        kind: data.kind,
+        blogPriority: data.blogPriority,
         slug,
-        coverImagePath: coverPath,
+        coverImagePath: data.clearCover ? null : normalizedCover,
         status: data.status,
         approvalStatus: data.approvalStatus,
         publishedAt: data.publishedAt,
@@ -164,10 +183,7 @@ export class AdminArticleService {
         await tx.update(articles).set(payload).where(eq(articles.id, id));
       }
 
-      if (data.tagSlugs) {
-        const tagIds = await tagServiceInstance.ensureTagIds(tx, data.tagSlugs);
-        await tagServiceInstance.replaceArticleTags(tx, id, tagIds);
-      }
+      await this.syncArticleTags(tx, id, data);
 
       if (data.approvalStatus === "APPROVED" || data.approvalStatus === "REJECTED") {
         const [owner] = await tx
@@ -184,33 +200,64 @@ export class AdminArticleService {
               data.approvalStatus === "APPROVED"
                 ? `مقاله «${owner.title}» منتشر شد.`
                 : `مقاله «${owner.title}» تایید نشد.`,
-            actionUrl: `/articles/${id}`,
+            actionUrl: `/blog/${id}`,
           });
         }
       }
-
-      return this.findOne(id);
     });
+
+    await cleanupRemovedArticleImages(
+      this.db,
+      id,
+      collectArticleImagePaths(current.body, current.coverImagePath),
+      collectArticleImagePaths(nextBody, nextCover),
+    );
+
+    return this.findOne(id);
   }
 
   async remove(id: number) {
-    await this.assertExists(id);
+    const [current] = await this.db.instance
+      .select({
+        body: articles.body,
+        coverImagePath: articles.coverImagePath,
+      })
+      .from(articles)
+      .where(and(eq(articles.id, id), isNull(articles.deletedAt)))
+      .limit(1);
+
+    if (!current) throw createError(Errors.NotFound);
+
+    const imagePaths = collectArticleImagePaths(current.body, current.coverImagePath);
+
     await this.db.instance
       .update(articles)
       .set({ deletedAt: new Date(), status: "ARCHIVED" })
       .where(eq(articles.id, id));
+
+    await cleanupDeletedArticleImages(this.db, id, imagePaths);
+
     return { id, deleted: true };
   }
 
+  async deleteBodyImage(path: string) {
+    if (!isArticleImagePath(path)) {
+      throw createErrorWithMessage(Errors.BadRequest, "مسیر تصویر معتبر نیست.");
+    }
+
+    const normalized = normalizeArticleImagePath(path);
+    deleteArticleImageFiles([normalized]);
+
+    return { path: normalized, deleted: true };
+  }
+
   private buildFilters(query: AdminArticleListQueryType) {
-    const { search, approvalStatus, status, categoryId, kind, tag, authorUserId } = query;
+    const { search, approvalStatus, status, tag, authorUserId } = query;
 
     return and(
       isNull(articles.deletedAt),
       approvalStatus ? eq(articles.approvalStatus, approvalStatus) : undefined,
       status ? eq(articles.status, status) : undefined,
-      categoryId ? eq(articles.categoryId, categoryId) : undefined,
-      kind ? eq(articles.kind, kind) : undefined,
       tagServiceInstance.articleTagFilter(tag),
       authorUserId ? eq(articles.authorUserId, authorUserId) : undefined,
       search
@@ -223,6 +270,22 @@ export class AdminArticleService {
     );
   }
 
+  private async syncArticleTags(
+    tx: DbOrTx,
+    articleId: number,
+    data: { tagIds?: number[]; tagSlugs?: string[] },
+  ) {
+    if (data.tagIds !== undefined) {
+      await tagServiceInstance.replaceArticleTags(tx, articleId, data.tagIds);
+      return;
+    }
+
+    if (data.tagSlugs) {
+      const tagIds = await tagServiceInstance.ensureTagIds(tx, data.tagSlugs);
+      await tagServiceInstance.replaceArticleTags(tx, articleId, tagIds);
+    }
+  }
+
   private async assertExists(id: number) {
     const [row] = await this.db.instance
       .select({ id: articles.id })
@@ -231,16 +294,6 @@ export class AdminArticleService {
       .limit(1);
 
     if (!row) throw createError(Errors.NotFound);
-  }
-
-  private async assertCategory(tx: DbOrTx, categoryId: number) {
-    const [row] = await tx
-      .select({ id: categories.id })
-      .from(categories)
-      .where(and(eq(categories.id, categoryId), eq(categories.domain, "ARTICLE"), isNull(categories.deletedAt)))
-      .limit(1);
-
-    if (!row) throw new AppError("دسته‌بندی انتخاب‌شده معتبر نیست.", 400);
   }
 }
 

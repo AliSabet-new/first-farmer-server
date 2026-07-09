@@ -317,10 +317,10 @@ export const DEFAULT_LANDING_SERVICE_ITEMS: LandingShortcutItem[] = [
 
 export const DEFAULT_LANDING_MEDIA_ITEMS: LandingShortcutItem[] = [
   {
-    id: "news",
-    title: "خبرها",
-    href: "/news",
-    iconKey: "news",
+    id: "articles",
+    title: "مقالات",
+    href: "/blog",
+    iconKey: "magazine",
     sortOrder: 0,
     isActive: true,
     description: null,
@@ -332,16 +332,6 @@ export const DEFAULT_LANDING_MEDIA_ITEMS: LandingShortcutItem[] = [
     href: "/videos",
     iconKey: "videos",
     sortOrder: 1,
-    isActive: true,
-    description: null,
-    countKey: null,
-  },
-  {
-    id: "magazine",
-    title: "مجله",
-    href: "/blog",
-    iconKey: "magazine",
-    sortOrder: 2,
     isActive: true,
     description: null,
     countKey: null,
@@ -502,10 +492,31 @@ function filterActiveScheduledLandingItems<
 }
 
 export function filterActiveLandingShortcuts(items: LandingShortcutItem[]): LandingShortcutItem[] {
-  return items
+  const sorted = items
     .filter((item) => item.isActive)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
-    .map((item) => (item.id === "magazine" ? { ...item, href: "/blog" } : item));
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+
+  const result: LandingShortcutItem[] = [];
+  let articlesShortcutAdded = false;
+
+  for (const item of sorted) {
+    if (item.id === "news" || item.id === "magazine" || item.id === "articles") {
+      if (articlesShortcutAdded) continue;
+      articlesShortcutAdded = true;
+      result.push({
+        ...item,
+        id: "articles",
+        title: "مقالات",
+        href: "/blog",
+        iconKey: item.iconKey === "videos" ? "magazine" : item.iconKey || "magazine",
+      });
+      continue;
+    }
+
+    result.push(item);
+  }
+
+  return result;
 }
 
 export function resolveActiveLandingMapPromo(

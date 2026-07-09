@@ -507,10 +507,6 @@ export const articles = mysqlTable(
     authorUserId: bigint("author_user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    categoryId: int("category_id", { unsigned: true }).references(() => categories.id, {
-      onDelete: "set null",
-      onUpdate: "cascade",
-    }),
     kind: mysqlEnum("kind", ARTICLE_KINDS).notNull().default("ARTICLE"),
     title: varchar("title", { length: 255 }).notNull(),
     slug: varchar("slug", { length: 255 }).notNull(),
@@ -528,7 +524,6 @@ export const articles = mysqlTable(
     uniqueIndex("uk_articles_slug").on(t.slug),
     ...publishableFeedIndexes("articles", t),
     index("ix_articles_author_id").on(t.authorUserId),
-    index("ix_articles_category_id").on(t.categoryId),
     index("ix_articles_kind_feed").on(t.kind, t.publishedAt),
     index("ix_articles_blog_priority").on(t.blogPriority),
   ],

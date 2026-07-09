@@ -1,4 +1,4 @@
-import { articles, categories, users } from "@/config";
+import { articles, users } from "@/config";
 
 export const ARTICLE_LIST_SELECT = {
   id: articles.id,
@@ -6,8 +6,8 @@ export const ARTICLE_LIST_SELECT = {
   slug: articles.slug,
   excerpt: articles.excerpt,
   coverImagePath: articles.coverImagePath,
-  categoryId: articles.categoryId,
   kind: articles.kind,
+  blogPriority: articles.blogPriority,
   publishedAt: articles.publishedAt,
   viewCount: articles.viewCount,
   createdAt: articles.createdAt,
@@ -27,5 +27,4 @@ export const ARTICLE_ADMIN_LIST_SELECT = {
   authorFirstName: users.firstName,
   authorLastName: users.lastName,
   authorPhone: users.phone,
-  categoryName: categories.name,
 };

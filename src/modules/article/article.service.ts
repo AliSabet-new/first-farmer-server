@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 
-import { articles, categories, users } from "@/config";
+import { articles, users } from "@/config";
 import { assertFound, ErrorDefinitions, patchPayload } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
@@ -8,6 +8,10 @@ import { AppError, DBService, dbServiceInstance } from "@/core";
 
 import { listingSearchWhere, publishedWithinWhere } from "@modules/listing/listing-feed.utils";
 import { ARTICLE_DETAIL_SELECT, ARTICLE_LIST_SELECT } from "@modules/article/article.constants";
+import {
+  cleanupDeletedArticleImages,
+  collectArticleImagePaths,
+} from "@modules/article/article-image.utils";
 import { mergeArticleWhere, publishableArticleWhere } from "@modules/article/article-feed.utils";
 import { resolveUniqueArticleSlug } from "@modules/article/article.utils";
 import { tagServiceInstance } from "@modules/tag";
@@ -22,14 +26,12 @@ export class ArticleService {
   constructor(private readonly db: DBService) {}
 
   async listFeed(query: ArticleFeedQuerySchemaType) {
-    const { page, limit, sort, search, categoryId, kind, tag, publishedWithin } = query;
+    const { page, limit, sort, search, tag, publishedWithin } = query;
     const offset = page * limit;
 
     const where = mergeArticleWhere(
       publishableArticleWhere(articles),
       listingSearchWhere(articles.title, search),
-      categoryId ? eq(articles.categoryId, categoryId) : undefined,
-      kind ? eq(articles.kind, kind) : undefined,
       tagServiceInstance.articleTagFilter(tag),
       publishedWithinWhere(articles.publishedAt, publishedWithin),
     );
@@ -39,12 +41,8 @@ export class ArticleService {
 
     const [rows, [{ total }]] = await Promise.all([
       this.db.instance
-        .select({
-          ...ARTICLE_LIST_SELECT,
-          categoryName: categories.name,
-        })
+        .select(ARTICLE_LIST_SELECT)
         .from(articles)
-        .leftJoin(categories, eq(articles.categoryId, categories.id))
         .where(where)
         .orderBy(...orderBy)
         .limit(limit)
@@ -67,16 +65,11 @@ export class ArticleService {
     const where = mergeArticleWhere(
       publishableArticleWhere(articles),
       isNotNull(articles.coverImagePath),
-      eq(articles.kind, "NEWS"),
     );
 
     const rows = await this.db.instance
-      .select({
-        ...ARTICLE_LIST_SELECT,
-        categoryName: categories.name,
-      })
+      .select(ARTICLE_LIST_SELECT)
       .from(articles)
-      .leftJoin(categories, eq(articles.categoryId, categories.id))
       .where(where)
       .orderBy(desc(articles.publishedAt), desc(articles.id))
       .limit(limit);
@@ -138,8 +131,6 @@ export class ArticleService {
 
   async create(userId: number, data: CreateArticleSchemaType, coverPath?: string) {
     return this.db.instance.transaction(async (tx) => {
-      if (data.categoryId != null) await this.assertCategory(tx, data.categoryId);
-
       const slug = await resolveUniqueArticleSlug(tx, data.title, data.slug);
 
       const [inserted] = await tx
@@ -150,8 +141,7 @@ export class ArticleService {
           slug,
           excerpt: data.excerpt,
           body: data.body,
-          categoryId: data.categoryId ?? null,
-          kind: data.kind ?? "ARTICLE",
+          kind: "ARTICLE",
           coverImagePath: coverPath ?? null,
           status: "DRAFT",
           approvalStatus: "PENDING",
@@ -174,8 +164,6 @@ export class ArticleService {
     return this.db.instance.transaction(async (tx) => {
       await this.findOwnedRow(id, userId, tx);
 
-      if (data.categoryId != null) await this.assertCategory(tx, data.categoryId);
-
       let slug: string | undefined;
       if (data.slug != null || data.title != null) {
         const [current] = await tx
@@ -192,8 +180,6 @@ export class ArticleService {
         title: data.title,
         excerpt: data.excerpt,
         body: data.body,
-        categoryId: data.categoryId,
-        kind: data.kind,
         slug,
         coverImagePath: coverPath,
         status: "DRAFT" as const,
@@ -216,10 +202,25 @@ export class ArticleService {
   }
 
   async remove(userId: number, id: number) {
+    const [current] = await this.db.instance
+      .select({
+        body: articles.body,
+        coverImagePath: articles.coverImagePath,
+      })
+      .from(articles)
+      .where(and(eq(articles.id, id), eq(articles.authorUserId, userId), isNull(articles.deletedAt)))
+      .limit(1);
+
+    if (!current) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const imagePaths = collectArticleImagePaths(current.body, current.coverImagePath);
+
     await this.db.instance
       .update(articles)
       .set({ deletedAt: new Date(), status: "ARCHIVED" })
       .where(and(eq(articles.id, id), eq(articles.authorUserId, userId), isNull(articles.deletedAt)));
+
+    await cleanupDeletedArticleImages(this.db, id, imagePaths);
 
     return { id, deleted: true };
   }
@@ -228,24 +229,21 @@ export class ArticleService {
     const [row] = await this.db.instance
       .select({
         ...ARTICLE_DETAIL_SELECT,
-        categoryName: categories.name,
         authorFirstName: users.firstName,
         authorLastName: users.lastName,
       })
       .from(articles)
-      .leftJoin(categories, eq(articles.categoryId, categories.id))
       .innerJoin(users, eq(articles.authorUserId, users.id))
       .where(and(publishableArticleWhere(articles), extraWhere))
       .limit(1);
 
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
-    const { authorFirstName, authorLastName, categoryName, ...article } = row;
+    const { authorFirstName, authorLastName, ...article } = row;
     const tagMap = await tagServiceInstance.getTagsForArticles([article.id]);
 
     return {
       ...article,
-      categoryName: categoryName ?? null,
       authorName: [authorFirstName, authorLastName].filter(Boolean).join(" ") || null,
       tags: tagMap.get(article.id) ?? [],
     };
@@ -256,16 +254,6 @@ export class ArticleService {
       .update(articles)
       .set({ viewCount: sql`${articles.viewCount} + 1` })
       .where(eq(articles.id, id));
-  }
-
-  private async assertCategory(tx: DbOrTx, categoryId: number) {
-    const [row] = await tx
-      .select({ id: categories.id })
-      .from(categories)
-      .where(and(eq(categories.id, categoryId), eq(categories.domain, "ARTICLE"), isNull(categories.deletedAt)))
-      .limit(1);
-
-    if (!row) throw new AppError("دسته‌بندی انتخاب‌شده معتبر نیست.", 400);
   }
 
   private async findOwnedRow(id: number, userId: number, tx: DbOrTx = this.db.instance) {
@@ -289,21 +277,9 @@ export class ArticleService {
     return row;
   }
 
-  private async packDetail(row: NonNullable<Awaited<ReturnType<typeof this.findRowById>>> & { categoryName?: string | null }) {
-    let categoryName = row.categoryName ?? null;
-
-    if (categoryName == null && row.categoryId != null) {
-      const [cat] = await this.db.instance
-        .select({ name: categories.name })
-        .from(categories)
-        .where(eq(categories.id, row.categoryId))
-        .limit(1);
-      categoryName = cat?.name ?? null;
-    }
-
+  private async packDetail(row: NonNullable<Awaited<ReturnType<typeof this.findRowById>>>) {
     const tagMap = await tagServiceInstance.getTagsForArticles([row.id]);
-
-    return { ...row, categoryName, tags: tagMap.get(row.id) ?? [] };
+    return { ...row, tags: tagMap.get(row.id) ?? [] };
   }
 }
 

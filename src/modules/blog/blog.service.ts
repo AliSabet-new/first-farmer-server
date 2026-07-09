@@ -25,7 +25,6 @@ export class BlogService {
 
     const where = mergeArticleWhere(
       publishableArticleWhere(articles),
-      eq(articles.kind, "ARTICLE"),
       listingSearchWhere(articles.title, search),
       tagServiceInstance.articleTagFilter(tag),
       excludeId ? ne(articles.id, excludeId) : undefined,
@@ -64,7 +63,6 @@ export class BlogService {
   async getSpotlight() {
     const where = mergeArticleWhere(
       publishableArticleWhere(articles),
-      eq(articles.kind, "ARTICLE"),
       isNotNull(articles.coverImagePath),
       eq(articles.blogPriority, BLOG_PRIORITY.TODAY_SPECIAL),
     );
@@ -92,7 +90,6 @@ export class BlogService {
 
     const where = mergeArticleWhere(
       publishableArticleWhere(articles),
-      eq(articles.kind, "ARTICLE"),
       isNotNull(articles.coverImagePath),
       eq(articles.blogPriority, BLOG_PRIORITY.SPECIAL),
       excludeId ? ne(articles.id, excludeId) : undefined,
@@ -125,7 +122,7 @@ export class BlogService {
       })
       .from(articles)
       .innerJoin(users, eq(articles.authorUserId, users.id))
-      .where(and(publishableArticleWhere(articles), eq(articles.kind, "ARTICLE"), eq(articles.id, id)))
+      .where(and(publishableArticleWhere(articles), eq(articles.id, id)))
       .limit(1);
 
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);

@@ -1,6 +1,6 @@
 import mysql from "mysql2/promise";
 
-const TARGET_ENUM = "'CLASSIFIED','OWNER_PRODUCT','ARTICLE','EVENT'";
+const TARGET_ENUM = "'CLASSIFIED','OWNER_PRODUCT','EVENT'";
 
 const run = async () => {
   const url = process.env.DATABASE_URL;
@@ -8,14 +8,7 @@ const run = async () => {
 
   const conn = await mysql.createConnection(url);
 
-  // Move old values to supported domains before tightening enum.
-  await conn.query(
-    `
-      UPDATE categories
-      SET domain = 'ARTICLE'
-      WHERE domain IN ('BLOG', 'FEED', 'MARKET_PRICE')
-    `,
-  );
+  await conn.query(`DELETE FROM categories WHERE domain = 'ARTICLE'`);
 
   await conn.query(
     `

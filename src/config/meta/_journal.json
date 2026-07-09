@@ -148,6 +148,13 @@
       "when": 1782833000000,
       "tag": "0021_content_tags_and_video_publish",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "5",
+      "when": 1782834000000,
+      "tag": "0022_remove_article_category",
+      "breakpoints": true
     }
   ]
 }

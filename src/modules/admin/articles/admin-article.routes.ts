@@ -5,10 +5,12 @@ import { validate } from "@/core";
 import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
 import {
   adminArticleController,
+  adminArticleBodyImageUpload,
   adminArticleCoverUpload,
 } from "@modules/admin/articles/admin-article.controller";
 import {
   AdminArticleCreateBody,
+  AdminArticleDeleteBodyImageBody,
   AdminArticleListQuery,
   AdminArticleUpdateBody,
 } from "@modules/admin/articles/admin-article.dto";
@@ -16,6 +18,12 @@ import {
 const router = Router();
 
 router.get("/", validate({ query: AdminArticleListQuery }), adminArticleController.find);
+router.post("/upload-body-image", adminArticleBodyImageUpload, adminArticleController.uploadBodyImage);
+router.delete(
+  "/body-image",
+  validate({ body: AdminArticleDeleteBodyImageBody }),
+  adminArticleController.deleteBodyImage,
+);
 router.get("/:id", validate({ params: AdminIntIdParamSchema }), adminArticleController.findOne);
 router.post("/", adminArticleCoverUpload, validate({ body: AdminArticleCreateBody }), adminArticleController.create);
 router.patch(
