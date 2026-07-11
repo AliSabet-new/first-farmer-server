@@ -13,7 +13,7 @@ import { articleServiceInstance } from "@modules/article/article.service";
 import { eventServiceInstance } from "@modules/event/event.service";
 import { marketPriceServiceInstance } from "@modules/market-price/market-price.service";
 
-import type { LandingQuerySchemaType } from "@modules/landing/landing.dto";
+import type { LandingMapMarkersQueryType, LandingQuerySchemaType } from "@modules/landing/landing.dto";
 
 export class LandingService {
   async getHome(query: LandingQuerySchemaType) {
@@ -91,6 +91,25 @@ export class LandingService {
   async getMapPromo() {
     const setting = await platformSettingsServiceInstance.get("landing_map_promo");
     return resolveActiveLandingMapPromo(setting);
+  }
+
+  async getMapMarkers(query: LandingMapMarkersQueryType) {
+    const layers = query.layers ?? { products: true, ads: true };
+    const limit = query.limit;
+
+    const [products, ads] = await Promise.all([
+      layers.products ? ownerProductServiceInstance.listMapMarkers(limit) : Promise.resolve([]),
+      layers.ads ? classifiedListingServiceInstance.listMapMarkers(limit) : Promise.resolve([]),
+    ]);
+
+    return {
+      items: [...products, ...ads],
+      counts: {
+        products: products.length,
+        ads: ads.length,
+        total: products.length + ads.length,
+      },
+    };
   }
 
   async getServices() {

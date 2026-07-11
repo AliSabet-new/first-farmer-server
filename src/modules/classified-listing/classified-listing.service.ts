@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
 import { categories, classifiedListings, classifiedListingMedia, listingReviews, users } from "@/config";
 import { assertFound, ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
@@ -125,6 +125,58 @@ export class ClassifiedListingService {
       .limit(limit);
 
     return this.packLandingList(rows);
+  }
+
+  async listMapMarkers(limit = 80) {
+    const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    const clamped = Math.min(Math.max(limit, 1), 120);
+
+    const where = mergeWhere(
+      publishableFeedWhere(classifiedListings),
+      listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
+      isNotNull(classifiedListings.latitude),
+      isNotNull(classifiedListings.longitude),
+    );
+
+    const rows = await this.db.instance
+      .select({
+        ...CLASSIFIED_LIST_SELECT,
+        latitude: classifiedListings.latitude,
+        longitude: classifiedListings.longitude,
+        address: classifiedListings.address,
+        district: classifiedListings.district,
+      })
+      .from(classifiedListings)
+      .where(where)
+      .orderBy(desc(classifiedListings.publishedAt), desc(classifiedListings.id))
+      .limit(clamped);
+
+    const packed = await this.packList(rows);
+
+    return packed
+      .map((row, index) => {
+        const source = rows[index];
+        const latitude = Number(source?.latitude);
+        const longitude = Number(source?.longitude);
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+
+        return {
+          id: row.id,
+          kind: "ad" as const,
+          title: row.title,
+          price: row.price,
+          coverImage: row.coverImage,
+          cityName: row.cityName,
+          provinceName: row.provinceName,
+          locationLabel: row.locationLabel,
+          address: source?.address ?? null,
+          district: source?.district ?? null,
+          latitude,
+          longitude,
+          href: `/ads/${row.id}`,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item != null);
   }
 
   async listSpecialSalesForLanding(limit = 12) {

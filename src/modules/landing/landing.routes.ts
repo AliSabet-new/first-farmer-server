@@ -3,7 +3,7 @@ import { Router } from "express";
 import { validate } from "@/core";
 
 import { landingControllerInstance } from "@modules/landing/landing.controller";
-import { LandingQuerySchema } from "@modules/landing/landing.dto";
+import { LandingMapMarkersQuerySchema, LandingQuerySchema } from "@modules/landing/landing.dto";
 
 const router = Router();
 
@@ -20,6 +20,11 @@ router.get(
 );
 router.get("/ads", validate({ query: LandingQuerySchema.pick({ classifiedLimit: true }) }), landingControllerInstance.getAds);
 router.get("/map-promo", landingControllerInstance.getMapPromo);
+router.get(
+  "/map-markers",
+  validate({ query: LandingMapMarkersQuerySchema }),
+  landingControllerInstance.getMapMarkers,
+);
 router.get("/services", landingControllerInstance.getServices);
 router.get("/media", landingControllerInstance.getMedia);
 router.get("/news", validate({ query: LandingQuerySchema.pick({ articleLimit: true }) }), landingControllerInstance.getNews);

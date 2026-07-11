@@ -1,7 +1,7 @@
 import { ApiResponse, catchAsync } from "@/core";
 
 import { landingServiceInstance, LandingService } from "@modules/landing/landing.service";
-import type { LandingQuerySchemaType } from "@modules/landing/landing.dto";
+import type { LandingMapMarkersQueryType, LandingQuerySchemaType } from "@modules/landing/landing.dto";
 
 export class LandingController {
   constructor(private readonly service: LandingService) {}
@@ -52,6 +52,12 @@ export class LandingController {
   getMapPromo = catchAsync(async (_req, res) => {
     const data = await this.service.getMapPromo();
     res.json(ApiResponse.success({ item: data }));
+  });
+
+  getMapMarkers = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as LandingMapMarkersQueryType;
+    const data = await this.service.getMapMarkers(query);
+    res.json(ApiResponse.success(data));
   });
 
   getServices = catchAsync(async (_req, res) => {
