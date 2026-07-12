@@ -7,6 +7,7 @@ import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { userControllerInstance } from "@modules/user/user.controller";
 import { UserProfileQuerySchema, UserUpdateSchema } from "@modules/user/user.dto";
+import { PublicUserParamsSchema } from "@modules/follow/follow.dto";
 
 const router = Router();
 
@@ -15,6 +16,13 @@ router.get(
   authMiddlewareInstance.authenticate,
   validate({ query: UserProfileQuerySchema }),
   userControllerInstance.profile,
+);
+
+router.get(
+  "/:userId/public",
+  authMiddlewareInstance.optionalAuth,
+  validate({ params: PublicUserParamsSchema }),
+  userControllerInstance.publicProfile,
 );
 
 router.patch(

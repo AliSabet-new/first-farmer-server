@@ -12,6 +12,7 @@ export const ListingFeedQuerySchema = PaginationQuerySchema.extend({
   categoryId: positiveInt("شناسه دسته‌بندی نامعتبر است").optional(),
   provinceId: positiveInt("شناسه استان نامعتبر است").optional(),
   cityId: positiveInt("شناسه شهر نامعتبر است").optional(),
+  userId: positiveInt("شناسه کاربر نامعتبر است").optional(),
   listingType: z.enum(LISTING_TYPES).optional(),
   publishedWithin: z.enum(PUBLISHED_WITHIN).optional(),
   sort: z.enum(["newest", "oldest"]).default("newest"),

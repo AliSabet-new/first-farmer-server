@@ -538,10 +538,7 @@ export const tags = mysqlTable(
     scope: mysqlEnum("scope", TAG_SCOPES).notNull().default("CONTENT"),
     createdAt: createdAtCol(),
   },
-  (t) => [
-    uniqueIndex("uk_tags_slug_scope").on(t.slug, t.scope),
-    index("ix_tags_scope_name").on(t.scope, t.name),
-  ],
+  (t) => [uniqueIndex("uk_tags_slug_scope").on(t.slug, t.scope), index("ix_tags_scope_name").on(t.scope, t.name)],
 );
 export const articleTags = mysqlTable(
   "article_tags",
@@ -554,10 +551,7 @@ export const articleTags = mysqlTable(
       .references(() => tags.id, { onDelete: "cascade", onUpdate: "cascade" }),
     createdAt: createdAtCol(),
   },
-  (t) => [
-    primaryKey({ columns: [t.articleId, t.tagId], name: "pk_article_tags" }),
-    index("ix_article_tags_tag_id").on(t.tagId),
-  ],
+  (t) => [primaryKey({ columns: [t.articleId, t.tagId], name: "pk_article_tags" }), index("ix_article_tags_tag_id").on(t.tagId)],
 );
 
 export const contentReactions = mysqlTable(
@@ -958,10 +952,7 @@ export const videoTags = mysqlTable(
       .references(() => tags.id, { onDelete: "cascade", onUpdate: "cascade" }),
     createdAt: createdAtCol(),
   },
-  (t) => [
-    primaryKey({ columns: [t.videoId, t.tagId], name: "pk_video_tags" }),
-    index("ix_video_tags_tag_id").on(t.tagId),
-  ],
+  (t) => [primaryKey({ columns: [t.videoId, t.tagId], name: "pk_video_tags" }), index("ix_video_tags_tag_id").on(t.tagId)],
 );
 
 /* official market prices (replaces price_destination / price_subject / price_history) */
@@ -1247,10 +1238,7 @@ export const events = mysqlTable(
     category: varchar("category", { length: 100 }),
     ...timestamps(),
   },
-  (t) => [
-    uniqueIndex("uk_events_slug").on(t.slug),
-    index("ix_events_upcoming_feed").on(t.startsAt, t.deletedAt),
-  ],
+  (t) => [uniqueIndex("uk_events_slug").on(t.slug), index("ix_events_upcoming_feed").on(t.startsAt, t.deletedAt)],
 );
 
 export const eventMedia = mysqlTable(

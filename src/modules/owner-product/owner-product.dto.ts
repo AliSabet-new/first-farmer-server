@@ -39,7 +39,17 @@ export const UpdateOwnerProductSchema = CreateOwnerProductSchema.partial().exten
 });
 export type UpdateOwnerProductSchemaType = z.infer<typeof UpdateOwnerProductSchema>;
 
-export const OwnerProductFeedQuerySchema = ListingFeedQuerySchema.omit({ listingType: true });
+export const OwnerProductFeedQuerySchema = ListingFeedQuerySchema.omit({ listingType: true }).extend({
+  /** Only products that have map coordinates (lat + lng). */
+  hasLocation: z
+    .union([z.literal("1"), z.literal("true"), z.literal("yes"), z.coerce.boolean()])
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined;
+      if (typeof value === "boolean") return value;
+      return value === "1" || value === "true" || value === "yes";
+    }),
+});
 export type OwnerProductFeedQuerySchemaType = z.infer<typeof OwnerProductFeedQuerySchema>;
 
 export const OwnerProductMineQuerySchema = ListingMineQuerySchema;

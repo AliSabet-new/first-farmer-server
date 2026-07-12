@@ -47,7 +47,20 @@ export class OwnerProductService {
   ) {}
 
   async listFeed(query: OwnerProductFeedQuerySchemaType) {
-    const { page, limit, sort, search, categoryId, provinceId, cityId, publishedWithin, promotion, ids } = query;
+    const {
+      page,
+      limit,
+      sort,
+      search,
+      categoryId,
+      provinceId,
+      cityId,
+      publishedWithin,
+      promotion,
+      ids,
+      hasLocation,
+      userId,
+    } = query;
     const offset = page * limit;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const now = new Date();
@@ -56,14 +69,21 @@ export class OwnerProductService {
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
       ids ? inArray(ownerProductRegistrations.id, ids) : undefined,
+      userId ? eq(ownerProductRegistrations.userId, userId) : undefined,
       listingSearchWhere(ownerProductRegistrations.title, search),
       categoryId ? eq(ownerProductRegistrations.categoryId, categoryId) : undefined,
       cityId ? eq(ownerProductRegistrations.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
       publishedWithinWhere(ownerProductRegistrations.publishedAt, publishedWithin),
+      hasLocation
+        ? and(
+            isNotNull(ownerProductRegistrations.latitude),
+            isNotNull(ownerProductRegistrations.longitude),
+          )
+        : undefined,
       promotion === "quick_sale"
         ? quickSaleWhere(ownerProductRegistrations)
-        : ids
+        : ids || hasLocation || userId
           ? undefined
           : excludeActiveSpecialSaleWhere(ownerProductRegistrations, now),
     );
@@ -607,7 +627,14 @@ export class OwnerProductService {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
 
     const [row] = await this.db.instance
-      .select({ ...OWNER_PRODUCT_DETAIL_SELECT, sellerResponseStatus: users.responseStatus })
+      .select({
+        ...OWNER_PRODUCT_DETAIL_SELECT,
+        sellerResponseStatus: users.responseStatus,
+        ownerFirstName: users.firstName,
+        ownerLastName: users.lastName,
+        ownerAvatar: users.avatar,
+        ownerIsVerified: users.isVerified,
+      })
       .from(ownerProductRegistrations)
       .leftJoin(users, eq(ownerProductRegistrations.userId, users.id))
       .where(
@@ -742,15 +769,41 @@ export class OwnerProductService {
     ]);
 
     const location = row.cityId != null ? labels.get(row.cityId) : undefined;
+    const ownerRow = row as typeof row & {
+      ownerFirstName?: string | null;
+      ownerLastName?: string | null;
+      ownerAvatar?: string | null;
+      ownerIsVerified?: boolean | null;
+      sellerResponseStatus?: string | null;
+    };
+
+    const {
+      ownerFirstName,
+      ownerLastName,
+      ownerAvatar,
+      ownerIsVerified,
+      ...rest
+    } = ownerRow;
 
     return {
-      ...row,
+      ...rest,
       media,
       video,
       cityName: location?.cityName ?? null,
       provinceName: location?.provinceName ?? null,
       provinceId: location?.provinceId ?? null,
       locationLabel: location?.label ?? null,
+      owner:
+        rest.userId != null
+          ? {
+              id: rest.userId,
+              firstName: ownerFirstName ?? null,
+              lastName: ownerLastName ?? null,
+              avatar: ownerAvatar ?? null,
+              isVerified: Boolean(ownerIsVerified),
+              responseStatus: ownerRow.sellerResponseStatus ?? null,
+            }
+          : null,
     };
   }
 }

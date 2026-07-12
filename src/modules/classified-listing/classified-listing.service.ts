@@ -47,7 +47,20 @@ export class ClassifiedListingService {
   ) {}
 
   async listFeed(query: ClassifiedFeedQuerySchemaType) {
-    const { page, limit, sort, search, categoryId, provinceId, cityId, listingType, publishedWithin, promotion, ids } = query;
+    const {
+      page,
+      limit,
+      sort,
+      search,
+      categoryId,
+      provinceId,
+      cityId,
+      listingType,
+      publishedWithin,
+      promotion,
+      ids,
+      userId,
+    } = query;
     const offset = page * limit;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const now = new Date();
@@ -56,6 +69,7 @@ export class ClassifiedListingService {
       publishableFeedWhere(classifiedListings),
       listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
       ids ? inArray(classifiedListings.id, ids) : undefined,
+      userId ? eq(classifiedListings.userId, userId) : undefined,
       listingSearchWhere(classifiedListings.title, search),
       categoryId ? eq(classifiedListings.categoryId, categoryId) : undefined,
       provinceId ? eq(classifiedListings.provinceId, provinceId) : undefined,
@@ -64,7 +78,7 @@ export class ClassifiedListingService {
       publishedWithinWhere(classifiedListings.publishedAt, publishedWithin),
       promotion === "quick_sale"
         ? quickSaleWhere(classifiedListings)
-        : ids
+        : ids || userId
           ? undefined
           : excludeActiveSpecialSaleWhere(classifiedListings, now),
     );
@@ -589,7 +603,14 @@ export class ClassifiedListingService {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
 
     const [row] = await this.db.instance
-      .select({ ...CLASSIFIED_DETAIL_SELECT, sellerResponseStatus: users.responseStatus })
+      .select({
+        ...CLASSIFIED_DETAIL_SELECT,
+        sellerResponseStatus: users.responseStatus,
+        ownerFirstName: users.firstName,
+        ownerLastName: users.lastName,
+        ownerAvatar: users.avatar,
+        ownerIsVerified: users.isVerified,
+      })
       .from(classifiedListings)
       .leftJoin(users, eq(classifiedListings.userId, users.id))
       .where(
@@ -726,14 +747,41 @@ export class ClassifiedListingService {
     ]);
 
     const location = row.cityId != null ? labels.get(row.cityId) : undefined;
+    const ownerRow = row as typeof row & {
+      userId?: number | null;
+      ownerFirstName?: string | null;
+      ownerLastName?: string | null;
+      ownerAvatar?: string | null;
+      ownerIsVerified?: boolean | null;
+      sellerResponseStatus?: string | null;
+    };
+
+    const {
+      ownerFirstName,
+      ownerLastName,
+      ownerAvatar,
+      ownerIsVerified,
+      ...rest
+    } = ownerRow;
 
     return {
-      ...row,
+      ...rest,
       media,
       video,
       cityName: location?.cityName ?? null,
       provinceName: location?.provinceName ?? null,
       locationLabel: location?.label ?? null,
+      owner:
+        ownerRow.userId != null
+          ? {
+              id: ownerRow.userId,
+              firstName: ownerFirstName ?? null,
+              lastName: ownerLastName ?? null,
+              avatar: ownerAvatar ?? null,
+              isVerified: Boolean(ownerIsVerified),
+              responseStatus: ownerRow.sellerResponseStatus ?? null,
+            }
+          : null,
     };
   }
 }

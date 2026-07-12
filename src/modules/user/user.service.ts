@@ -14,6 +14,7 @@ import { walletServiceInstance } from "@modules/wallet/wallet.service";
 import { buildSavedItemLiveWhere } from "@modules/saved-item/saved-item-entity.utils";
 
 import type { UserProfileQuerySchemaType, UserUpdateSchemaType } from "@modules/user/user.dto";
+import { followServiceInstance } from "@modules/follow/follow.service";
 
 export class UserService {
   constructor(private readonly db: DBService) {}
@@ -50,7 +51,7 @@ export class UserService {
     };
   }
 
-  async profile(userId: number, type: UserProfileQuerySchemaType["type"] = "full") {
+  async profile(userId: number, type: UserProfileQuerySchemaType["type"] = "full"): Promise<any> {
     try {
       if (type !== "full") {
         const [basicUser] = await this.db.instance
@@ -102,19 +103,66 @@ export class UserService {
         return this.profile(userId, type);
       }
 
-      const stats = await this.countUserListings(userId);
+      const [stats, followCounts] = await Promise.all([
+        this.countUserListings(userId),
+        followServiceInstance.countsForUser(userId),
+      ]);
       const { walletId, walletBalance, vendorId, vendorName, vendorSlug, ...user } = row;
 
       return {
         ...user,
         wallet: { id: walletId, balance: walletBalance },
         vendor: vendorId != null ? { id: vendorId, name: vendorName, slug: vendorSlug } : null,
-        stats,
+        stats: {
+          ...stats,
+          ...followCounts,
+        },
       };
     } catch (error) {
       if (error instanceof AppError) throw error;
       throw new AppError(...ErrorDefinitions.Http.Internal);
     }
+  }
+
+  async publicProfile(userId: number, viewerId: number | null) {
+    const [row] = await this.db.instance
+      .select({
+        id: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        avatar: users.avatar,
+        username: users.username,
+        isVerified: users.isVerified,
+        responseStatus: users.responseStatus,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .where(and(eq(users.id, userId), isNull(users.deletedAt), eq(users.status, "ACTIVE")))
+      .limit(1);
+
+    this.checkExist(row, ErrorDefinitions.Resource.NotFound);
+
+    const [listingStats, followCounts] = await Promise.all([
+      this.countUserListings(userId),
+      followServiceInstance.countsForUser(userId),
+    ]);
+
+    const isOwnProfile = viewerId != null && viewerId === userId;
+    const isFollowing =
+      viewerId != null && !isOwnProfile
+        ? await followServiceInstance.isFollowing(viewerId, userId)
+        : false;
+
+    return {
+      ...row,
+      stats: {
+        productsCount: listingStats.productsCount,
+        adsCount: listingStats.adsCount,
+        ...followCounts,
+      },
+      isOwnProfile,
+      isFollowing,
+    };
   }
 
   async update({ userId, data }: { userId: number; data: UserUpdateSchemaType & { avatar?: string } }) {

@@ -19,6 +19,13 @@ export class UserController {
     res.status(200).json(ApiResponse.success(profileDetail, "اطلاعات با موفقیت یافت شد"));
   });
 
+  publicProfile = catchAsync(async (req, res) => {
+    const params = (req as { validatedParams?: { userId: number } }).validatedParams;
+    const userId = params?.userId ?? Number(req.params.userId);
+    const profileDetail = await this.userService.publicProfile(userId, req.userId ?? null);
+    res.status(200).json(ApiResponse.success(profileDetail, "پروفایل کاربر"));
+  });
+
   update = catchAsync<UserUpdateSchemaType>(async (req, res) => {
     const { firstName, lastName, email, responseStatus, smsNotificationsEnabled } = req.body;
     const avatar = this.files.getFileByField(req, "avatar")?.path;
