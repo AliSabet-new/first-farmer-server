@@ -69,6 +69,8 @@ export const IMAGE_SIZES = {
   SMALL: { height: 96, width: 96, fit: "cover" as const },
   MEDIUM: { height: 192, width: 192, fit: "cover" as const },
   LARGE: { height: 512, width: 512, fit: "cover" as const },
+  /** Home landing banner — keep in sync with client `LANDING_BANNER_UPLOAD` (2:1). */
+  LANDING_BANNER: { width: 1200, height: 600, fit: "cover" as const },
 } as const;
 
 export const OTP_EXPIRY_MS = 1000 * 60 * 2;

@@ -1,4 +1,10 @@
-import { eq } from "drizzle-orm";
+/**
+ * Seed landing market prices onto currently active hubs.
+ * Landing shows only featured child commodities that have min/max snapshots.
+ *
+ * Usage: bun scripts/seed-landing-market-prices-sample.ts
+ */
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 
@@ -31,115 +37,221 @@ const today = new Date();
 const yesterday = new Date(today);
 yesterday.setDate(yesterday.getDate() - 1);
 
+const PARENTS = [
+  { name: "میوه", slug: "sample-parent-fruit" },
+  { name: "سبزی", slug: "sample-parent-veg" },
+] as const;
+
+const CHILDREN = [
+  { name: "سیب درختی", slug: "sample-apple", icon: "/photos/apple.png", parentSlug: "sample-parent-fruit", min: 45000, max: 52000, ref: 48500, prevMin: 43000, prevMax: 50000, prevRef: 46500 },
+  { name: "پرتقال", slug: "sample-orange", icon: "/photos/orange.png", parentSlug: "sample-parent-fruit", min: 38000, max: 44000, ref: 41000, prevMin: 39000, prevMax: 45000, prevRef: 42000 },
+  { name: "گوجه فرنگی", slug: "sample-tomato", icon: "/photos/tomato.png", parentSlug: "sample-parent-veg", min: 22000, max: 28000, ref: 25000, prevMin: 24000, prevMax: 30000, prevRef: 27000 },
+  { name: "خیار", slug: "sample-cucumber", icon: "/photos/cucumber.png", parentSlug: "sample-parent-veg", min: 18000, max: 24000, ref: 21000, prevMin: 17000, prevMax: 23000, prevRef: 20000 },
+] as const;
+
+async function ensureCommodity(input: {
+  name: string;
+  slug: string;
+  parentId: number | null;
+  icon?: string | null;
+  sortOrder?: number;
+}) {
+  const [existing] = await db
+    .select({ id: priceCommodities.id })
+    .from(priceCommodities)
+    .where(eq(priceCommodities.slug, input.slug))
+    .limit(1);
+
+  if (existing) {
+    await db
+      .update(priceCommodities)
+      .set({
+        name: input.name,
+        parentId: input.parentId,
+        icon: input.icon ?? null,
+        unit: "KG",
+        isActive: true,
+        deletedAt: null,
+        sortOrder: input.sortOrder ?? 0,
+      })
+      .where(eq(priceCommodities.id, existing.id));
+    return existing.id;
+  }
+
+  const [inserted] = await db
+    .insert(priceCommodities)
+    .values({
+      name: input.name,
+      slug: input.slug,
+      parentId: input.parentId,
+      icon: input.icon ?? null,
+      unit: "KG",
+      sortOrder: input.sortOrder ?? 0,
+      isActive: true,
+    })
+    .$returningId();
+
+  return inserted.id;
+}
+
+async function ensureTracked(hubId: number, commodityId: number, displayOrder: number) {
+  const [existing] = await db
+    .select({ id: marketHubTrackedItems.id })
+    .from(marketHubTrackedItems)
+    .where(
+      and(
+        eq(marketHubTrackedItems.hubId, hubId),
+        eq(marketHubTrackedItems.commodityId, commodityId),
+        isNull(marketHubTrackedItems.variantId),
+      ),
+    )
+    .limit(1);
+
+  if (existing) {
+    await db
+      .update(marketHubTrackedItems)
+      .set({ displayOrder, isFeatured: true })
+      .where(eq(marketHubTrackedItems.id, existing.id));
+    return;
+  }
+
+  await db.insert(marketHubTrackedItems).values({
+    hubId,
+    commodityId,
+    variantId: null,
+    displayOrder,
+    isFeatured: true,
+  });
+}
+
+async function ensureSnapshot(input: {
+  hubId: number;
+  commodityId: number;
+  minPrice: number;
+  maxPrice: number;
+  referencePrice: number;
+  effectiveDate: Date;
+}) {
+  const dateStr = input.effectiveDate.toISOString().slice(0, 10);
+
+  const [existing] = await db
+    .select({ id: marketPriceSnapshots.id })
+    .from(marketPriceSnapshots)
+    .where(
+      and(
+        eq(marketPriceSnapshots.hubId, input.hubId),
+        eq(marketPriceSnapshots.commodityId, input.commodityId),
+        isNull(marketPriceSnapshots.variantId),
+        eq(marketPriceSnapshots.effectiveDate, dateStr),
+      ),
+    )
+    .limit(1);
+
+  const values = {
+    minPrice: String(input.minPrice),
+    maxPrice: String(input.maxPrice),
+    referencePrice: String(input.referencePrice),
+    source: "MANUAL" as const,
+  };
+
+  if (existing) {
+    await db.update(marketPriceSnapshots).set(values).where(eq(marketPriceSnapshots.id, existing.id));
+    return;
+  }
+
+  await db.insert(marketPriceSnapshots).values({
+    hubId: input.hubId,
+    commodityId: input.commodityId,
+    variantId: null,
+    effectiveDate: dateStr,
+    ...values,
+  });
+}
+
 async function seedLandingMarketPricesSample() {
-  const parentCommodityIds: number[] = [];
+  let hubs = await db
+    .select({ id: marketHubs.id, name: marketHubs.name })
+    .from(marketHubs)
+    .where(and(eq(marketHubs.isActive, true), isNull(marketHubs.deletedAt)));
 
-  for (const name of ["میوه", "سبزی"]) {
-    const [inserted] = await db
-      .insert(priceCommodities)
-      .values({
-        name,
-        slug: `sample-parent-${name}`,
-        parentId: null,
-        unit: "KG",
-        sortOrder: 0,
-        isActive: true,
-      })
-      .$returningId();
+  if (hubs.length === 0) {
+    const defaults = [
+      { name: "تهران", slug: "sample-hub-tehran", sortOrder: 0 },
+      { name: "شیراز", slug: "sample-hub-shiraz", sortOrder: 1 },
+    ];
 
-    parentCommodityIds.push(inserted.id);
-  }
+    for (const hub of defaults) {
+      const [existing] = await db
+        .select({ id: marketHubs.id })
+        .from(marketHubs)
+        .where(eq(marketHubs.slug, hub.slug))
+        .limit(1);
 
-  const childCommodities = [
-    { name: "سیب درختی", slug: "sample-apple", icon: "/photos/apple.png", parentIndex: 0 },
-    { name: "پرتقال", slug: "sample-orange", icon: "/photos/orange.png", parentIndex: 0 },
-    { name: "گوجه فرنگی", slug: "sample-tomato", icon: "/photos/tomato.png", parentIndex: 1 },
-    { name: "خیار", slug: "sample-cucumber", icon: "/photos/cucumber.png", parentIndex: 1 },
-  ];
+      if (existing) {
+        await db
+          .update(marketHubs)
+          .set({ name: hub.name, isActive: true, deletedAt: null, sortOrder: hub.sortOrder })
+          .where(eq(marketHubs.id, existing.id));
+        hubs.push({ id: existing.id, name: hub.name });
+        continue;
+      }
 
-  const commodityIds: number[] = [];
-
-  for (const item of childCommodities) {
-    const [inserted] = await db
-      .insert(priceCommodities)
-      .values({
-        name: item.name,
-        slug: item.slug,
-        parentId: parentCommodityIds[item.parentIndex],
-        icon: item.icon,
-        unit: "KG",
-        sortOrder: 0,
-        isActive: true,
-      })
-      .$returningId();
-
-    commodityIds.push(inserted.id);
-  }
-
-  const hubNames = ["تهران", "اصفهان", "شیراز"];
-  const hubIds: number[] = [];
-
-  for (const [index, name] of hubNames.entries()) {
-    const [inserted] = await db
-      .insert(marketHubs)
-      .values({
-        name,
-        slug: `sample-hub-${name}`,
-        sortOrder: index,
-        isActive: true,
-      })
-      .$returningId();
-
-    hubIds.push(inserted.id);
-  }
-
-  for (const hubId of hubIds) {
-    for (const [index, commodityId] of commodityIds.entries()) {
-      await db.insert(marketHubTrackedItems).values({
-        hubId,
-        commodityId,
-        variantId: null,
-        displayOrder: index,
-        isFeatured: true,
-      });
+      const [inserted] = await db.insert(marketHubs).values({ ...hub, isActive: true }).$returningId();
+      hubs.push({ id: inserted.id, name: hub.name });
     }
   }
 
-  const priceMatrix = [
-    { min: 45000, max: 52000, ref: 48500, prevMin: 43000, prevMax: 50000, prevRef: 46500 },
-    { min: 38000, max: 44000, ref: 41000, prevMin: 39000, prevMax: 45000, prevRef: 42000 },
-    { min: 22000, max: 28000, ref: 25000, prevMin: 24000, prevMax: 30000, prevRef: 27000 },
-    { min: 18000, max: 24000, ref: 21000, prevMin: 17000, prevMax: 23000, prevRef: 20000 },
-  ];
+  const parentIdBySlug = new Map<string, number>();
+  for (const [index, parent] of PARENTS.entries()) {
+    const id = await ensureCommodity({
+      name: parent.name,
+      slug: parent.slug,
+      parentId: null,
+      sortOrder: index,
+    });
+    parentIdBySlug.set(parent.slug, id);
+  }
 
-  for (const hubId of hubIds) {
-    for (const [index, commodityId] of commodityIds.entries()) {
-      const prices = priceMatrix[index]!;
+  const childIds: number[] = [];
+  for (const [index, child] of CHILDREN.entries()) {
+    const parentId = parentIdBySlug.get(child.parentSlug);
+    if (parentId == null) throw new Error(`Missing parent for ${child.slug}`);
 
-      await db.insert(marketPriceSnapshots).values({
-        hubId,
+    const id = await ensureCommodity({
+      name: child.name,
+      slug: child.slug,
+      parentId,
+      icon: child.icon,
+      sortOrder: index,
+    });
+    childIds.push(id);
+  }
+
+  for (const hub of hubs) {
+    for (const [index, commodityId] of childIds.entries()) {
+      await ensureTracked(hub.id, commodityId, index);
+
+      const prices = CHILDREN[index]!;
+      await ensureSnapshot({
+        hubId: hub.id,
         commodityId,
-        variantId: null,
-        minPrice: String(prices.min),
-        maxPrice: String(prices.max),
-        referencePrice: String(prices.ref),
+        minPrice: prices.min,
+        maxPrice: prices.max,
+        referencePrice: prices.ref,
         effectiveDate: today,
-        source: "MANUAL",
       });
-
-      await db.insert(marketPriceSnapshots).values({
-        hubId,
+      await ensureSnapshot({
+        hubId: hub.id,
         commodityId,
-        variantId: null,
-        minPrice: String(prices.prevMin),
-        maxPrice: String(prices.prevMax),
-        referencePrice: String(prices.prevRef),
+        minPrice: prices.prevMin,
+        maxPrice: prices.prevMax,
+        referencePrice: prices.prevRef,
         effectiveDate: yesterday,
-        source: "MANUAL",
       });
     }
   }
 
+  const hubIds = hubs.map((hub) => hub.id);
   const landingConfig = {
     hubIds,
     itemsPerHub: 4,
@@ -168,7 +280,10 @@ async function seedLandingMarketPricesSample() {
     });
   }
 
-  console.log(`Seeded ${hubIds.length} hubs, ${commodityIds.length} commodities, and landing_market_prices config.`);
+  // Soft-disable leftover sample hubs that are not in the active set (optional cleanup of old inactive clutter not needed)
+  console.log(
+    `Seeded prices for hubs [${hubIds.join(", ")}] with ${childIds.length} commodities (today + yesterday snapshots).`,
+  );
 }
 
 seedLandingMarketPricesSample()
