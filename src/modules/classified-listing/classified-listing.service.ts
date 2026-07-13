@@ -348,6 +348,7 @@ export class ClassifiedListingService {
             eq(listingReviews.id, data.replyToId),
             eq(listingReviews.entityType, "CLASSIFIED"),
             eq(listingReviews.entityId, listingId),
+            eq(listingReviews.approvalStatus, "APPROVED"),
             isNull(listingReviews.deletedAt),
           ),
         )
@@ -366,7 +367,7 @@ export class ClassifiedListingService {
         score: data.score ?? null,
         body: reviewBody,
         replyToId: data.replyToId ?? null,
-        approvalStatus: "APPROVED",
+        approvalStatus: "PENDING",
       })
       .$returningId();
 
@@ -376,6 +377,7 @@ export class ClassifiedListingService {
         score: listingReviews.score,
         body: listingReviews.body,
         replyToId: listingReviews.replyToId,
+        approvalStatus: listingReviews.approvalStatus,
         createdAt: listingReviews.createdAt,
         userId: users.id,
         firstName: users.firstName,
@@ -394,6 +396,7 @@ export class ClassifiedListingService {
       score: row.score,
       body: row.body,
       replyToId: row.replyToId,
+      approvalStatus: row.approvalStatus,
       createdAt: row.createdAt,
       user: {
         id: row.userId,

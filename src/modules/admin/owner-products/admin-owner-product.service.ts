@@ -17,7 +17,10 @@ import type {
   AdminOwnerProductListQueryType,
   AdminOwnerProductUpdateBodyType,
 } from "@modules/admin/owner-products/admin-owner-product.dto";
-import { resolveApprovalRejectReasonPatch } from "@modules/admin/listings/admin-listing-approval.utils";
+import {
+  resolveApprovalRejectReasonPatch,
+  resolveApprovalStatusPatch,
+} from "@modules/admin/listings/admin-listing-approval.utils";
 
 const SORT_MAP = {
   createdAt: ownerProductRegistrations.createdAt,
@@ -95,6 +98,7 @@ export class AdminOwnerProductService {
       data.approvalStatus,
       data.approvalRejectReason,
     );
+    const statusPatch = resolveApprovalStatusPatch(data.approvalStatus, data.status);
 
     const payload = patchPayload({
       title: data.title,
@@ -116,7 +120,7 @@ export class AdminOwnerProductService {
       userId: data.userId,
       approvalStatus: data.approvalStatus,
       approvalRejectReason: rejectReasonPatch,
-      status: data.status,
+      status: statusPatch,
       publishedAt: data.publishedAt,
     });
 

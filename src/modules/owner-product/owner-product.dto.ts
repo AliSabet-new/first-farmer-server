@@ -21,7 +21,13 @@ export const CreateOwnerProductSchema = z.object({
   weight: z.coerce.number().positive("وزن باید بیشتر از صفر باشد").nullish(),
   isFixedPrice: z.coerce.boolean().default(true),
   isExchangeable: z.coerce.boolean().default(false),
-  discount: z.coerce.number().min(0).max(100).optional(),
+  discount: z
+    .union([z.literal(""), z.null(), z.undefined(), z.coerce.number().min(0).max(100)])
+    .optional()
+    .transform((value) => {
+      if (value === "" || value === null || value === undefined) return undefined;
+      return value;
+    }),
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
   address: z.string().trim().max(500).optional(),

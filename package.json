@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "bun --watch src/server.ts",
     "start": "bun src/server.ts",
-    "db:migrate": "bun x drizzle-kit migrate",
+    "db:migrate": "bun scripts/migrate.ts",
+    "db:migrate:kit": "bun x drizzle-kit migrate",
     "db:sync-migrations": "bun scripts/fix-migration-journal.ts",
     "db:generate": "bun x drizzle-kit generate",
     "db:seed": "bun scripts/seed-reference.ts",

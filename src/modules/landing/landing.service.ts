@@ -12,6 +12,7 @@ import { ownerProductServiceInstance } from "@modules/owner-product/owner-produc
 import { articleServiceInstance } from "@modules/article/article.service";
 import { eventServiceInstance } from "@modules/event/event.service";
 import { marketPriceServiceInstance } from "@modules/market-price/market-price.service";
+import { userServiceInstance } from "@modules/user/user.service";
 
 import type { LandingMapMarkersQueryType, LandingQuerySchemaType } from "@modules/landing/landing.dto";
 
@@ -42,14 +43,16 @@ export class LandingService {
   }
 
   async getCounts() {
-    const [classifiedListings, ownerProducts] = await Promise.all([
+    const [classifiedListings, ownerProducts, activeUsers] = await Promise.all([
       classifiedListingServiceInstance.countApprovedPublic(),
       ownerProductServiceInstance.countApprovedPublic(),
+      userServiceInstance.countActivePublic(),
     ]);
 
     return {
       classifiedListings,
       ownerProducts,
+      activeUsers,
       /** @deprecated use classifiedListings */
       advertisements: classifiedListings,
       /** @deprecated use ownerProducts */

@@ -58,7 +58,16 @@ export const DATABASE_PASSWORD = process.env.DATABASE_PASSWORD || "";
 export const DATABASE_NAME = process.env.DATABASE_NAME || "";
 export const DATABASE_CONNECTION_LIMIT = Number(process.env.DATABASE_CONNECTION_LIMIT) || 20;
 
-export const DATABASE_URL = (process.env.DATABASE_URL || "").replace(/\?schema=.*$/, "");
+function buildDatabaseUrlFromParts(): string {
+  if (!DATABASE_USERNAME || !DATABASE_NAME) return "";
+  const auth = DATABASE_PASSWORD
+    ? `${encodeURIComponent(DATABASE_USERNAME)}:${encodeURIComponent(DATABASE_PASSWORD)}`
+    : encodeURIComponent(DATABASE_USERNAME);
+  return `mysql://${auth}@${DATABASE_HOST || "localhost"}:${DATABASE_PORT}/${DATABASE_NAME}`;
+}
+
+export const DATABASE_URL =
+  (process.env.DATABASE_URL || "").replace(/\?schema=.*$/, "").trim() || buildDatabaseUrlFromParts();
 
 export const MAX_OTP_TRY = 5 as const;
 

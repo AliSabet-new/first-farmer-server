@@ -54,7 +54,7 @@ export class OwnerProductController {
 
   createReview = catchAsync<CreateOwnerProductReviewSchemaType>(async (req, res) => {
     const data = await this.service.createPublicReview(req.userId!, Number(req.params.id), req.body);
-    res.status(201).json(ApiResponse.success(data, "نظر شما ثبت شد"));
+    res.status(201).json(ApiResponse.success(data, "نظر شما ثبت شد و پس از تأیید نمایش داده می‌شود"));
   });
 
   listMine = catchAsync(async (req, res) => {

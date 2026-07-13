@@ -23,6 +23,8 @@ export function buildMessagePreview(
   metadata?: Record<string, unknown> | null,
 ): string {
   if (kind === "ATTACHMENT") {
+    const caption = body?.trim();
+    if (caption) return caption.slice(0, MESSAGE_PREVIEW_MAX_LENGTH);
     const fileName = typeof metadata?.fileName === "string" ? metadata.fileName : "فایل";
     return `📎 ${fileName}`.slice(0, MESSAGE_PREVIEW_MAX_LENGTH);
   }

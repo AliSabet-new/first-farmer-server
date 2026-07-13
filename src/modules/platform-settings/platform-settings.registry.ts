@@ -265,7 +265,20 @@ export const LandingAboutSettingsSchema = z.object({
 
 export type LandingAboutSettings = z.infer<typeof LandingAboutSettingsSchema>;
 
-export const LANDING_SHORTCUT_ICON_KEYS = ["product", "ads", "price", "news", "videos", "magazine"] as const;
+export const LANDING_SHORTCUT_ICON_KEYS = [
+  "product",
+  "ads",
+  "price",
+  "news",
+  "videos",
+  "magazine",
+  "articles",
+  "events",
+  "specials",
+  "productsMap",
+  "analytics",
+  "suppliers",
+] as const;
 
 export const LANDING_SHORTCUT_COUNT_KEYS = ["ownerProducts", "classifiedListings"] as const;
 
@@ -320,7 +333,7 @@ export const DEFAULT_LANDING_MEDIA_ITEMS: LandingShortcutItem[] = [
     id: "articles",
     title: "مقالات",
     href: "/blog",
-    iconKey: "magazine",
+    iconKey: "articles",
     sortOrder: 0,
     isActive: true,
     description: null,
@@ -332,6 +345,56 @@ export const DEFAULT_LANDING_MEDIA_ITEMS: LandingShortcutItem[] = [
     href: "/videos",
     iconKey: "videos",
     sortOrder: 1,
+    isActive: true,
+    description: null,
+    countKey: null,
+  },
+  {
+    id: "events",
+    title: "رویدادها",
+    href: "/events",
+    iconKey: "events",
+    sortOrder: 2,
+    isActive: true,
+    description: null,
+    countKey: null,
+  },
+  {
+    id: "specials",
+    title: "فروش ویژه",
+    href: "/special-sales",
+    iconKey: "specials",
+    sortOrder: 3,
+    isActive: true,
+    description: null,
+    countKey: null,
+  },
+  {
+    id: "products-map",
+    title: "نقشه محصولات",
+    href: "/map",
+    iconKey: "productsMap",
+    sortOrder: 4,
+    isActive: true,
+    description: null,
+    countKey: null,
+  },
+  {
+    id: "analytics",
+    title: "تحلیل بازار",
+    href: "/analytics",
+    iconKey: "analytics",
+    sortOrder: 5,
+    isActive: true,
+    description: null,
+    countKey: null,
+  },
+  {
+    id: "suppliers",
+    title: "تأمین‌کنندگان",
+    href: "/products",
+    iconKey: "suppliers",
+    sortOrder: 6,
     isActive: true,
     description: null,
     countKey: null,

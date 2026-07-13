@@ -8,7 +8,7 @@ import {
   vendors,
   wallets,
 } from "@/config";
-import { ErrorDefinitions, type AnyErrorDefinition } from "@/common";
+import { ErrorDefinitions, patchPayload, type AnyErrorDefinition } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { walletServiceInstance } from "@modules/wallet/wallet.service";
 import { buildSavedItemLiveWhere } from "@modules/saved-item/saved-item-entity.utils";
@@ -49,6 +49,21 @@ export class UserService {
       adsCount: Number(adsRow?.total ?? 0),
       savedCount: Number(savedRow?.total ?? 0),
     };
+  }
+
+  async countActivePublic() {
+    const [{ total }] = await this.db.instance
+      .select({ total: count() })
+      .from(users)
+      .where(
+        and(
+          eq(users.status, "ACTIVE"),
+          eq(users.isBanned, false),
+          isNull(users.deletedAt),
+        ),
+      );
+
+    return Number(total ?? 0);
   }
 
   async profile(userId: number, type: UserProfileQuerySchemaType["type"] = "full"): Promise<any> {
@@ -167,10 +182,14 @@ export class UserService {
 
   async update({ userId, data }: { userId: number; data: UserUpdateSchemaType & { avatar?: string } }) {
     try {
-      const payload = {
+      const payload = patchPayload({
         ...data,
         email: data.email === "" ? null : data.email,
-      };
+      });
+
+      if (Object.keys(payload).length === 0) {
+        return { userId };
+      }
 
       await this.db.instance.update(users).set(payload).where(eq(users.id, userId));
       return { userId };

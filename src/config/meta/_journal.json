@@ -162,6 +162,13 @@
       "when": 1782835000000,
       "tag": "0023_articles_auto_approve",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "5",
+      "when": 1782836000000,
+      "tag": "0024_listing_reviews_pending",
+      "breakpoints": true
     }
   ]
 }

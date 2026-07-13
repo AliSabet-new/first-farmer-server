@@ -52,7 +52,7 @@ export async function ensureOfficialMembership(db: DbOrTx, userId: number): Prom
   const channelId = await ensureOfficialChannel(db);
 
   const [member] = await db
-    .select({ userId: conversationMembers.userId })
+    .select({ userId: conversationMembers.userId, isPinned: conversationMembers.isPinned })
     .from(conversationMembers)
     .where(and(eq(conversationMembers.conversationId, channelId), eq(conversationMembers.userId, userId)))
     .limit(1);
@@ -61,12 +61,22 @@ export async function ensureOfficialMembership(db: DbOrTx, userId: number): Prom
     await db
       .insert(conversationMembers)
       .values({ conversationId: channelId, userId, role: "MEMBER", isPinned: true })
-      .onDuplicateKeyUpdate({ set: { updatedAt: sql`NOW(3)` } });
+      .onDuplicateKeyUpdate({ set: { isPinned: true, updatedAt: sql`NOW(3)` } });
 
     await db
       .update(conversations)
       .set({ memberCount: sql`${conversations.memberCount} + 1` })
       .where(eq(conversations.id, channelId));
+
+    return channelId;
+  }
+
+  // Keep the official channel permanently pinned even for older memberships.
+  if (!member.isPinned) {
+    await db
+      .update(conversationMembers)
+      .set({ isPinned: true, updatedAt: sql`NOW(3)` })
+      .where(and(eq(conversationMembers.conversationId, channelId), eq(conversationMembers.userId, userId)));
   }
 
   return channelId;

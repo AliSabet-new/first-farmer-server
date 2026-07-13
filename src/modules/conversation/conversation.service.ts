@@ -161,7 +161,13 @@ export class ConversationService {
     const access = await this.requireConversationRow(userId, publicId);
 
     const patch: Partial<typeof conversationMembers.$inferInsert> = { updatedAt: new Date() };
-    if (data.isPinned !== undefined) patch.isPinned = data.isPinned;
+    if (data.isPinned !== undefined) {
+      // Official channel must stay pinned at the top of every inbox.
+      if (access.kind === "BROADCAST" && data.isPinned === false) {
+        throw new AppError("امکان برداشتن پین کانال رسمی وجود ندارد.", 403);
+      }
+      patch.isPinned = data.isPinned;
+    }
     if (data.notificationLevel !== undefined) patch.notificationLevel = data.notificationLevel;
     if (data.mutedUntil !== undefined) patch.mutedUntil = data.mutedUntil;
 
@@ -241,7 +247,13 @@ export class ConversationService {
         .from(conversationMembers)
         .innerJoin(conversations, eq(conversations.id, conversationMembers.conversationId))
         .where(memberWhere)
-        .orderBy(desc(conversationMembers.isPinned), desc(conversations.lastMessageAt), desc(conversations.id))
+        .orderBy(
+          // Official broadcast channel always wins, then any other pinned chats.
+          desc(sql`(${conversations.kind} = 'BROADCAST')`),
+          desc(conversationMembers.isPinned),
+          desc(conversations.lastMessageAt),
+          desc(conversations.id),
+        )
         .limit(limit)
         .offset(offset),
       this.db.instance

@@ -4,6 +4,7 @@ import {
   char,
   date,
   decimal,
+  foreignKey,
   index,
   int,
   json,
@@ -337,15 +338,23 @@ export const ownerProductRegistrationMedia = mysqlTable(
   "owner_product_registration_media",
   {
     id: bigPk(),
-    registrationId: bigint("registration_id", { mode: "number", unsigned: true })
-      .notNull()
-      .references(() => ownerProductRegistrations.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    registrationId: bigint("registration_id", { mode: "number", unsigned: true }).notNull(),
     filePath: varchar("file_path", { length: 512 }).notNull(),
     mediaKind: mysqlEnum("media_kind", MEDIA_KINDS).notNull().default("IMAGE"),
     sortOrder: int("sort_order").notNull().default(0),
     ...timestamps(),
   },
-  (t) => [index("ix_oprm_registration_sort").on(t.registrationId, t.sortOrder)],
+  (t) => [
+    index("ix_oprm_registration_sort").on(t.registrationId, t.sortOrder),
+    // Auto-generated name exceeds MySQL's 64-char identifier limit.
+    foreignKey({
+      columns: [t.registrationId],
+      foreignColumns: [ownerProductRegistrations.id],
+      name: "fk_oprm_registration",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+  ],
 );
 
 export const listingReviews = mysqlTable(
@@ -360,13 +369,14 @@ export const listingReviews = mysqlTable(
     score: tinyint("score", { unsigned: true }),
     body: text("body").notNull(),
     replyToId: bigint("reply_to_id", { mode: "number", unsigned: true }),
-    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("APPROVED"),
+    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
     ...timestamps(),
   },
   (t) => [
     index("ix_listing_reviews_entity").on(t.entityType, t.entityId, t.createdAt),
     index("ix_listing_reviews_user_id").on(t.userId),
     index("ix_listing_reviews_reply_to").on(t.replyToId),
+    index("ix_listing_reviews_approval").on(t.approvalStatus, t.createdAt),
   ],
 );
 
@@ -396,9 +406,7 @@ export const equipmentServiceRequests = mysqlTable(
     userId: bigint("user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    equipmentTypeId: int("equipment_type_id", { unsigned: true })
-      .notNull()
-      .references(() => equipmentTypes.id, { onUpdate: "cascade" }),
+    equipmentTypeId: int("equipment_type_id", { unsigned: true }).notNull(),
     cityId: int("city_id", { unsigned: true }).references(() => cities.id, { onDelete: "set null", onUpdate: "cascade" }),
     title: varchar("title", { length: 255 }).notNull(),
     description: text("description"),
@@ -407,16 +415,23 @@ export const equipmentServiceRequests = mysqlTable(
     status: mysqlEnum("status", EQUIPMENT_SERVICE_REQUEST_STATUSES).notNull().default("OPEN"),
     ...timestamps(),
   },
-  (t) => [index("ix_esr_user_id").on(t.userId), index("ix_esr_status").on(t.status)],
+  (t) => [
+    index("ix_esr_user_id").on(t.userId),
+    index("ix_esr_status").on(t.status),
+    // Auto-generated name exceeds MySQL's 64-char identifier limit.
+    foreignKey({
+      columns: [t.equipmentTypeId],
+      foreignColumns: [equipmentTypes.id],
+      name: "fk_esr_equipment_type",
+    }).onUpdate("cascade"),
+  ],
 );
 
 export const equipmentServiceQuotes = mysqlTable(
   "equipment_service_quotes",
   {
     id: bigPk(),
-    requestId: bigint("request_id", { mode: "number", unsigned: true })
-      .notNull()
-      .references(() => equipmentServiceRequests.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    requestId: bigint("request_id", { mode: "number", unsigned: true }).notNull(),
     providerUserId: bigint("provider_user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
@@ -425,7 +440,18 @@ export const equipmentServiceQuotes = mysqlTable(
     status: mysqlEnum("status", EQUIPMENT_SERVICE_QUOTE_STATUSES).notNull().default("PENDING"),
     ...timestamps(),
   },
-  (t) => [index("ix_esq_request_id").on(t.requestId), index("ix_esq_provider_user_id").on(t.providerUserId)],
+  (t) => [
+    index("ix_esq_request_id").on(t.requestId),
+    index("ix_esq_provider_user_id").on(t.providerUserId),
+    // Auto-generated name exceeds MySQL's 64-char identifier limit.
+    foreignKey({
+      columns: [t.requestId],
+      foreignColumns: [equipmentServiceRequests.id],
+      name: "fk_esq_request",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+  ],
 );
 
 export const listingEquipmentProfiles = mysqlTable(
@@ -1034,10 +1060,7 @@ export const marketHubTrackedItems = mysqlTable(
     commodityId: int("commodity_id", { unsigned: true })
       .notNull()
       .references(() => priceCommodities.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    variantId: int("variant_id", { unsigned: true }).references(() => priceCommodityVariants.id, {
-      onDelete: "cascade",
-      onUpdate: "cascade",
-    }),
+    variantId: int("variant_id", { unsigned: true }),
     displayOrder: int("display_order").notNull().default(0),
     isFeatured: boolean("is_featured").notNull().default(false),
     createdAt: createdAtCol(),
@@ -1045,6 +1068,14 @@ export const marketHubTrackedItems = mysqlTable(
   (t) => [
     uniqueIndex("uk_market_hub_tracked_items").on(t.hubId, t.commodityId, t.variantId),
     index("ix_market_hub_tracked_items_hub_order").on(t.hubId, t.displayOrder),
+    // Auto-generated name exceeds MySQL's 64-char identifier limit.
+    foreignKey({
+      columns: [t.variantId],
+      foreignColumns: [priceCommodityVariants.id],
+      name: "fk_mhti_variant",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
   ],
 );
 
@@ -1183,10 +1214,7 @@ export const tickets = mysqlTable(
       mode: "number",
       unsigned: true,
     }).references(() => classifiedListings.id, { onDelete: "set null", onUpdate: "cascade" }),
-    relatedOwnerProductId: bigint("related_owner_product_id", { mode: "number", unsigned: true }).references(
-      () => ownerProductRegistrations.id,
-      { onDelete: "set null", onUpdate: "cascade" },
-    ),
+    relatedOwnerProductId: bigint("related_owner_product_id", { mode: "number", unsigned: true }),
     closedAt: timestamp("closed_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
@@ -1197,6 +1225,14 @@ export const tickets = mysqlTable(
     index("ix_tickets_status_priority").on(t.status, t.priority),
     index("ix_tickets_status_created").on(t.status, t.createdAt),
     index("ix_tickets_deleted_at").on(t.deletedAt),
+    // Auto-generated name exceeds MySQL's 64-char identifier limit.
+    foreignKey({
+      columns: [t.relatedOwnerProductId],
+      foreignColumns: [ownerProductRegistrations.id],
+      name: "fk_tickets_owner_product",
+    })
+      .onDelete("set null")
+      .onUpdate("cascade"),
   ],
 );
 

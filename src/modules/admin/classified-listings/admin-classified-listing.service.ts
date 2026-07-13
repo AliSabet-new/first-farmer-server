@@ -17,7 +17,10 @@ import type {
   AdminClassifiedListQueryType,
   AdminClassifiedUpdateBodyType,
 } from "@modules/admin/classified-listings/admin-classified-listing.dto";
-import { resolveApprovalRejectReasonPatch } from "@modules/admin/listings/admin-listing-approval.utils";
+import {
+  resolveApprovalRejectReasonPatch,
+  resolveApprovalStatusPatch,
+} from "@modules/admin/listings/admin-listing-approval.utils";
 
 const SORT_MAP = {
   createdAt: classifiedListings.createdAt,
@@ -101,6 +104,7 @@ export class AdminClassifiedListingService {
       data.approvalStatus,
       data.approvalRejectReason,
     );
+    const statusPatch = resolveApprovalStatusPatch(data.approvalStatus, data.status);
 
     const payload = patchPayload({
       title: data.title,
@@ -122,7 +126,7 @@ export class AdminClassifiedListingService {
       userId: data.userId,
       approvalStatus: data.approvalStatus,
       approvalRejectReason: rejectReasonPatch,
-      status: data.status,
+      status: statusPatch,
       publishedAt: data.publishedAt,
     });
 

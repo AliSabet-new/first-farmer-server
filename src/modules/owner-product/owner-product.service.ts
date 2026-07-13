@@ -367,6 +367,7 @@ export class OwnerProductService {
             eq(listingReviews.id, data.replyToId),
             eq(listingReviews.entityType, "OWNER_PRODUCT"),
             eq(listingReviews.entityId, productId),
+            eq(listingReviews.approvalStatus, "APPROVED"),
             isNull(listingReviews.deletedAt),
           ),
         )
@@ -385,7 +386,7 @@ export class OwnerProductService {
         score: data.score ?? null,
         body: reviewBody,
         replyToId: data.replyToId ?? null,
-        approvalStatus: "APPROVED",
+        approvalStatus: "PENDING",
       })
       .$returningId();
 
@@ -395,6 +396,7 @@ export class OwnerProductService {
         score: listingReviews.score,
         body: listingReviews.body,
         replyToId: listingReviews.replyToId,
+        approvalStatus: listingReviews.approvalStatus,
         createdAt: listingReviews.createdAt,
         userId: users.id,
         firstName: users.firstName,
@@ -413,6 +415,7 @@ export class OwnerProductService {
       score: row.score,
       body: row.body,
       replyToId: row.replyToId,
+      approvalStatus: row.approvalStatus,
       createdAt: row.createdAt,
       user: {
         id: row.userId,

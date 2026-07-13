@@ -7,10 +7,7 @@ import {
   parsePlatformSettingValue,
   type LandingBannerItem,
 } from "@modules/platform-settings/platform-settings.registry";
-import {
-  PlatformSettingsService,
-  platformSettingsServiceInstance,
-} from "@modules/platform-settings/platform-settings.service";
+import { PlatformSettingsService, platformSettingsServiceInstance } from "@modules/platform-settings/platform-settings.service";
 
 import type { AdminLandingBannerBodyType } from "@modules/admin/platform-settings/admin-platform-settings.dto";
 

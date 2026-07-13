@@ -15,6 +15,7 @@ import { adminPlatformSettingsRoutes } from "@modules/admin/platform-settings";
 import { adminMarketPriceRoutes } from "@modules/admin/market-prices";
 import { adminVideoRoutes } from "@modules/admin/videos/admin-video.routes";
 import { adminTagRoutes } from "@modules/admin/tags/admin-tag.routes";
+import { adminReviewRoutes } from "@modules/admin/reviews";
 
 const router = Router();
 
@@ -28,6 +29,7 @@ router.use("/events", adminEventRoutes);
 router.use("/articles", adminArticleRoutes);
 router.use("/categories", adminCategoryRoutes);
 router.use("/reports", adminReportRoutes);
+router.use("/reviews", adminReviewRoutes);
 router.use("/tickets", adminTicketRoutes);
 router.use("/platform-settings", adminPlatformSettingsRoutes);
 router.use("/market-prices", adminMarketPriceRoutes);

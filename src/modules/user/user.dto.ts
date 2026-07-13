@@ -8,10 +8,25 @@ const booleanFromForm = z.preprocess((value) => {
   return value;
 }, z.boolean());
 
+const optionalTrimmedText = (max: number) =>
+  z.preprocess(
+    (value) => {
+      if (value === "" || value === null || value === undefined) return undefined;
+      return typeof value === "string" ? value.trim() : value;
+    },
+    z.string().min(1).max(max).optional(),
+  );
+
 export const UserUpdateSchema = z.object({
-  firstName: z.string().trim().min(1).max(100).optional(),
-  lastName: z.string().trim().min(1).max(100).optional(),
-  email: z.string().trim().email().max(255).optional().or(z.literal("")),
+  firstName: optionalTrimmedText(100),
+  lastName: optionalTrimmedText(100),
+  email: z
+    .union([z.literal(""), z.null(), z.undefined(), z.string().trim().email().max(255)])
+    .optional()
+    .transform((value) => {
+      if (value === "" || value === null || value === undefined) return undefined;
+      return value;
+    }),
   responseStatus: z.enum(USER_RESPONSE_STATUSES).optional(),
   smsNotificationsEnabled: booleanFromForm.optional(),
 });

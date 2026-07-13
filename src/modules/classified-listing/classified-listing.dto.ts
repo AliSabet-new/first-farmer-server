@@ -30,7 +30,13 @@ export const CreateClassifiedListingSchema = z.object({
   price: optionalDecimal,
   isFixedPrice: z.coerce.boolean().default(true),
   isExchangeable: z.coerce.boolean().default(false),
-  discount: z.coerce.number().min(0).max(100).optional(),
+  discount: z
+    .union([z.literal(""), z.null(), z.undefined(), z.coerce.number().min(0).max(100)])
+    .optional()
+    .transform((value) => {
+      if (value === "" || value === null || value === undefined) return undefined;
+      return value;
+    }),
   contactPhone: iranPhoneSchema.optional(),
   attributes: z.record(z.string(), z.unknown()).nullish(),
   /** Optional Arvan VOD video (already uploaded via the video module) to attach on create. */
