@@ -1,11 +1,18 @@
 import { z } from "zod";
 
 import { APPROVAL_STATUSES, LISTING_TYPES, STATUSES } from "@/config/schema/enums";
-import { CreateClassifiedListingSchema } from "@modules/classified-listing/classified-listing.dto";
+import {
+  CreateClassifiedListingBaseSchema,
+  refineNegotiablePrice,
+} from "@modules/classified-listing/classified-listing.dto";
 import {
   adminListingRejectReasonField,
   refineAdminListingApproval,
 } from "@modules/admin/listings/admin-listing-approval.dto";
+import {
+  adminListingOwnerCreateFields,
+  refineAdminListingOwner,
+} from "@modules/admin/listings/admin-listing-owner.dto";
 
 const SORTABLE = ["createdAt", "id", "publishedAt", "approvalStatus"] as const;
 
@@ -26,18 +33,26 @@ export const AdminClassifiedListQuery = z.object({
 
 export const AdminClassifiedUpdateBody = z
   .object({
-    ...CreateClassifiedListingSchema.partial().shape,
+    ...CreateClassifiedListingBaseSchema.partial().shape,
     userId: z.coerce.number().int().positive().optional(),
     approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
     approvalRejectReason: adminListingRejectReasonField,
     status: z.enum(STATUSES).optional(),
     publishedAt: z.coerce.date().optional().nullable(),
   })
-  .superRefine(refineAdminListingApproval);
+  .superRefine(refineAdminListingApproval)
+  .superRefine((data, ctx) => {
+    if (data.isNegotiable === true) return;
+    if (data.isNegotiable === false) {
+      refineNegotiablePrice({ isNegotiable: false, price: data.price }, ctx);
+    }
+  });
 
-export const AdminClassifiedCreateBody = CreateClassifiedListingSchema.extend({
-  userId: z.coerce.number().int().positive(),
-});
+export const AdminClassifiedCreateBody = CreateClassifiedListingBaseSchema.extend({
+  ...adminListingOwnerCreateFields,
+})
+  .superRefine(refineNegotiablePrice)
+  .superRefine(refineAdminListingOwner);
 
 export type AdminClassifiedListQueryType = z.infer<typeof AdminClassifiedListQuery>;
 export type AdminClassifiedUpdateBodyType = z.infer<typeof AdminClassifiedUpdateBody>;

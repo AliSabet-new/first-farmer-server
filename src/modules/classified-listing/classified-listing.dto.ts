@@ -13,6 +13,20 @@ import { keptMediaIdsField } from "@modules/listing/listing-update-media.dto";
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
 const optionalDecimal = z.coerce.number().nonnegative().optional();
 
+export const refineNegotiablePrice = (
+  data: { isNegotiable?: boolean; price?: number | null },
+  ctx: z.RefinementCtx,
+) => {
+  if (data.isNegotiable === true) return;
+  if (!(typeof data.price === "number" && data.price > 0)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["price"],
+      message: "وقتی قیمت توافقی نیست، قیمت باید بیشتر از صفر باشد.",
+    });
+  }
+};
+
 const locationFields = {
   provinceId: positiveInt("انتخاب استان الزامی است"),
   cityId: positiveInt("انتخاب شهر الزامی است"),
@@ -23,12 +37,14 @@ const locationFields = {
   district: z.string().trim().max(200).optional(),
 };
 
-export const CreateClassifiedListingSchema = z.object({
+/** Plain object (no refinements) so admin/update schemas can extend safely on Zod v4. */
+export const CreateClassifiedListingBaseSchema = z.object({
   title: z.string().trim().min(3, "عنوان باید حداقل ۳ کاراکتر باشد").max(255),
   description: z.string().trim().max(5000).nullish(),
   listingType: z.enum(LISTING_TYPES).default("SALE"),
   price: optionalDecimal,
   isFixedPrice: z.coerce.boolean().default(true),
+  isNegotiable: z.coerce.boolean().default(false),
   isExchangeable: z.coerce.boolean().default(false),
   discount: z
     .union([z.literal(""), z.null(), z.undefined(), z.coerce.number().min(0).max(100)])
@@ -44,11 +60,19 @@ export const CreateClassifiedListingSchema = z.object({
   ...locationFields,
 });
 
+export const CreateClassifiedListingSchema = CreateClassifiedListingBaseSchema.superRefine(refineNegotiablePrice);
 export type CreateClassifiedListingSchemaType = z.infer<typeof CreateClassifiedListingSchema>;
 
-export const UpdateClassifiedListingSchema = CreateClassifiedListingSchema.partial().extend({
-  keptMediaIds: keptMediaIdsField,
-});
+export const UpdateClassifiedListingSchema = CreateClassifiedListingBaseSchema.partial()
+  .extend({
+    keptMediaIds: keptMediaIdsField,
+  })
+  .superRefine((data, ctx) => {
+    if (data.isNegotiable === true) return;
+    if (data.isNegotiable === false) {
+      refineNegotiablePrice({ isNegotiable: false, price: data.price }, ctx);
+    }
+  });
 export type UpdateClassifiedListingSchemaType = z.infer<typeof UpdateClassifiedListingSchema>;
 
 export const ClassifiedFeedQuerySchema = ListingFeedQuerySchema;

@@ -5,6 +5,7 @@ import { validate } from "@/core";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
+import { AdminListingByPhoneQuery } from "@modules/admin/listings/admin-listing-by-phone.dto";
 import { adminClassifiedListingController } from "@modules/admin/classified-listings/admin-classified-listing.controller";
 import {
   AdminClassifiedCreateBody,
@@ -24,6 +25,11 @@ const mediaParamSchema = z.object({
 });
 
 router.get("/", validate({ query: AdminClassifiedListQuery }), adminClassifiedListingController.find);
+router.get(
+  "/by-phone",
+  validate({ query: AdminListingByPhoneQuery }),
+  adminClassifiedListingController.findByOwnerPhone,
+);
 router.post("/", mediaUpload, validate({ body: AdminClassifiedCreateBody }), adminClassifiedListingController.create);
 router.get("/:id", validate({ params: AdminIntIdParamSchema }), adminClassifiedListingController.findOne);
 router.patch(

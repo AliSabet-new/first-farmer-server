@@ -1,1 +1,0 @@
-ALTER TABLE `videos` ADD COLUMN `mp4_url` VARCHAR(1024) NULL AFTER `hls_url`;

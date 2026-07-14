@@ -6,6 +6,7 @@ export const CLASSIFIED_LIST_SELECT = {
   listingType: classifiedListings.listingType,
   price: classifiedListings.price,
   isFixedPrice: classifiedListings.isFixedPrice,
+  isNegotiable: classifiedListings.isNegotiable,
   isExchangeable: classifiedListings.isExchangeable,
   discount: classifiedListings.discount,
   cityId: classifiedListings.cityId,

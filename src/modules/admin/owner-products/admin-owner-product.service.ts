@@ -2,15 +2,17 @@ import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
 
 import { ownerProductRegistrationMedia, ownerProductRegistrations, users } from "@/config";
 import { createError, Errors, patchPayload } from "@/common";
+import { normalizeIranPhone } from "@/common/utils/phone";
 import { DBService, dbServiceInstance } from "@/core";
 import { LocationService, locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { ownerProductServiceInstance } from "@modules/owner-product/owner-product.service";
+import { shouldClearHarvestedAtForProcessStatus } from "@modules/owner-product/owner-product.dto";
 import { videoServiceInstance } from "@modules/video";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { OWNER_PRODUCT_ADMIN_LIST_SELECT } from "@modules/owner-product/owner-product.constants";
-import { fetchOwnerProductMediaList } from "@modules/listing/listing-media.utils";
+import { fetchOwnerProductCoverMap, fetchOwnerProductMediaList } from "@modules/listing/listing-media.utils";
 
 import type {
   AdminOwnerProductCreateBodyType,
@@ -21,6 +23,8 @@ import {
   resolveApprovalRejectReasonPatch,
   resolveApprovalStatusPatch,
 } from "@modules/admin/listings/admin-listing-approval.utils";
+import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
+import { maybeSendAdminListingCreatedSms } from "@modules/admin/listings/admin-listing-sms.utils";
 
 const SORT_MAP = {
   createdAt: ownerProductRegistrations.createdAt,
@@ -86,9 +90,85 @@ export class AdminOwnerProductService {
     return { ...row, media, video, cityName: loc?.cityName ?? null, provinceName: loc?.provinceName ?? null };
   }
 
+  /** Aval-style admin create: show existing products for a phone before unlocking the form. */
+  async findByOwnerPhone(phoneRaw: string) {
+    const phone = normalizeIranPhone(phoneRaw);
+    const [user] = await this.db.instance
+      .select({
+        id: users.id,
+        phone: users.phone,
+        firstName: users.firstName,
+        lastName: users.lastName,
+      })
+      .from(users)
+      .where(and(eq(users.phone, phone), isNull(users.deletedAt)))
+      .limit(1);
+
+    if (!user) {
+      return { user: null, items: [] as Array<Record<string, unknown>> };
+    }
+
+    const rows = await this.db.instance
+      .select({
+        id: ownerProductRegistrations.id,
+        title: ownerProductRegistrations.title,
+        price: ownerProductRegistrations.price,
+        weight: ownerProductRegistrations.weight,
+        status: ownerProductRegistrations.status,
+        approvalStatus: ownerProductRegistrations.approvalStatus,
+        publishedAt: ownerProductRegistrations.publishedAt,
+        createdAt: ownerProductRegistrations.createdAt,
+        cityId: ownerProductRegistrations.cityId,
+        processStatus: ownerProductRegistrations.processStatus,
+      })
+      .from(ownerProductRegistrations)
+      .where(and(eq(ownerProductRegistrations.userId, user.id), isNull(ownerProductRegistrations.deletedAt)))
+      .orderBy(desc(ownerProductRegistrations.createdAt))
+      .limit(50);
+
+    const [labels, covers] = await Promise.all([
+      this.location.getLabelsByCityIds(
+        this.db.instance,
+        rows.map((r) => r.cityId).filter((id): id is number => id != null),
+      ),
+      fetchOwnerProductCoverMap(
+        this.db.instance,
+        rows.map((r) => r.id),
+      ),
+    ]);
+
+    return {
+      user,
+      items: rows.map((row) => {
+        const loc = row.cityId != null ? labels.get(row.cityId) : undefined;
+        return {
+          ...row,
+          coverImage: covers.get(row.id)?.filePath ?? null,
+          cityName: loc?.cityName ?? null,
+          provinceName: loc?.provinceName ?? null,
+        };
+      }),
+    };
+  }
+
   async create(data: AdminOwnerProductCreateBodyType, mediaPaths: string[], actorUserId: number) {
-    const { userId, ...product } = data;
-    return ownerProductServiceInstance.create(userId, product, mediaPaths, actorUserId);
+    const { userId: rawUserId, ownerPhone, ownerFirstName, ownerLastName, sendSms, ...product } = data;
+    const userId = await resolveOrCreateListingOwner(this.db.instance, {
+      userId: rawUserId,
+      ownerPhone,
+      ownerFirstName,
+      ownerLastName,
+    });
+    const created = await ownerProductServiceInstance.create(userId, product, mediaPaths, actorUserId);
+    await maybeSendAdminListingCreatedSms({
+      db: this.db.instance,
+      userId,
+      listingId: created.id,
+      title: created.title ?? product.title,
+      kind: "owner-product",
+      sendSms,
+    });
+    return created;
   }
 
   async update(id: number, data: AdminOwnerProductUpdateBodyType, actorUserId?: number) {
@@ -116,7 +196,12 @@ export class AdminOwnerProductService {
       address: data.address,
       district: data.district,
       plantedAt: data.plantedAt,
-      harvestedAt: data.harvestedAt,
+      harvestedAt:
+        data.processStatus !== undefined &&
+        shouldClearHarvestedAtForProcessStatus(data.processStatus)
+          ? null
+          : data.harvestedAt,
+      processStatus: data.processStatus,
       userId: data.userId,
       approvalStatus: data.approvalStatus,
       approvalRejectReason: rejectReasonPatch,

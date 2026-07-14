@@ -5,169 +5,43 @@
     {
       "idx": 0,
       "version": "5",
-      "when": 1782811990148,
-      "tag": "0000_late_pride",
+      "when": 1784003706068,
+      "tag": "0000_natural_boomer",
       "breakpoints": true
     },
     {
       "idx": 1,
       "version": "5",
-      "when": 1782814149851,
-      "tag": "0001_overconfident_magneto",
+      "when": 1784004958775,
+      "tag": "0001_plain_supreme_intelligence",
       "breakpoints": true
     },
     {
       "idx": 2,
       "version": "5",
-      "when": 1782815000000,
-      "tag": "0002_market_prices",
+      "when": 1784006645966,
+      "tag": "0002_abandoned_absorbing_man",
       "breakpoints": true
     },
     {
       "idx": 3,
       "version": "5",
-      "when": 1782816000000,
-      "tag": "0003_anonymous_analytics",
+      "when": 1784500000000,
+      "tag": "0003_is_negotiable",
       "breakpoints": true
     },
     {
       "idx": 4,
       "version": "5",
-      "when": 1782817000000,
-      "tag": "0004_scale_indexes",
+      "when": 1784501000000,
+      "tag": "0004_notification_dismissals",
       "breakpoints": true
     },
     {
       "idx": 5,
       "version": "5",
-      "when": 1782818000000,
-      "tag": "0005_notifications_align",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "5",
-      "when": 1782819000000,
-      "tag": "0006_locations_align",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "5",
-      "when": 1782820000000,
-      "tag": "0007_listings_enhance",
-      "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "5",
-      "when": 1782821000000,
-      "tag": "0008_events_module",
-      "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "5",
-      "when": 1782822000000,
-      "tag": "0009_support_tickets",
-      "breakpoints": true
-    },
-    {
-      "idx": 10,
-      "version": "5",
-      "when": 1782823000000,
-      "tag": "0010_platform_settings_align",
-      "breakpoints": true
-    },
-    {
-      "idx": 11,
-      "version": "5",
-      "when": 1782824000000,
-      "tag": "0011_listing_promotions",
-      "breakpoints": true
-    },
-    {
-      "idx": 12,
-      "version": "5",
-      "when": 1782825000000,
-      "tag": "0012_listing_reviews",
-      "breakpoints": true
-    },
-    {
-      "idx": 13,
-      "version": "5",
-      "when": 1782826000000,
-      "tag": "0013_blog_domain",
-      "breakpoints": true
-    },
-    {
-      "idx": 14,
-      "version": "5",
-      "when": 1782827000000,
-      "tag": "0014_blog_priority",
-      "breakpoints": true
-    },
-    {
-      "idx": 15,
-      "version": "5",
-      "when": 1782828000000,
-      "tag": "0015_user_profile_settings",
-      "breakpoints": true
-    },
-    {
-      "idx": 16,
-      "version": "5",
-      "when": 1782829000000,
-      "tag": "0016_listing_order_code",
-      "breakpoints": true
-    },
-    {
-      "idx": 17,
-      "version": "5",
-      "when": 1782830000000,
-      "tag": "0017_admin_user_ban_fields",
-      "breakpoints": true
-    },
-    {
-      "idx": 18,
-      "version": "5",
-      "when": 1782831000000,
-      "tag": "0018_category_domains_trimmed",
-      "breakpoints": true
-    },
-    {
-      "idx": 19,
-      "version": "5",
-      "when": 1782832000000,
-      "tag": "0020_listing_reject_reason",
-      "breakpoints": true
-    },
-    {
-      "idx": 20,
-      "version": "5",
-      "when": 1782833000000,
-      "tag": "0021_content_tags_and_video_publish",
-      "breakpoints": true
-    },
-    {
-      "idx": 21,
-      "version": "5",
-      "when": 1782834000000,
-      "tag": "0022_remove_article_category",
-      "breakpoints": true
-    },
-    {
-      "idx": 22,
-      "version": "5",
-      "when": 1782835000000,
-      "tag": "0023_articles_auto_approve",
-      "breakpoints": true
-    },
-    {
-      "idx": 23,
-      "version": "5",
-      "when": 1782836000000,
-      "tag": "0024_listing_reviews_pending",
+      "when": 1784502000000,
+      "tag": "0005_process_status",
       "breakpoints": true
     }
   ]

@@ -68,6 +68,15 @@ import {
   USER_RESPONSE_STATUSES,
   VIDEO_ENTITY_TYPES,
   VIDEO_STATUSES,
+  BUSINESS_PROFILE_STATUSES,
+  SUPPLIER_APPLICATION_STATUSES,
+  PRODUCT_OFFER_STATUSES,
+  MARKETPLACE_REQUEST_KINDS,
+  MARKETPLACE_REQUEST_VISIBILITIES,
+  MARKETPLACE_REQUEST_STATUSES,
+  MARKETPLACE_PROPOSAL_STATUSES,
+  MARKETPLACE_ORDER_STATUSES,
+  OWNER_PRODUCT_PROCESS_STATUSES,
 } from "@/config/schema/enums";
 import {
   bigPk,
@@ -236,6 +245,7 @@ export const classifiedListings = mysqlTable(
     listingType: mysqlEnum("listing_type", LISTING_TYPES).notNull().default("SALE"),
     price: decimal("price", { precision: 15, scale: 2 }),
     isFixedPrice: boolean("is_fixed_price").notNull().default(true),
+    isNegotiable: boolean("is_negotiable").notNull().default(false),
     isExchangeable: boolean("is_exchangeable").notNull().default(false),
     discount: decimal("discount", { precision: 5, scale: 2 }),
     latitude: decimal("latitude", { precision: 10, scale: 7 }),
@@ -301,6 +311,7 @@ export const ownerProductRegistrations = mysqlTable(
     description: text("description"),
     phone: varchar("phone", { length: 20 }),
     orderCode: varchar("order_code", { length: 12 }).notNull(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true }),
     price: decimal("price", { precision: 12, scale: 2 }).notNull().default("0"),
     weight: decimal("weight", { precision: 12, scale: 3 }),
     latitude: decimal("latitude", { precision: 10, scale: 7 }),
@@ -309,7 +320,9 @@ export const ownerProductRegistrations = mysqlTable(
     district: varchar("district", { length: 200 }),
     plantedAt: timestamp("planted_at", { fsp: 3, mode: "date" }),
     harvestedAt: timestamp("harvested_at", { fsp: 3, mode: "date" }),
+    processStatus: mysqlEnum("process_status", OWNER_PRODUCT_PROCESS_STATUSES),
     isFixedPrice: boolean("is_fixed_price").notNull().default(true),
+    isNegotiable: boolean("is_negotiable").notNull().default(false),
     isExchangeable: boolean("is_exchangeable").notNull().default(false),
     discount: decimal("discount", { precision: 5, scale: 2 }),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
@@ -325,11 +338,13 @@ export const ownerProductRegistrations = mysqlTable(
   (t) => [
     index("ix_opr_user_id").on(t.userId),
     index("ix_opr_city_id").on(t.cityId),
+    index("ix_opr_business_id").on(t.businessId),
     index("ix_opr_published_at").on(t.publishedAt),
     ...publishableFeedIndexes("owner_product_registrations", t),
     index("ix_opr_category_feed").on(t.categoryId, t.status, t.approvalStatus),
     index("ix_opr_created_at").on(t.createdAt),
     index("ix_opr_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
+    index("ix_opr_process_status").on(t.processStatus, t.harvestedAt),
     uniqueIndex("uk_opr_order_code").on(t.orderCode),
   ],
 );
@@ -1428,3 +1443,317 @@ export const auditLogs = mysqlTable(
     index("ix_audit_logs_created_at").on(t.createdAt),
   ],
 );
+
+/* ─── Business / supplier marketplace ─────────────────────────────────────── */
+
+export const businessTypes = mysqlTable(
+  "business_types",
+  {
+    id: intPk(),
+    slug: varchar("slug", { length: 64 }).notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    description: text("description"),
+    isActive: boolean("is_active").notNull().default(true),
+    sortOrder: int("sort_order").notNull().default(0),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [
+    uniqueIndex("uk_business_types_slug").on(t.slug),
+    index("ix_business_types_active").on(t.isActive, t.sortOrder),
+  ],
+);
+
+export const supplierApplications = mysqlTable(
+  "supplier_applications",
+  {
+    id: bigPk(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    status: mysqlEnum("status", SUPPLIER_APPLICATION_STATUSES).notNull().default("PENDING"),
+    displayName: varchar("display_name", { length: 200 }).notNull(),
+    description: text("description"),
+    contactPhone: varchar("contact_phone", { length: 20 }).notNull(),
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    capacityNotes: text("capacity_notes"),
+    coverageNotes: text("coverage_notes"),
+    interestTags: json("interest_tags").$type<string[]>().default([]),
+    documents: json("documents")
+      .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number }>>()
+      .notNull()
+      .default([]),
+    rejectReason: text("reject_reason"),
+    reviewedBy: bigint("reviewed_by", { mode: "number", unsigned: true }).references(() => users.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    reviewedAt: timestamp("reviewed_at", { fsp: 3, mode: "date" }),
+    businessProfileId: bigint("business_profile_id", { mode: "number", unsigned: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_supplier_apps_user_id").on(t.userId),
+    index("ix_supplier_apps_status").on(t.status, t.createdAt),
+    index("ix_supplier_apps_city").on(t.cityId),
+  ],
+);
+
+export const businessProfiles = mysqlTable(
+  "business_profiles",
+  {
+    id: bigPk(),
+    ownerUserId: bigint("owner_user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    name: varchar("name", { length: 200 }).notNull(),
+    slug: varchar("slug", { length: 220 }).notNull(),
+    description: text("description"),
+    logoPath: varchar("logo_path", { length: 512 }),
+    contactPhone: varchar("contact_phone", { length: 20 }),
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    capacityNotes: text("capacity_notes"),
+    coverageNotes: text("coverage_notes"),
+    status: mysqlEnum("status", BUSINESS_PROFILE_STATUSES).notNull().default("ACTIVE"),
+    sourceApplicationId: bigint("source_application_id", { mode: "number", unsigned: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_business_profiles_owner").on(t.ownerUserId),
+    uniqueIndex("uk_business_profiles_slug").on(t.slug),
+    index("ix_business_profiles_status").on(t.status, t.deletedAt),
+    index("ix_business_profiles_city").on(t.cityId),
+    foreignKey({
+      columns: [t.sourceApplicationId],
+      foreignColumns: [supplierApplications.id],
+      name: "fk_bp_source_app",
+    }).onDelete("set null").onUpdate("cascade"),
+  ],
+);
+
+export const businessTypeMembers = mysqlTable(
+  "business_type_members",
+  {
+    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
+    typeId: int("type_id", { unsigned: true }).notNull(),
+    createdAt: createdAtCol(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.typeId], name: "pk_business_type_members" }),
+    foreignKey({
+      columns: [t.businessId],
+      foreignColumns: [businessProfiles.id],
+      name: "fk_btm_business",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+    foreignKey({
+      columns: [t.typeId],
+      foreignColumns: [businessTypes.id],
+      name: "fk_btm_type",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+    index("ix_btm_type_id").on(t.typeId),
+  ],
+);
+
+export const catalogProducts = mysqlTable(
+  "catalog_products",
+  {
+    id: intPk(),
+    slug: varchar("slug", { length: 100 }).notNull(),
+    name: varchar("name", { length: 150 }).notNull(),
+    description: text("description"),
+    defaultUnit: mysqlEnum("default_unit", PRICE_UNITS).notNull().default("TON"),
+    sortOrder: int("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [
+    uniqueIndex("uk_catalog_products_slug").on(t.slug),
+    index("ix_catalog_products_active").on(t.isActive, t.sortOrder),
+  ],
+);
+
+export const productOffers = mysqlTable(
+  "product_offers",
+  {
+    id: bigPk(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
+    catalogProductId: int("catalog_product_id", { unsigned: true }).notNull(),
+    title: varchar("title", { length: 255 }),
+    description: text("description"),
+    price: decimal("price", { precision: 15, scale: 2 }).notNull(),
+    unit: mysqlEnum("unit", PRICE_UNITS).notNull().default("TON"),
+    quantityAvailable: decimal("quantity_available", { precision: 15, scale: 2 }),
+    minOrderQty: decimal("min_order_qty", { precision: 15, scale: 2 }),
+    status: mysqlEnum("status", PRODUCT_OFFER_STATUSES).notNull().default("ACTIVE"),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_product_offers_biz_catalog").on(t.businessId, t.catalogProductId),
+    index("ix_product_offers_status").on(t.status, t.deletedAt),
+    index("ix_product_offers_catalog").on(t.catalogProductId),
+    foreignKey({
+      columns: [t.businessId],
+      foreignColumns: [businessProfiles.id],
+      name: "fk_po_business",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+    foreignKey({
+      columns: [t.catalogProductId],
+      foreignColumns: [catalogProducts.id],
+      name: "fk_po_catalog",
+    })
+      .onDelete("restrict")
+      .onUpdate("cascade"),
+  ],
+);
+
+export const marketplaceRequests = mysqlTable(
+  "marketplace_requests",
+  {
+    id: bigPk(),
+    requesterUserId: bigint("requester_user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    kind: mysqlEnum("kind", MARKETPLACE_REQUEST_KINDS).notNull().default("PRODUCT"),
+    visibility: mysqlEnum("visibility", MARKETPLACE_REQUEST_VISIBILITIES).notNull().default("OPEN_BID"),
+    targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }),
+    catalogProductId: int("catalog_product_id", { unsigned: true }),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description"),
+    quantity: decimal("quantity", { precision: 15, scale: 2 }),
+    unit: mysqlEnum("unit", PRICE_UNITS).default("TON"),
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    deadlineAt: timestamp("deadline_at", { fsp: 3, mode: "date" }),
+    status: mysqlEnum("status", MARKETPLACE_REQUEST_STATUSES).notNull().default("OPEN"),
+    acceptedProposalId: bigint("accepted_proposal_id", { mode: "number", unsigned: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_mkt_req_requester").on(t.requesterUserId, t.status),
+    index("ix_mkt_req_visibility_status").on(t.visibility, t.status, t.createdAt),
+    index("ix_mkt_req_target_biz").on(t.targetBusinessId),
+    index("ix_mkt_req_catalog").on(t.catalogProductId),
+    foreignKey({
+      columns: [t.targetBusinessId],
+      foreignColumns: [businessProfiles.id],
+      name: "fk_mkt_req_target_biz",
+    })
+      .onDelete("set null")
+      .onUpdate("cascade"),
+    foreignKey({
+      columns: [t.catalogProductId],
+      foreignColumns: [catalogProducts.id],
+      name: "fk_mkt_req_catalog",
+    })
+      .onDelete("set null")
+      .onUpdate("cascade"),
+  ],
+);
+
+export const marketplaceProposals = mysqlTable(
+  "marketplace_proposals",
+  {
+    id: bigPk(),
+    requestId: bigint("request_id", { mode: "number", unsigned: true }).notNull(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
+    price: decimal("price", { precision: 15, scale: 2 }).notNull(),
+    message: text("message"),
+    deliveryDays: int("delivery_days", { unsigned: true }),
+    availableQty: decimal("available_qty", { precision: 15, scale: 2 }),
+    status: mysqlEnum("status", MARKETPLACE_PROPOSAL_STATUSES).notNull().default("PENDING"),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_mkt_prop_request_biz").on(t.requestId, t.businessId),
+    index("ix_mkt_prop_business").on(t.businessId, t.status),
+    foreignKey({
+      columns: [t.requestId],
+      foreignColumns: [marketplaceRequests.id],
+      name: "fk_mkt_prop_request",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+    foreignKey({
+      columns: [t.businessId],
+      foreignColumns: [businessProfiles.id],
+      name: "fk_mkt_prop_business",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+  ],
+);
+
+export const marketplaceOrders = mysqlTable(
+  "marketplace_orders",
+  {
+    id: bigPk(),
+    requestId: bigint("request_id", { mode: "number", unsigned: true }).notNull(),
+    proposalId: bigint("proposal_id", { mode: "number", unsigned: true }).notNull(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
+    requesterUserId: bigint("requester_user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    agreedPrice: decimal("agreed_price", { precision: 15, scale: 2 }).notNull(),
+    quantity: decimal("quantity", { precision: 15, scale: 2 }),
+    unit: mysqlEnum("unit", PRICE_UNITS),
+    status: mysqlEnum("status", MARKETPLACE_ORDER_STATUSES).notNull().default("PENDING"),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_mkt_orders_request").on(t.requestId),
+    uniqueIndex("uk_mkt_orders_proposal").on(t.proposalId),
+    index("ix_mkt_orders_business").on(t.businessId, t.status),
+    index("ix_mkt_orders_requester").on(t.requesterUserId, t.status),
+    foreignKey({
+      columns: [t.requestId],
+      foreignColumns: [marketplaceRequests.id],
+      name: "fk_mkt_ord_request",
+    })
+      .onDelete("restrict")
+      .onUpdate("cascade"),
+    foreignKey({
+      columns: [t.proposalId],
+      foreignColumns: [marketplaceProposals.id],
+      name: "fk_mkt_ord_proposal",
+    })
+      .onDelete("restrict")
+      .onUpdate("cascade"),
+    foreignKey({
+      columns: [t.businessId],
+      foreignColumns: [businessProfiles.id],
+      name: "fk_mkt_ord_business",
+    })
+      .onDelete("restrict")
+      .onUpdate("cascade"),
+  ],
+);
+
+// Circular FK: supplier_applications.business_profile_id → business_profiles
+// (applied after business_profiles exists; drizzle may emit separate alter).

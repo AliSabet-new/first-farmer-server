@@ -1,11 +1,19 @@
 import { z } from "zod";
 
 import { APPROVAL_STATUSES, STATUSES } from "@/config/schema/enums";
-import { CreateOwnerProductSchema } from "@modules/owner-product/owner-product.dto";
+import {
+  CreateOwnerProductBaseSchema,
+  refineNegotiablePrice,
+  refineProcessStatusHarvestDate,
+} from "@modules/owner-product/owner-product.dto";
 import {
   adminListingRejectReasonField,
   refineAdminListingApproval,
 } from "@modules/admin/listings/admin-listing-approval.dto";
+import {
+  adminListingOwnerCreateFields,
+  refineAdminListingOwner,
+} from "@modules/admin/listings/admin-listing-owner.dto";
 
 const SORTABLE = ["createdAt", "id", "publishedAt", "approvalStatus"] as const;
 
@@ -24,18 +32,32 @@ export const AdminOwnerProductListQuery = z.object({
 
 export const AdminOwnerProductUpdateBody = z
   .object({
-    ...CreateOwnerProductSchema.partial().shape,
+    ...CreateOwnerProductBaseSchema.partial().shape,
     userId: z.coerce.number().int().positive().optional(),
     approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
     approvalRejectReason: adminListingRejectReasonField,
     status: z.enum(STATUSES).optional(),
     publishedAt: z.coerce.date().optional().nullable(),
   })
-  .superRefine(refineAdminListingApproval);
+  .superRefine(refineAdminListingApproval)
+  .superRefine((data, ctx) => {
+    if (data.isNegotiable === true) return;
+    if (data.isNegotiable === false) {
+      refineNegotiablePrice({ isNegotiable: false, price: data.price }, ctx);
+    }
+  })
+  .superRefine((data, ctx) => {
+    if (data.processStatus !== undefined || data.harvestedAt !== undefined) {
+      refineProcessStatusHarvestDate(data, ctx);
+    }
+  });
 
-export const AdminOwnerProductCreateBody = CreateOwnerProductSchema.extend({
-  userId: z.coerce.number().int().positive(),
-});
+export const AdminOwnerProductCreateBody = CreateOwnerProductBaseSchema.extend({
+  ...adminListingOwnerCreateFields,
+})
+  .superRefine(refineNegotiablePrice)
+  .superRefine(refineProcessStatusHarvestDate)
+  .superRefine(refineAdminListingOwner);
 
 export type AdminOwnerProductListQueryType = z.infer<typeof AdminOwnerProductListQuery>;
 export type AdminOwnerProductUpdateBodyType = z.infer<typeof AdminOwnerProductUpdateBody>;

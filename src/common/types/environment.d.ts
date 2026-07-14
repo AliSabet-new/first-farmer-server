@@ -16,6 +16,8 @@ declare global {
       JWT_SECRET?: string;
       NODE_ENV?: "development" | "production" | "test";
       FARAZ_SMS_OTP_PATTERN_ID?: string;
+      FARAZ_SMS_PROP_PATTERN_ID?: string;
+      FARAZ_SMS_ADV_PATTERN_ID?: string;
       FARAZ_SMS_API_KEY?: string;
       FARAZ_SMS_NUMBER1?: string;
       FARAZ_SMS_NUMBER2?: string;

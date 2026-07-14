@@ -1,4 +1,11 @@
-export const ROLES = ["SUPER_ADMIN", "ADMIN", "SELLER", "CUSTOMER", "VERIFIED_CUSTOMER"] as const;
+export const ROLES = [
+  "SUPER_ADMIN",
+  "ADMIN",
+  "SELLER",
+  "CUSTOMER",
+  "VERIFIED_CUSTOMER",
+  "SERVICE_PROVIDER",
+] as const;
 export const STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export const USER_RESPONSE_STATUSES = ["AVAILABLE", "BUSY"] as const;
 export const APPROVAL_STATUSES = ["APPROVED", "PENDING", "REJECTED"] as const;
@@ -31,7 +38,16 @@ export const CONVERSATION_MESSAGE_KINDS = ["TEXT", "SYSTEM", "ATTACHMENT", "LIST
 export const CONVERSATION_NOTIFICATION_LEVELS = ["ALL", "MENTIONS", "NONE"] as const;
 
 export const FOLLOW_STATUSES = ["PENDING", "FOLLOWING", "UNFOLLOWED"] as const;
-export const SAVE_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT", "SERVICE_REQUEST", "FEED_ITEM", "ARTICLE"] as const;
+export const SAVE_ENTITY_TYPES = [
+  "CLASSIFIED",
+  "OWNER_PRODUCT",
+  "SERVICE_REQUEST",
+  "FEED_ITEM",
+  "ARTICLE",
+  "BUSINESS",
+  "PRODUCT_OFFER",
+  "MARKETPLACE_REQUEST",
+] as const;
 export const REPORT_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "DISMISSED"] as const;
 export const REPORT_ENTITY_TYPES = ["LISTING", "FEED_ITEM", "ARTICLE", "MEDIA_ASSET", "REVIEW", "MESSAGE", "USER"] as const;
 
@@ -51,6 +67,9 @@ export const NOTIFICATION_TYPES = [
   "SYSTEM",
   "PROMOTION",
   "MESSAGE",
+  "BUSINESS_APPROVAL",
+  "MARKETPLACE_REQUEST",
+  "MARKETPLACE_PROPOSAL",
 ] as const;
 export const NOTIFICATION_STATUSES = ["UNREAD", "READ"] as const;
 
@@ -65,7 +84,15 @@ export const AUDIT_LOG_CATEGORIES = ["AUTH", "LISTING", "MESSAGE", "ADMIN", "SYS
 export const PRICE_UNITS = ["KG", "TON", "UNIT", "BOX", "BUNCH"] as const;
 export const MARKET_PRICE_SOURCES = ["MANUAL", "IMPORT", "SYSTEM"] as const;
 
-export const SEARCH_EVENT_RESOURCES = ["listings", "classified", "equipment", "feed", "articles", "market_prices"] as const;
+export const SEARCH_EVENT_RESOURCES = [
+  "listings",
+  "classified",
+  "equipment",
+  "feed",
+  "articles",
+  "market_prices",
+  "suppliers",
+] as const;
 
 /** Entities that can be tracked in analytics (views, clicks, etc.). */
 export const TRACKABLE_ENTITY_TYPES = [
@@ -78,6 +105,28 @@ export const TRACKABLE_ENTITY_TYPES = [
   "EVENT",
   "SERVICE_REQUEST",
   "MARKET_HUB",
+  "BUSINESS",
+  "PRODUCT_OFFER",
+  "MARKETPLACE_REQUEST",
+] as const;
+
+/** Business marketplace (supplier vertical + future services). */
+export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
+export const SUPPLIER_APPLICATION_STATUSES = ["PENDING", "APPROVED", "REJECTED"] as const;
+export const PRODUCT_OFFER_STATUSES = ["ACTIVE", "INACTIVE"] as const;
+export const MARKETPLACE_REQUEST_KINDS = ["PRODUCT"] as const;
+export const MARKETPLACE_REQUEST_VISIBILITIES = ["OPEN_BID", "DIRECT"] as const;
+export const MARKETPLACE_REQUEST_STATUSES = ["OPEN", "CLOSED", "CANCELLED", "FULFILLED"] as const;
+export const MARKETPLACE_PROPOSAL_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"] as const;
+export const MARKETPLACE_ORDER_STATUSES = ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"] as const;
+
+/** Owner-product crop / harvest lifecycle (Aval process_status). */
+export const OWNER_PRODUCT_PROCESS_STATUSES = [
+  "BEFORE_HARVEST",
+  "READY_TO_HARVEST",
+  "PRE_SALE",
+  "HARVESTING",
+  "HARVESTED",
 ] as const;
 
 /** @deprecated Use TRACKABLE_ENTITY_TYPES */

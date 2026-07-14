@@ -30,6 +30,12 @@ export class AdminClassifiedListingController {
     res.json(ApiResponse.success(data));
   });
 
+  findByOwnerPhone = catchAsync(async (req, res) => {
+    const { phone } = req.validatedQuery as { phone: string };
+    const data = await this.service.findByOwnerPhone(phone);
+    res.json(ApiResponse.success(data));
+  });
+
   create = catchAsync<AdminClassifiedCreateBodyType>(async (req, res) => {
     const media = this.files.getFilesByField(req, "media").map((f) => f.path);
     const data = await this.service.create(req.body, media, req.userId!);

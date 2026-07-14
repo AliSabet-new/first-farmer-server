@@ -16,6 +16,8 @@ import { adminMarketPriceRoutes } from "@modules/admin/market-prices";
 import { adminVideoRoutes } from "@modules/admin/videos/admin-video.routes";
 import { adminTagRoutes } from "@modules/admin/tags/admin-tag.routes";
 import { adminReviewRoutes } from "@modules/admin/reviews";
+import { adminSupplierApplicationRoutes } from "@modules/admin/supplier-applications";
+import { adminBusinessRoutes } from "@modules/admin/businesses";
 
 const router = Router();
 
@@ -35,5 +37,7 @@ router.use("/platform-settings", adminPlatformSettingsRoutes);
 router.use("/market-prices", adminMarketPriceRoutes);
 router.use("/videos", adminVideoRoutes);
 router.use("/tags", adminTagRoutes);
+router.use("/supplier-applications", adminSupplierApplicationRoutes);
+router.use("/businesses", adminBusinessRoutes);
 
 export { router as adminRoutes };

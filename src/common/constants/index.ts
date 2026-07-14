@@ -5,7 +5,11 @@ export const JWT_ALGORITHM = process.env.JWT_ALGORITHM || "HS256";
 export const SECRET = new TextEncoder().encode(JWT_SECRET);
 
 /** Optional stronger secret for refresh tokens */
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_TOKEN_SECRET || process.env.JWT_SECRET || "";
+const JWT_REFRESH_SECRET =
+  process.env.JWT_REFRESH_TOKEN_SECRET ||
+  process.env.JWT_REFRESH_SECRET ||
+  process.env.JWT_SECRET ||
+  "";
 export const REFRESH_SECRET = new TextEncoder().encode(JWT_REFRESH_SECRET);
 
 /** Optional secret for OTP tokens (e.g. short-lived verify links) */
@@ -46,6 +50,8 @@ export const PORT = process.env.PORT || (4000 as const);
 export const NODE_ENV = process.env.NODE_ENV || "development";
 
 export const FARAZ_SMS_OTP_PATTERN_ID = process.env.FARAZ_SMS_OTP_PATTERN_ID || "";
+export const FARAZ_SMS_PROP_PATTERN_ID = process.env.FARAZ_SMS_PROP_PATTERN_ID || "";
+export const FARAZ_SMS_ADV_PATTERN_ID = process.env.FARAZ_SMS_ADV_PATTERN_ID || "";
 export const FARAZ_SMS_API_KEY = process.env.FARAZ_SMS_API_KEY || "";
 export const FARAZ_SMS_NUMBER1 = process.env.FARAZ_SMS_NUMBER1 || "";
 export const FARAZ_SMS_NUMBER2 = process.env.FARAZ_SMS_NUMBER2 || "";

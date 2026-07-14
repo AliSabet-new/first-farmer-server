@@ -1,0 +1,631 @@
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+
+import {
+  businessProfiles,
+  catalogProducts,
+  marketplaceOrders,
+  marketplaceProposals,
+  marketplaceRequests,
+} from "@/config";
+import { ErrorDefinitions, toDecimalString } from "@/common";
+import { AppError, DBService, dbServiceInstance } from "@/core";
+import { businessServiceInstance } from "@modules/business";
+import { notificationServiceInstance } from "@modules/notification/notification.service";
+
+import type {
+  CreateMarketplaceProposalSchemaType,
+  CreateMarketplaceRequestSchemaType,
+} from "@modules/marketplace/marketplace.dto";
+
+export class MarketplaceService {
+  constructor(private readonly db: DBService) {}
+
+  async createRequest(userId: number, data: CreateMarketplaceRequestSchemaType) {
+    if (data.visibility === "DIRECT") {
+      await this.assertActiveSupplierBusiness(data.targetBusinessId!);
+      await this.assertNotOwnBusiness(userId, data.targetBusinessId!);
+    }
+
+    // Catalog product is optional legacy; Meydan-style RFPs are free-text only.
+    if (data.catalogProductId != null) {
+      const [catalog] = await this.db.instance
+        .select({ id: catalogProducts.id })
+        .from(catalogProducts)
+        .where(and(eq(catalogProducts.id, data.catalogProductId), eq(catalogProducts.isActive, true)))
+        .limit(1);
+
+      if (!catalog) throw new AppError("محصول کاتالوگ یافت نشد.", 404);
+    }
+
+    const [inserted] = await this.db.instance
+      .insert(marketplaceRequests)
+      .values({
+        requesterUserId: userId,
+        visibility: data.visibility,
+        targetBusinessId: data.visibility === "DIRECT" ? data.targetBusinessId! : null,
+        catalogProductId: data.catalogProductId ?? null,
+        title: data.title,
+        description: data.description,
+        quantity: toDecimalString(data.quantity)!,
+        unit: data.unit,
+        provinceId: data.provinceId,
+        cityId: data.cityId,
+        deadlineAt: data.deadlineAt ?? null,
+        status: "OPEN",
+      })
+      .$returningId();
+
+    const request = await this.findRequestById(inserted.id);
+    void this.notifySuppliersOfNewRequest(request, userId);
+    return request;
+  }
+
+  private async notifySuppliersOfNewRequest(
+    request: typeof marketplaceRequests.$inferSelect,
+    requesterUserId: number,
+  ) {
+    const title =
+      request.visibility === "DIRECT" ? "درخواست خرید مستقیم" : "نیازمندی جدید خریداران";
+    const message = `برای «${request.title}» درخواست خرید ثبت شد. می‌توانید پیشنهاد قیمت بدهید.`;
+    const actionUrl = "/profile/business";
+    const metadata = { requestId: request.id, visibility: request.visibility };
+
+    if (request.visibility === "DIRECT" && request.targetBusinessId) {
+      const [business] = await this.db.instance
+        .select({ ownerUserId: businessProfiles.ownerUserId })
+        .from(businessProfiles)
+        .where(eq(businessProfiles.id, request.targetBusinessId))
+        .limit(1);
+
+      if (business && business.ownerUserId !== requesterUserId) {
+        void notificationServiceInstance.createForUser(business.ownerUserId, {
+          type: "MARKETPLACE_REQUEST",
+          title,
+          message,
+          actionUrl,
+          metadata,
+        });
+      }
+      return;
+    }
+
+    const ownerIds = await businessServiceInstance.listActiveSupplierOwnerUserIds(requesterUserId);
+    for (const ownerUserId of ownerIds) {
+      void notificationServiceInstance.createForUser(ownerUserId, {
+        type: "MARKETPLACE_REQUEST",
+        title,
+        message,
+        actionUrl,
+        metadata,
+      });
+    }
+  }
+
+  async listMyRequests(userId: number) {
+    const rows = await this.db.instance
+      .select({
+        request: marketplaceRequests,
+        catalogName: catalogProducts.name,
+      })
+      .from(marketplaceRequests)
+      .leftJoin(catalogProducts, eq(marketplaceRequests.catalogProductId, catalogProducts.id))
+      .where(and(eq(marketplaceRequests.requesterUserId, userId), isNull(marketplaceRequests.deletedAt)))
+      .orderBy(desc(marketplaceRequests.createdAt));
+
+    const requestIds = rows.map((row) => row.request.id);
+    const proposalCounts = new Map<number, number>();
+
+    if (requestIds.length) {
+      const counts = await this.db.instance
+        .select({
+          requestId: marketplaceProposals.requestId,
+          total: sql<number>`count(*)`.mapWith(Number),
+        })
+        .from(marketplaceProposals)
+        .where(
+          and(inArray(marketplaceProposals.requestId, requestIds), isNull(marketplaceProposals.deletedAt)),
+        )
+        .groupBy(marketplaceProposals.requestId);
+
+      for (const row of counts) {
+        proposalCounts.set(row.requestId, row.total);
+      }
+    }
+
+    return rows.map((row) => ({
+      ...row.request,
+      catalogProduct: row.catalogName
+        ? { id: row.request.catalogProductId!, name: row.catalogName }
+        : null,
+      proposalsCount: proposalCounts.get(row.request.id) ?? 0,
+    }));
+  }
+
+  async getRequest(userId: number, id: number) {
+    const request = await this.findRequestById(id);
+    await this.assertCanViewRequest(userId, request);
+    const proposals = await this.listProposals(userId, id);
+    return { ...request, proposals };
+  }
+
+  async listIncomingRequests(userId: number) {
+    const businesses = await businessServiceInstance.listActiveSupplierBusinessesForOwner(userId);
+    if (!businesses.length) {
+      throw new AppError("کسب‌وکار فعال تامین‌کننده یافت نشد.", 403);
+    }
+
+    const businessIds = businesses.map((b) => b.id);
+
+    return this.db.instance
+      .select()
+      .from(marketplaceRequests)
+      .where(
+        and(
+          eq(marketplaceRequests.status, "OPEN"),
+          isNull(marketplaceRequests.deletedAt),
+          ne(marketplaceRequests.requesterUserId, userId),
+          or(
+            eq(marketplaceRequests.visibility, "OPEN_BID"),
+            and(
+              eq(marketplaceRequests.visibility, "DIRECT"),
+              inArray(marketplaceRequests.targetBusinessId, businessIds),
+            ),
+          ),
+        ),
+      )
+      .orderBy(desc(marketplaceRequests.createdAt));
+  }
+
+  async cancelRequest(userId: number, id: number) {
+    const request = await this.findRequestById(id);
+
+    if (request.requesterUserId !== userId) {
+      throw new AppError(...ErrorDefinitions.Http.Forbidden);
+    }
+
+    if (request.status !== "OPEN") {
+      throw new AppError("فقط درخواست‌های باز قابل لغو هستند.", 400);
+    }
+
+    await this.db.instance
+      .update(marketplaceRequests)
+      .set({ status: "CANCELLED" })
+      .where(eq(marketplaceRequests.id, id));
+
+    return this.findRequestById(id);
+  }
+
+  async createProposal(userId: number, requestId: number, data: CreateMarketplaceProposalSchemaType) {
+    const request = await this.findRequestById(requestId);
+    const business = await businessServiceInstance.getActiveSupplierBusinessForOwner(
+      userId,
+      data.businessId,
+    );
+
+    if (!business) {
+      throw new AppError("کسب‌وکار فعال تامین‌کننده یافت نشد.", 403);
+    }
+
+    if (request.requesterUserId === userId) {
+      throw new AppError("نمی‌توانید روی درخواست خودتان پیشنهاد بدهید.", 400);
+    }
+
+    if (request.status !== "OPEN") {
+      throw new AppError("این درخواست دیگر باز نیست.", 400);
+    }
+
+    if (request.visibility === "DIRECT" && request.targetBusinessId !== business.id) {
+      throw new AppError("این درخواست مستقیم برای کسب‌وکار شما نیست.", 403);
+    }
+
+    const [existing] = await this.db.instance
+      .select({ id: marketplaceProposals.id })
+      .from(marketplaceProposals)
+      .where(
+        and(eq(marketplaceProposals.requestId, requestId), eq(marketplaceProposals.businessId, business.id)),
+      )
+      .limit(1);
+
+    if (existing) {
+      throw new AppError("شما قبلاً برای این درخواست پیشنهاد داده‌اید.", 409);
+    }
+
+    const [inserted] = await this.db.instance
+      .insert(marketplaceProposals)
+      .values({
+        requestId,
+        businessId: business.id,
+        price: toDecimalString(data.price)!,
+        message: data.message ?? null,
+        deliveryDays: data.deliveryDays ?? null,
+        availableQty: toDecimalString(data.availableQty) ?? null,
+        status: "PENDING",
+      })
+      .$returningId();
+
+    void notificationServiceInstance.createForUser(request.requesterUserId, {
+      type: "MARKETPLACE_PROPOSAL",
+      title: "پیشنهاد قیمت جدید",
+      message: `برای درخواست «${request.title}» یک پیشنهاد قیمت ثبت شد.`,
+      actionUrl: `/profile/requests/${requestId}`,
+      metadata: { requestId, proposalId: inserted.id, businessId: business.id },
+    });
+
+    return this.findProposalById(inserted.id);
+  }
+
+  async listProposals(userId: number, requestId: number) {
+    const request = await this.findRequestById(requestId);
+    await this.assertCanViewRequest(userId, request);
+
+    const businesses = await businessServiceInstance.listActiveSupplierBusinessesForOwner(userId);
+    const businessIds = businesses.map((b) => b.id);
+    const isRequester = request.requesterUserId === userId;
+
+    const rows = await this.db.instance
+      .select({
+        id: marketplaceProposals.id,
+        requestId: marketplaceProposals.requestId,
+        businessId: marketplaceProposals.businessId,
+        price: marketplaceProposals.price,
+        message: marketplaceProposals.message,
+        deliveryDays: marketplaceProposals.deliveryDays,
+        availableQty: marketplaceProposals.availableQty,
+        status: marketplaceProposals.status,
+        createdAt: marketplaceProposals.createdAt,
+        businessName: businessProfiles.name,
+        businessSlug: businessProfiles.slug,
+      })
+      .from(marketplaceProposals)
+      .innerJoin(businessProfiles, eq(marketplaceProposals.businessId, businessProfiles.id))
+      .where(
+        and(
+          eq(marketplaceProposals.requestId, requestId),
+          isNull(marketplaceProposals.deletedAt),
+          isRequester
+            ? undefined
+            : businessIds.length
+              ? inArray(marketplaceProposals.businessId, businessIds)
+              : eq(marketplaceProposals.businessId, -1),
+        ),
+      )
+      .orderBy(desc(marketplaceProposals.createdAt));
+
+    if (!isRequester && !businessIds.length) {
+      throw new AppError(...ErrorDefinitions.Http.Forbidden);
+    }
+
+    return rows.map((row) => ({
+      id: row.id,
+      requestId: row.requestId,
+      businessId: row.businessId,
+      price: row.price,
+      message: row.message,
+      deliveryDays: row.deliveryDays,
+      availableQty: row.availableQty,
+      status: row.status,
+      createdAt: row.createdAt,
+      business: {
+        id: row.businessId,
+        name: row.businessName,
+        slug: row.businessSlug,
+      },
+    }));
+  }
+
+  async acceptProposal(userId: number, proposalId: number) {
+    const proposal = await this.findProposalById(proposalId);
+    const request = await this.findRequestById(proposal.requestId);
+
+    if (request.requesterUserId !== userId) {
+      throw new AppError(...ErrorDefinitions.Http.Forbidden);
+    }
+
+    if (request.status !== "OPEN") {
+      throw new AppError("این درخواست دیگر باز نیست.", 400);
+    }
+
+    if (proposal.status !== "PENDING") {
+      throw new AppError("این پیشنهاد قابل پذیرش نیست.", 400);
+    }
+
+    return this.db.instance.transaction(async (tx) => {
+      await tx
+        .update(marketplaceProposals)
+        .set({ status: "REJECTED" })
+        .where(
+          and(
+            eq(marketplaceProposals.requestId, proposal.requestId),
+            eq(marketplaceProposals.status, "PENDING"),
+            ne(marketplaceProposals.id, proposalId),
+          ),
+        );
+
+      await tx
+        .update(marketplaceProposals)
+        .set({ status: "ACCEPTED" })
+        .where(eq(marketplaceProposals.id, proposalId));
+
+      await tx
+        .update(marketplaceRequests)
+        .set({ status: "FULFILLED", acceptedProposalId: proposalId })
+        .where(eq(marketplaceRequests.id, proposal.requestId));
+
+      const [insertedOrder] = await tx
+        .insert(marketplaceOrders)
+        .values({
+          requestId: proposal.requestId,
+          proposalId,
+          businessId: proposal.businessId,
+          requesterUserId: userId,
+          agreedPrice: proposal.price,
+          quantity: request.quantity,
+          unit: request.unit,
+          status: "PENDING",
+        })
+        .$returningId();
+
+      const [business] = await tx
+        .select({ ownerUserId: businessProfiles.ownerUserId, name: businessProfiles.name })
+        .from(businessProfiles)
+        .where(eq(businessProfiles.id, proposal.businessId))
+        .limit(1);
+
+      if (business) {
+        void notificationServiceInstance.createForUser(business.ownerUserId, {
+          type: "MARKETPLACE_PROPOSAL",
+          title: "پیشنهاد شما پذیرفته شد",
+          message: `پیشنهاد شما برای درخواست «${request.title}» پذیرفته شد.`,
+          actionUrl: `/profile/orders`,
+          metadata: { orderId: insertedOrder.id, proposalId },
+        });
+      }
+
+      return {
+        orderId: insertedOrder.id,
+        requestId: proposal.requestId,
+        proposalId,
+      };
+    });
+  }
+
+  private async findRequestById(id: number) {
+    const [row] = await this.db.instance
+      .select()
+      .from(marketplaceRequests)
+      .where(and(eq(marketplaceRequests.id, id), isNull(marketplaceRequests.deletedAt)))
+      .limit(1);
+
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    return row;
+  }
+
+  private async findProposalById(id: number) {
+    const [row] = await this.db.instance
+      .select()
+      .from(marketplaceProposals)
+      .where(and(eq(marketplaceProposals.id, id), isNull(marketplaceProposals.deletedAt)))
+      .limit(1);
+
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    return row;
+  }
+
+  private async assertCanViewRequest(
+    userId: number,
+    request: typeof marketplaceRequests.$inferSelect,
+  ) {
+    if (request.requesterUserId === userId) return;
+
+    const businesses = await businessServiceInstance.listActiveSupplierBusinessesForOwner(userId);
+    if (!businesses.length) {
+      throw new AppError(...ErrorDefinitions.Http.Forbidden);
+    }
+
+    if (request.visibility === "DIRECT") {
+      const ownsTarget = businesses.some((b) => b.id === request.targetBusinessId);
+      if (!ownsTarget) {
+        throw new AppError(...ErrorDefinitions.Http.Forbidden);
+      }
+    }
+  }
+
+  private async assertActiveSupplierBusiness(businessId: number) {
+    const [row] = await this.db.instance
+      .select({ id: businessProfiles.id })
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.id, businessId),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!row) throw new AppError("تامین‌کننده هدف یافت نشد یا غیرفعال است.", 404);
+  }
+
+  private async assertNotOwnBusiness(userId: number, businessId: number) {
+    const [row] = await this.db.instance
+      .select({ id: businessProfiles.id })
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.id, businessId),
+          eq(businessProfiles.ownerUserId, userId),
+          isNull(businessProfiles.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (row) {
+      throw new AppError("نمی‌توانید برای کسب‌وکار خودتان درخواست ثبت کنید.", 400);
+    }
+  }
+
+  async listMyOrders(userId: number) {
+    const ownedBusinesses = await this.db.instance
+      .select({ id: businessProfiles.id })
+      .from(businessProfiles)
+      .where(and(eq(businessProfiles.ownerUserId, userId), isNull(businessProfiles.deletedAt)));
+    const businessIds = ownedBusinesses.map((b) => b.id);
+
+    const rows = await this.db.instance
+      .select({
+        order: marketplaceOrders,
+        requestTitle: marketplaceRequests.title,
+        businessName: businessProfiles.name,
+        businessSlug: businessProfiles.slug,
+        businessContactPhone: businessProfiles.contactPhone,
+      })
+      .from(marketplaceOrders)
+      .innerJoin(marketplaceRequests, eq(marketplaceOrders.requestId, marketplaceRequests.id))
+      .innerJoin(businessProfiles, eq(marketplaceOrders.businessId, businessProfiles.id))
+      .where(
+        and(
+          isNull(marketplaceOrders.deletedAt),
+          businessIds.length
+            ? or(
+                eq(marketplaceOrders.requesterUserId, userId),
+                inArray(marketplaceOrders.businessId, businessIds),
+              )
+            : eq(marketplaceOrders.requesterUserId, userId),
+        ),
+      )
+      .orderBy(desc(marketplaceOrders.createdAt));
+
+    return rows.map((row) => ({
+      ...row.order,
+      requestTitle: row.requestTitle,
+      business: {
+        id: row.order.businessId,
+        name: row.businessName,
+        slug: row.businessSlug,
+        contactPhone: row.businessContactPhone,
+      },
+      role: row.order.requesterUserId === userId ? ("BUYER" as const) : ("SUPPLIER" as const),
+    }));
+  }
+
+  async getOrder(userId: number, orderId: number) {
+    const order = await this.findOrderAccessibleByUser(userId, orderId);
+    const [request] = await this.db.instance
+      .select()
+      .from(marketplaceRequests)
+      .where(eq(marketplaceRequests.id, order.requestId))
+      .limit(1);
+    const [business] = await this.db.instance
+      .select({
+        id: businessProfiles.id,
+        name: businessProfiles.name,
+        slug: businessProfiles.slug,
+        contactPhone: businessProfiles.contactPhone,
+      })
+      .from(businessProfiles)
+      .where(eq(businessProfiles.id, order.businessId))
+      .limit(1);
+
+    return {
+      ...order,
+      requestTitle: request?.title ?? null,
+      request,
+      business: business ?? null,
+      role: order.requesterUserId === userId ? ("BUYER" as const) : ("SUPPLIER" as const),
+    };
+  }
+
+  async updateOrderStatus(
+    userId: number,
+    orderId: number,
+    status: "CONFIRMED" | "COMPLETED" | "CANCELLED",
+  ) {
+    const order = await this.findOrderAccessibleByUser(userId, orderId);
+    const isBuyer = order.requesterUserId === userId;
+
+    if (order.status === "COMPLETED" || order.status === "CANCELLED") {
+      throw new AppError("این سفارش قابل تغییر وضعیت نیست.", 400);
+    }
+
+    if (status === "CONFIRMED") {
+      if (isBuyer) throw new AppError("فقط تأمین‌کننده می‌تواند سفارش را تأیید کند.", 403);
+      if (order.status !== "PENDING") throw new AppError("فقط سفارش‌های در انتظار قابل تأیید هستند.", 400);
+    }
+
+    if (status === "COMPLETED") {
+      if (order.status !== "CONFIRMED" && order.status !== "PENDING") {
+        throw new AppError("سفارش در وضعیت مناسب تکمیل نیست.", 400);
+      }
+    }
+
+    if (status === "CANCELLED") {
+      if (order.status === "COMPLETED") {
+        throw new AppError("سفارش تکمیل‌شده قابل لغو نیست.", 400);
+      }
+    }
+
+    await this.db.instance
+      .update(marketplaceOrders)
+      .set({ status })
+      .where(eq(marketplaceOrders.id, orderId));
+
+    const notifyUserId = isBuyer
+      ? (
+          await this.db.instance
+            .select({ ownerUserId: businessProfiles.ownerUserId })
+            .from(businessProfiles)
+            .where(eq(businessProfiles.id, order.businessId))
+            .limit(1)
+        )[0]?.ownerUserId
+      : order.requesterUserId;
+
+    if (notifyUserId) {
+      const labels = {
+        CONFIRMED: "تأیید شد",
+        COMPLETED: "تکمیل شد",
+        CANCELLED: "لغو شد",
+      } as const;
+      void notificationServiceInstance.createForUser(notifyUserId, {
+        type: "MARKETPLACE_PROPOSAL",
+        title: "به‌روزرسانی سفارش",
+        message: `وضعیت سفارش #${orderId} به «${labels[status]}» تغییر کرد.`,
+        actionUrl: `/profile/orders`,
+        metadata: { orderId, status },
+      });
+    }
+
+    return this.getOrder(userId, orderId);
+  }
+
+  private async findOrderAccessibleByUser(userId: number, orderId: number) {
+    const [order] = await this.db.instance
+      .select()
+      .from(marketplaceOrders)
+      .where(and(eq(marketplaceOrders.id, orderId), isNull(marketplaceOrders.deletedAt)))
+      .limit(1);
+
+    if (!order) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    if (order.requesterUserId === userId) return order;
+
+    const [owned] = await this.db.instance
+      .select({ id: businessProfiles.id })
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.id, order.businessId),
+          eq(businessProfiles.ownerUserId, userId),
+          isNull(businessProfiles.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!owned) {
+      throw new AppError(...ErrorDefinitions.Http.Forbidden);
+    }
+
+    return order;
+  }
+}
+
+export const marketplaceServiceInstance = new MarketplaceService(dbServiceInstance);

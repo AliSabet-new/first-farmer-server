@@ -10,6 +10,7 @@ import { PORT } from "@/common";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { conversationServiceInstance } from "@modules/conversation";
 import { videoServiceInstance } from "@modules/video";
+import { startOwnerProductProcessStatusCron } from "@modules/owner-product/owner-product-process-status.cron";
 
 // Create HTTP server
 const httpServer = createServer(app);
@@ -45,6 +46,9 @@ async function bootstrap() {
     const sweep = () => void videoServiceInstance.cleanupOrphans(120).catch(() => {});
     setTimeout(sweep, 60_000); // first pass shortly after boot
     setInterval(sweep, orphanSweepMs);
+
+    // Aval-style harvest status advance (READY_TO_HARVEST / harvest date → HARVESTING).
+    startOwnerProductProcessStatusCron();
   });
 }
 

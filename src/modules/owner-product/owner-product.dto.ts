@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { OWNER_PRODUCT_PROCESS_STATUSES } from "@/config/schema/enums";
 import { iranPhoneSchema } from "@/common/utils/phone";
 
 import {
@@ -11,15 +12,56 @@ import { keptMediaIdsField } from "@modules/listing/listing-update-media.dto";
 
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
 
-export const CreateOwnerProductSchema = z.object({
+export const OwnerProductProcessStatusSchema = z.enum(OWNER_PRODUCT_PROCESS_STATUSES);
+
+export const refineNegotiablePrice = (
+  data: { isNegotiable?: boolean; price?: number | null },
+  ctx: z.RefinementCtx,
+) => {
+  if (data.isNegotiable === true) return;
+  if (!(typeof data.price === "number" && data.price > 0)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["price"],
+      message: "وقتی قیمت توافقی نیست، قیمت باید بیشتر از صفر باشد.",
+    });
+  }
+};
+
+export const refineProcessStatusHarvestDate = (
+  data: {
+    processStatus?: (typeof OWNER_PRODUCT_PROCESS_STATUSES)[number] | null;
+    harvestedAt?: Date | null;
+  },
+  ctx: z.RefinementCtx,
+) => {
+  if (data.processStatus === "BEFORE_HARVEST" && !data.harvestedAt) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["harvestedAt"],
+      message: "برای وضعیت قبل از برداشت، تاریخ برداشت الزامی است.",
+    });
+  }
+};
+
+/** Aval: آماده برداشت / برداشت شده clear harvest date on save. */
+export function shouldClearHarvestedAtForProcessStatus(
+  processStatus?: (typeof OWNER_PRODUCT_PROCESS_STATUSES)[number] | null,
+) {
+  return processStatus === "READY_TO_HARVEST" || processStatus === "HARVESTED";
+}
+
+/** Plain object (no refinements) so admin/update schemas can extend safely on Zod v4. */
+export const CreateOwnerProductBaseSchema = z.object({
   title: z.string().trim().min(3, "عنوان باید حداقل ۳ کاراکتر باشد").max(255),
   description: z.string().trim().max(5000).nullish(),
   phone: iranPhoneSchema,
   categoryId: positiveInt("انتخاب دسته‌بندی الزامی است"),
   cityId: positiveInt("انتخاب شهر الزامی است"),
-  price: z.coerce.number().nonnegative("قیمت نامعتبر است"),
+  price: z.coerce.number().nonnegative("قیمت نامعتبر است").optional().default(0),
   weight: z.coerce.number().positive("وزن باید بیشتر از صفر باشد").nullish(),
   isFixedPrice: z.coerce.boolean().default(true),
+  isNegotiable: z.coerce.boolean().default(false),
   isExchangeable: z.coerce.boolean().default(false),
   discount: z
     .union([z.literal(""), z.null(), z.undefined(), z.coerce.number().min(0).max(100)])
@@ -34,15 +76,36 @@ export const CreateOwnerProductSchema = z.object({
   district: z.string().trim().max(200).optional(),
   plantedAt: z.coerce.date().nullish(),
   harvestedAt: z.coerce.date().nullish(),
+  processStatus: OwnerProductProcessStatusSchema.nullish(),
   /** Optional Arvan VOD video (already uploaded via the video module) to attach on create. */
   videoPublicId: z.string().trim().uuid().optional(),
+  businessId: positiveInt("شناسه کسب‌وکار نامعتبر است").optional(),
 });
 
+export const CreateOwnerProductSchema = CreateOwnerProductBaseSchema.superRefine((data, ctx) => {
+  refineNegotiablePrice(data, ctx);
+  refineProcessStatusHarvestDate(data, ctx);
+});
 export type CreateOwnerProductSchemaType = z.infer<typeof CreateOwnerProductSchema>;
 
-export const UpdateOwnerProductSchema = CreateOwnerProductSchema.partial().extend({
-  keptMediaIds: keptMediaIdsField,
-});
+export const UpdateOwnerProductSchema = CreateOwnerProductBaseSchema.partial()
+  .extend({
+    keptMediaIds: keptMediaIdsField,
+  })
+  .superRefine((data, ctx) => {
+    if (data.isNegotiable === false) {
+      refineNegotiablePrice({ isNegotiable: false, price: data.price }, ctx);
+    }
+    if (data.processStatus !== undefined || data.harvestedAt !== undefined) {
+      refineProcessStatusHarvestDate(
+        {
+          processStatus: data.processStatus,
+          harvestedAt: data.harvestedAt,
+        },
+        ctx,
+      );
+    }
+  });
 export type UpdateOwnerProductSchemaType = z.infer<typeof UpdateOwnerProductSchema>;
 
 export const OwnerProductFeedQuerySchema = ListingFeedQuerySchema.omit({ listingType: true }).extend({

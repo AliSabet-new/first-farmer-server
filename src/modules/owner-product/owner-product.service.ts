@@ -20,6 +20,7 @@ import type {
   OwnerProductMineQuerySchemaType,
   UpdateOwnerProductSchemaType,
 } from "@modules/owner-product/owner-product.dto";
+import { shouldClearHarvestedAtForProcessStatus } from "@modules/owner-product/owner-product.dto";
 import type { CreateOwnerProductReviewSchemaType } from "@modules/owner-product/owner-product-review.dto";
 import {
   fetchOwnerProductCoverMap,
@@ -39,6 +40,7 @@ import {
   publishedWithinWhere,
 } from "@modules/listing/listing-feed.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import { businessServiceInstance } from "@modules/business";
 
 export class OwnerProductService {
   constructor(
@@ -434,7 +436,7 @@ export class OwnerProductService {
   }
 
   async listMine(userId: number, query: OwnerProductMineQuerySchemaType) {
-    const { page, limit, approvalStatus, status } = query;
+    const { page, limit, approvalStatus, status, businessId } = query;
     const offset = page * limit;
 
     const where = and(
@@ -442,6 +444,7 @@ export class OwnerProductService {
       isNull(ownerProductRegistrations.deletedAt),
       approvalStatus ? eq(ownerProductRegistrations.approvalStatus, approvalStatus) : undefined,
       status ? eq(ownerProductRegistrations.status, status) : undefined,
+      businessId != null ? eq(ownerProductRegistrations.businessId, businessId) : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([
@@ -476,27 +479,49 @@ export class OwnerProductService {
 
       const orderCode = await allocateListingOrderCode(tx, "OWNER_PRODUCT");
 
+      let businessId: number | null = null;
+      if (data.businessId != null) {
+        const business = await businessServiceInstance.getActiveSupplierBusinessForOwner(
+          userId,
+          data.businessId,
+          tx,
+        );
+        if (!business) {
+          throw new AppError("کسب‌وکار انتخاب‌شده معتبر نیست یا متعلق به شما نیست.", 400);
+        }
+        businessId = business.id;
+      }
+
       const [inserted] = await tx
         .insert(ownerProductRegistrations)
         .values({
           userId,
+          businessId,
           orderCode,
           title: data.title,
           description: data.description,
           phone: data.phone,
           categoryId: data.categoryId,
           cityId: city.cityId,
-          price: toDecimalString(data.price) ?? "0",
+          price: data.isNegotiable ? "0" : (toDecimalString(data.price) ?? "0"),
           weight: data.weight != null ? toDecimalString(data.weight) : null,
           isFixedPrice: data.isFixedPrice,
+          isNegotiable: data.isNegotiable,
           isExchangeable: data.isExchangeable,
-          discount: data.discount != null ? toDecimalString(data.discount) : null,
+          discount: data.isNegotiable
+            ? null
+            : data.discount != null
+              ? toDecimalString(data.discount)
+              : null,
           latitude: data.latitude != null ? toDecimalString(data.latitude) : null,
           longitude: data.longitude != null ? toDecimalString(data.longitude) : null,
           address: data.address,
           district: data.district,
           plantedAt: data.plantedAt,
-          harvestedAt: data.harvestedAt,
+          harvestedAt: shouldClearHarvestedAtForProcessStatus(data.processStatus)
+            ? null
+            : data.harvestedAt,
+          processStatus: data.processStatus ?? null,
           status: "INACTIVE",
           approvalStatus: "PENDING",
           publishedAt: new Date(),
@@ -547,17 +572,33 @@ export class OwnerProductService {
         phone: data.phone,
         categoryId: data.categoryId,
         cityId,
-        price: data.price !== undefined ? (toDecimalString(data.price) ?? "0") : undefined,
+        price:
+          data.isNegotiable === true
+            ? "0"
+            : data.price !== undefined
+              ? (toDecimalString(data.price) ?? "0")
+              : undefined,
         weight: data.weight !== undefined ? toDecimalString(data.weight) : undefined,
         isFixedPrice: data.isFixedPrice,
+        isNegotiable: data.isNegotiable,
         isExchangeable: data.isExchangeable,
-        discount: data.discount !== undefined ? toDecimalString(data.discount) : undefined,
+        discount:
+          data.isNegotiable === true
+            ? null
+            : data.discount !== undefined
+              ? toDecimalString(data.discount)
+              : undefined,
         latitude: data.latitude !== undefined ? toDecimalString(data.latitude) : undefined,
         longitude: data.longitude !== undefined ? toDecimalString(data.longitude) : undefined,
         address: data.address,
         district: data.district,
         plantedAt: data.plantedAt,
-        harvestedAt: data.harvestedAt,
+        harvestedAt:
+          data.processStatus !== undefined &&
+          shouldClearHarvestedAtForProcessStatus(data.processStatus)
+            ? null
+            : data.harvestedAt,
+        processStatus: data.processStatus,
         approvalStatus: "PENDING" as const,
         approvalRejectReason: null,
       });

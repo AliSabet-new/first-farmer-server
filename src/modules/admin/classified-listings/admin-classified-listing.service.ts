@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
 
 import { categories, classifiedListingMedia, classifiedListings, users } from "@/config";
 import { createError, Errors, patchPayload } from "@/common";
+import { normalizeIranPhone } from "@/common/utils/phone";
 import { DBService, dbServiceInstance } from "@/core";
 import { LocationService, locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
@@ -10,7 +11,7 @@ import { videoServiceInstance } from "@modules/video";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { CLASSIFIED_ADMIN_LIST_SELECT } from "@modules/classified-listing/classified-listing.constants";
-import { fetchClassifiedMediaList } from "@modules/listing/listing-media.utils";
+import { fetchClassifiedCoverMap, fetchClassifiedMediaList } from "@modules/listing/listing-media.utils";
 
 import type {
   AdminClassifiedCreateBodyType,
@@ -21,6 +22,8 @@ import {
   resolveApprovalRejectReasonPatch,
   resolveApprovalStatusPatch,
 } from "@modules/admin/listings/admin-listing-approval.utils";
+import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
+import { maybeSendAdminListingCreatedSms } from "@modules/admin/listings/admin-listing-sms.utils";
 
 const SORT_MAP = {
   createdAt: classifiedListings.createdAt,
@@ -92,9 +95,84 @@ export class AdminClassifiedListingService {
     return { ...row, media, video, cityName: loc?.cityName ?? null, provinceName: loc?.provinceName ?? null };
   }
 
+  /** Aval-style admin create: show existing ads for a phone before unlocking the form. */
+  async findByOwnerPhone(phoneRaw: string) {
+    const phone = normalizeIranPhone(phoneRaw);
+    const [user] = await this.db.instance
+      .select({
+        id: users.id,
+        phone: users.phone,
+        firstName: users.firstName,
+        lastName: users.lastName,
+      })
+      .from(users)
+      .where(and(eq(users.phone, phone), isNull(users.deletedAt)))
+      .limit(1);
+
+    if (!user) {
+      return { user: null, items: [] as Array<Record<string, unknown>> };
+    }
+
+    const rows = await this.db.instance
+      .select({
+        id: classifiedListings.id,
+        title: classifiedListings.title,
+        price: classifiedListings.price,
+        listingType: classifiedListings.listingType,
+        status: classifiedListings.status,
+        approvalStatus: classifiedListings.approvalStatus,
+        publishedAt: classifiedListings.publishedAt,
+        createdAt: classifiedListings.createdAt,
+        cityId: classifiedListings.cityId,
+      })
+      .from(classifiedListings)
+      .where(and(eq(classifiedListings.userId, user.id), isNull(classifiedListings.deletedAt)))
+      .orderBy(desc(classifiedListings.createdAt))
+      .limit(50);
+
+    const [labels, covers] = await Promise.all([
+      this.location.getLabelsByCityIds(
+        this.db.instance,
+        rows.map((r) => r.cityId).filter((id): id is number => id != null),
+      ),
+      fetchClassifiedCoverMap(
+        this.db.instance,
+        rows.map((r) => r.id),
+      ),
+    ]);
+
+    return {
+      user,
+      items: rows.map((row) => {
+        const loc = row.cityId != null ? labels.get(row.cityId) : undefined;
+        return {
+          ...row,
+          coverImage: covers.get(row.id)?.filePath ?? null,
+          cityName: loc?.cityName ?? null,
+          provinceName: loc?.provinceName ?? null,
+        };
+      }),
+    };
+  }
+
   async create(data: AdminClassifiedCreateBodyType, mediaPaths: string[], actorUserId: number) {
-    const { userId, ...listing } = data;
-    return classifiedListingServiceInstance.create(userId, listing, mediaPaths, actorUserId);
+    const { userId: rawUserId, ownerPhone, ownerFirstName, ownerLastName, sendSms, ...listing } = data;
+    const userId = await resolveOrCreateListingOwner(this.db.instance, {
+      userId: rawUserId,
+      ownerPhone,
+      ownerFirstName,
+      ownerLastName,
+    });
+    const created = await classifiedListingServiceInstance.create(userId, listing, mediaPaths, actorUserId);
+    await maybeSendAdminListingCreatedSms({
+      db: this.db.instance,
+      userId,
+      listingId: created.id,
+      title: created.title ?? listing.title,
+      kind: "classified",
+      sendSms,
+    });
+    return created;
   }
 
   async update(id: number, data: AdminClassifiedUpdateBodyType, actorUserId?: number) {

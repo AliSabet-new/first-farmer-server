@@ -2,8 +2,8 @@ import { z } from "zod";
 
 import { VIDEO_UPLOAD_CHANNELS } from "@modules/video/video.constants";
 
-/** 20 MB hard cap for a single video upload session. */
-const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
+/** 80 MB hard cap for a single video upload session. */
+const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
 
 const VIDEO_MIME_PREFIX = "video/";
 

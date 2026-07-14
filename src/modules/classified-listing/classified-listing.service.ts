@@ -465,10 +465,19 @@ export class ClassifiedListingService {
           title: data.title,
           description: data.description,
           listingType: data.listingType,
-          price: data.price != null ? toDecimalString(data.price) : null,
+          price: data.isNegotiable
+            ? null
+            : data.price != null
+              ? toDecimalString(data.price)
+              : null,
           isFixedPrice: data.isFixedPrice,
+          isNegotiable: data.isNegotiable,
           isExchangeable: data.isExchangeable,
-          discount: data.discount != null ? toDecimalString(data.discount) : null,
+          discount: data.isNegotiable
+            ? null
+            : data.discount != null
+              ? toDecimalString(data.discount)
+              : null,
           provinceId: city.provinceId,
           cityId: city.cityId,
           categoryId: data.categoryId,
@@ -533,10 +542,21 @@ export class ClassifiedListingService {
         title: data.title,
         description: data.description,
         listingType: data.listingType,
-        price: data.price != null ? toDecimalString(data.price) : undefined,
+        price:
+          data.isNegotiable === true
+            ? null
+            : data.price != null
+              ? toDecimalString(data.price)
+              : undefined,
         isFixedPrice: data.isFixedPrice,
+        isNegotiable: data.isNegotiable,
         isExchangeable: data.isExchangeable,
-        discount: data.discount != null ? toDecimalString(data.discount) : undefined,
+        discount:
+          data.isNegotiable === true
+            ? null
+            : data.discount != null
+              ? toDecimalString(data.discount)
+              : undefined,
         categoryId: data.categoryId,
         latitude: data.latitude != null ? toDecimalString(data.latitude) : undefined,
         longitude: data.longitude != null ? toDecimalString(data.longitude) : undefined,

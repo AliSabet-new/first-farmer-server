@@ -3,6 +3,10 @@ import { relations } from "drizzle-orm";
 import {
   articles,
   anonymousSessions,
+  businessProfiles,
+  businessTypeMembers,
+  businessTypes,
+  catalogProducts,
   cities,
   classifiedListings,
   eventMedia,
@@ -18,12 +22,17 @@ import {
   marketHubs,
   marketHubTrackedItems,
   marketPriceSnapshots,
+  marketplaceOrders,
+  marketplaceProposals,
+  marketplaceRequests,
   orderItems,
   orders,
   priceCommodities,
   priceCommodityVariants,
+  productOffers,
   products,
   provinces,
+  supplierApplications,
   trackEvents,
   userLegacyIds,
   users,
@@ -31,7 +40,7 @@ import {
   wallets,
 } from "@/config/schema/tables";
 
-export const usersRelations = relations(users, ({ many }) => ({
+export const usersRelations = relations(users, ({ many, one }) => ({
   classifiedListings: many(classifiedListings),
   feedItems: many(feedItems),
   articles: many(articles),
@@ -39,6 +48,8 @@ export const usersRelations = relations(users, ({ many }) => ({
   orders: many(orders),
   wallets: many(wallets),
   legacyIds: many(userLegacyIds),
+  businessProfile: one(businessProfiles),
+  supplierApplications: many(supplierApplications),
 }));
 
 export const userLegacyIdsRelations = relations(userLegacyIds, ({ one }) => ({
@@ -112,4 +123,97 @@ export const ticketsRelations = relations(tickets, ({ one, many }) => ({
 export const ticketMessagesRelations = relations(ticketMessages, ({ one }) => ({
   ticket: one(tickets, { fields: [ticketMessages.ticketId], references: [tickets.id] }),
   sender: one(users, { fields: [ticketMessages.senderId], references: [users.id] }),
+}));
+
+export const businessTypesRelations = relations(businessTypes, ({ many }) => ({
+  members: many(businessTypeMembers),
+}));
+
+export const businessProfilesRelations = relations(businessProfiles, ({ one, many }) => ({
+  owner: one(users, { fields: [businessProfiles.ownerUserId], references: [users.id] }),
+  types: many(businessTypeMembers),
+  productOffers: many(productOffers),
+  proposals: many(marketplaceProposals),
+}));
+
+export const businessTypeMembersRelations = relations(businessTypeMembers, ({ one }) => ({
+  business: one(businessProfiles, {
+    fields: [businessTypeMembers.businessId],
+    references: [businessProfiles.id],
+  }),
+  type: one(businessTypes, {
+    fields: [businessTypeMembers.typeId],
+    references: [businessTypes.id],
+  }),
+}));
+
+export const supplierApplicationsRelations = relations(supplierApplications, ({ one }) => ({
+  user: one(users, { fields: [supplierApplications.userId], references: [users.id] }),
+  businessProfile: one(businessProfiles, {
+    fields: [supplierApplications.businessProfileId],
+    references: [businessProfiles.id],
+  }),
+}));
+
+export const catalogProductsRelations = relations(catalogProducts, ({ many }) => ({
+  offers: many(productOffers),
+  requests: many(marketplaceRequests),
+}));
+
+export const productOffersRelations = relations(productOffers, ({ one }) => ({
+  business: one(businessProfiles, {
+    fields: [productOffers.businessId],
+    references: [businessProfiles.id],
+  }),
+  catalogProduct: one(catalogProducts, {
+    fields: [productOffers.catalogProductId],
+    references: [catalogProducts.id],
+  }),
+}));
+
+export const marketplaceRequestsRelations = relations(marketplaceRequests, ({ one, many }) => ({
+  requester: one(users, {
+    fields: [marketplaceRequests.requesterUserId],
+    references: [users.id],
+  }),
+  targetBusiness: one(businessProfiles, {
+    fields: [marketplaceRequests.targetBusinessId],
+    references: [businessProfiles.id],
+  }),
+  catalogProduct: one(catalogProducts, {
+    fields: [marketplaceRequests.catalogProductId],
+    references: [catalogProducts.id],
+  }),
+  proposals: many(marketplaceProposals),
+  order: one(marketplaceOrders),
+}));
+
+export const marketplaceProposalsRelations = relations(marketplaceProposals, ({ one }) => ({
+  request: one(marketplaceRequests, {
+    fields: [marketplaceProposals.requestId],
+    references: [marketplaceRequests.id],
+  }),
+  business: one(businessProfiles, {
+    fields: [marketplaceProposals.businessId],
+    references: [businessProfiles.id],
+  }),
+}));
+
+export const marketplaceOrdersRelations = relations(marketplaceOrders, ({ one }) => ({
+  request: one(marketplaceRequests, {
+    fields: [marketplaceOrders.requestId],
+    references: [marketplaceRequests.id],
+  }),
+  proposal: one(marketplaceProposals, {
+    fields: [marketplaceOrders.proposalId],
+    references: [marketplaceProposals.id],
+  }),
+  business: one(businessProfiles, {
+    fields: [marketplaceOrders.businessId],
+    references: [businessProfiles.id],
+  }),
+  requester: one(users, {
+    fields: [marketplaceOrders.requesterUserId],
+    references: [users.id],
+  }),
 }));

@@ -29,6 +29,11 @@ import { listingPromotionRoutes } from "@modules/listing-promotion";
 import { walletRoutes } from "@modules/wallet";
 import { videoRoutes } from "@modules/video";
 import { tagRoutes } from "@modules/tag";
+import { supplierApplicationRoutes } from "@modules/supplier-application";
+import { businessRoutes } from "@modules/business";
+import { catalogProductRoutes } from "@modules/catalog-product";
+import { productOfferRoutes } from "@modules/product-offer";
+import { marketplaceRoutes } from "@modules/marketplace";
 
 const rootRouter = Router();
 
@@ -94,6 +99,13 @@ rootRouter.get("/stats/approved-counts", landingControllerInstance.getCounts);
 
 // ─── Official market prices ───────────────────────────────────────────────────
 rootRouter.use("/market-prices", marketPriceRoutes);
+
+// ─── Supplier / business marketplace ─────────────────────────────────────────
+rootRouter.use("/supplier-applications", supplierApplicationRoutes);
+rootRouter.use("/businesses", businessRoutes);
+rootRouter.use("/catalog/products", catalogProductRoutes);
+rootRouter.use("/product-offers", productOfferRoutes);
+rootRouter.use("/marketplace", marketplaceRoutes);
 
 // ─── Conversations (DM + listing chats) ──────────────────────────────────────
 rootRouter.use("/conversations", conversationRoutes);

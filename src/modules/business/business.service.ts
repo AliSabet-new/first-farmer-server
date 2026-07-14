@@ -1,0 +1,528 @@
+import { and, asc, count, desc, eq, exists, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
+
+import {
+  businessProfiles,
+  businessTypeMembers,
+  businessTypes,
+  cities,
+  ownerProductRegistrations,
+  provinces,
+  users,
+} from "@/config";
+import { ErrorDefinitions, patchPayload } from "@/common";
+import { buildPagePagination } from "@/common/dto/pagination-query.dto";
+import type { DbOrTx } from "@/common/types/db.types";
+import { AppError, DBService, dbServiceInstance } from "@/core";
+import { fetchOwnerProductCoverMap } from "@modules/listing/listing-media.utils";
+
+import type {
+  BusinessPublicListQuerySchemaType,
+  UpdateMyBusinessSchemaType,
+} from "@modules/business/business.dto";
+
+const SUPPLIER_TYPE_SLUG = "supplier";
+
+export class BusinessService {
+  constructor(private readonly db: DBService) {}
+
+  async getMine(userId: number) {
+    const profiles = await this.db.instance
+      .select({
+        profile: businessProfiles,
+        cityName: cities.name,
+        provinceName: provinces.name,
+      })
+      .from(businessProfiles)
+      .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
+      .leftJoin(provinces, eq(businessProfiles.provinceId, provinces.id))
+      .where(and(eq(businessProfiles.ownerUserId, userId), isNull(businessProfiles.deletedAt)))
+      .orderBy(desc(businessProfiles.createdAt));
+
+    const businesses = await Promise.all(
+      profiles.map(async (row) => {
+        const [types, productCount] = await Promise.all([
+          this.fetchBusinessTypes(row.profile.id),
+          this.countBusinessProducts(row.profile.id, true),
+        ]);
+        return {
+          ...row.profile,
+          cityName: row.cityName,
+          provinceName: row.provinceName,
+          types,
+          productCount,
+        };
+      }),
+    );
+
+    return { businesses };
+  }
+
+  async getMineById(userId: number, businessId: number) {
+    const profile = await this.findOwnedProfileById(userId, businessId, { required: true });
+    const [[types, productCount], location, products] = await Promise.all([
+      Promise.all([this.fetchBusinessTypes(profile.id), this.countBusinessProducts(profile.id, true)]),
+      this.fetchLocationNames(profile.provinceId, profile.cityId),
+      this.fetchOwnedProducts(profile.id),
+    ]);
+
+    return {
+      ...profile,
+      ...location,
+      types,
+      productCount,
+      products,
+    };
+  }
+
+  async updateMineById(userId: number, businessId: number, data: UpdateMyBusinessSchemaType) {
+    const profile = await this.findOwnedProfileById(userId, businessId, { required: true });
+
+    if (profile.status !== "ACTIVE") {
+      throw new AppError("فقط کسب‌وکارهای فعال قابل ویرایش هستند.", 400);
+    }
+
+    const payload = patchPayload({
+      description: data.description,
+      contactPhone: data.contactPhone,
+      provinceId: data.provinceId,
+      cityId: data.cityId,
+      capacityNotes: data.capacityNotes,
+      coverageNotes: data.coverageNotes,
+    });
+
+    if (Object.keys(payload).length > 0) {
+      await this.db.instance.update(businessProfiles).set(payload).where(eq(businessProfiles.id, profile.id));
+    }
+
+    return this.getMineById(userId, businessId);
+  }
+
+  async listPublicSuppliers(query: BusinessPublicListQuerySchemaType) {
+    const { page, limit, search, provinceId, cityId } = query;
+    const offset = page * limit;
+
+    const supplierFilter = exists(
+      this.db.instance
+        .select({ one: sql`1` })
+        .from(businessTypeMembers)
+        .innerJoin(businessTypes, eq(businessTypeMembers.typeId, businessTypes.id))
+        .where(
+          and(
+            eq(businessTypeMembers.businessId, businessProfiles.id),
+            eq(businessTypes.slug, SUPPLIER_TYPE_SLUG),
+            eq(businessTypes.isActive, true),
+          ),
+        ),
+    );
+
+    const where = and(
+      eq(businessProfiles.status, "ACTIVE"),
+      isNull(businessProfiles.deletedAt),
+      supplierFilter,
+      cityId ? eq(businessProfiles.cityId, cityId) : undefined,
+      provinceId ? eq(cities.provinceId, provinceId) : undefined,
+      search
+        ? or(
+            like(users.firstName, `%${search}%`),
+            like(users.lastName, `%${search}%`),
+            like(users.phone, `%${search}%`),
+            like(businessProfiles.description, `%${search}%`),
+          )
+        : undefined,
+    );
+
+    const baseQuery = this.db.instance
+      .select({
+        id: businessProfiles.id,
+        ownerUserId: businessProfiles.ownerUserId,
+        name: businessProfiles.name,
+        slug: businessProfiles.slug,
+        description: businessProfiles.description,
+        logoPath: businessProfiles.logoPath,
+        contactPhone: businessProfiles.contactPhone,
+        provinceId: businessProfiles.provinceId,
+        cityId: businessProfiles.cityId,
+        capacityNotes: businessProfiles.capacityNotes,
+        coverageNotes: businessProfiles.coverageNotes,
+        status: businessProfiles.status,
+        createdAt: businessProfiles.createdAt,
+        cityName: cities.name,
+        provinceName: provinces.name,
+        ownerFirstName: users.firstName,
+        ownerLastName: users.lastName,
+        ownerPhone: users.phone,
+        ownerAvatar: users.avatar,
+        ownerIsVerified: users.isVerified,
+      })
+      .from(businessProfiles)
+      .innerJoin(users, eq(businessProfiles.ownerUserId, users.id))
+      .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
+      .leftJoin(provinces, eq(businessProfiles.provinceId, provinces.id))
+      .where(where)
+      .orderBy(desc(businessProfiles.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    const countQuery = this.db.instance
+      .select({ total: count() })
+      .from(businessProfiles)
+      .innerJoin(users, eq(businessProfiles.ownerUserId, users.id))
+      .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
+      .where(where);
+
+    const [rows, [{ total }]] = await Promise.all([baseQuery, countQuery]);
+    const productsByBusiness = await this.fetchProductsPreview(rows.map((row) => row.id));
+
+    return {
+      data: rows.map((row) => {
+        const ownerDisplayName =
+          `${row.ownerFirstName ?? ""} ${row.ownerLastName ?? ""}`.trim() ||
+          row.ownerPhone ||
+          row.name;
+        const productsEntry = productsByBusiness.get(row.id);
+
+        return {
+          id: row.id,
+          ownerUserId: row.ownerUserId,
+          slug: row.slug,
+          description: row.description,
+          contactPhone: row.contactPhone,
+          provinceId: row.provinceId,
+          cityId: row.cityId,
+          cityName: row.cityName,
+          provinceName: row.provinceName,
+          capacityNotes: row.capacityNotes,
+          coverageNotes: row.coverageNotes,
+          status: row.status,
+          createdAt: row.createdAt,
+          name: ownerDisplayName,
+          logoPath: row.ownerAvatar || row.logoPath,
+          owner: {
+            id: row.ownerUserId,
+            firstName: row.ownerFirstName,
+            lastName: row.ownerLastName,
+            phone: row.ownerPhone,
+            avatar: row.ownerAvatar,
+            isVerified: row.ownerIsVerified,
+          },
+          products: productsEntry?.items ?? [],
+          productsCount: productsEntry?.count ?? 0,
+        };
+      }),
+      pagination: buildPagePagination(page, limit, total),
+    };
+  }
+
+  async getPublicBySlug(slug: string) {
+    const [row] = await this.db.instance
+      .select({
+        profile: businessProfiles,
+        cityName: cities.name,
+        provinceName: provinces.name,
+        ownerFirstName: users.firstName,
+        ownerLastName: users.lastName,
+        ownerPhone: users.phone,
+        ownerAvatar: users.avatar,
+        ownerIsVerified: users.isVerified,
+      })
+      .from(businessProfiles)
+      .innerJoin(users, eq(businessProfiles.ownerUserId, users.id))
+      .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
+      .leftJoin(provinces, eq(businessProfiles.provinceId, provinces.id))
+      .where(
+        and(
+          eq(businessProfiles.slug, slug),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const profile = row.profile;
+    const ownerDisplayName =
+      `${row.ownerFirstName ?? ""} ${row.ownerLastName ?? ""}`.trim() ||
+      row.ownerPhone ||
+      profile.name;
+
+    const [types, productsEntry] = await Promise.all([
+      this.fetchBusinessTypes(profile.id),
+      this.fetchProductsPreview([profile.id]),
+    ]);
+    const productsMeta = productsEntry.get(profile.id);
+
+    return {
+      ...profile,
+      name: ownerDisplayName,
+      logoPath: row.ownerAvatar || profile.logoPath,
+      cityName: row.cityName,
+      provinceName: row.provinceName,
+      owner: {
+        id: profile.ownerUserId,
+        firstName: row.ownerFirstName,
+        lastName: row.ownerLastName,
+        phone: row.ownerPhone,
+        avatar: row.ownerAvatar,
+        isVerified: row.ownerIsVerified,
+      },
+      types,
+      products: productsMeta?.items ?? [],
+      productsCount: productsMeta?.count ?? 0,
+    };
+  }
+
+  async getActiveSupplierBusinessForOwner(userId: number, businessId?: number, tx: DbOrTx = this.db.instance) {
+    const rows = await this.listActiveSupplierBusinessesForOwner(userId, tx);
+    if (businessId != null) {
+      return rows.find((row) => row.id === businessId) ?? null;
+    }
+    return rows[0] ?? null;
+  }
+
+  async listActiveSupplierBusinessesForOwner(userId: number, tx: DbOrTx = this.db.instance) {
+    const supplierFilter = exists(
+      tx
+        .select({ one: sql`1` })
+        .from(businessTypeMembers)
+        .innerJoin(businessTypes, eq(businessTypeMembers.typeId, businessTypes.id))
+        .where(
+          and(
+            eq(businessTypeMembers.businessId, businessProfiles.id),
+            eq(businessTypes.slug, SUPPLIER_TYPE_SLUG),
+          ),
+        ),
+    );
+
+    const rows = await tx
+      .select({ profile: businessProfiles })
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.ownerUserId, userId),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          supplierFilter,
+        ),
+      )
+      .orderBy(asc(businessProfiles.createdAt));
+
+    return rows.map((row) => row.profile);
+  }
+
+  /** Distinct owner user IDs of ACTIVE supplier-type businesses (for open-bid fanout). */
+  async listActiveSupplierOwnerUserIds(excludeUserId?: number, tx: DbOrTx = this.db.instance) {
+    const supplierFilter = exists(
+      tx
+        .select({ one: sql`1` })
+        .from(businessTypeMembers)
+        .innerJoin(businessTypes, eq(businessTypeMembers.typeId, businessTypes.id))
+        .where(
+          and(
+            eq(businessTypeMembers.businessId, businessProfiles.id),
+            eq(businessTypes.slug, SUPPLIER_TYPE_SLUG),
+          ),
+        ),
+    );
+
+    const rows = await tx
+      .selectDistinct({ ownerUserId: businessProfiles.ownerUserId })
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          supplierFilter,
+          excludeUserId != null ? ne(businessProfiles.ownerUserId, excludeUserId) : undefined,
+        ),
+      );
+
+    return rows.map((row) => row.ownerUserId);
+  }
+
+  private async countBusinessProducts(businessId: number, includePending = false) {
+    const [{ productCount }] = await this.db.instance
+      .select({ productCount: count() })
+      .from(ownerProductRegistrations)
+      .where(
+        and(
+          eq(ownerProductRegistrations.businessId, businessId),
+          isNull(ownerProductRegistrations.deletedAt),
+          includePending
+            ? undefined
+            : and(
+                eq(ownerProductRegistrations.status, "ACTIVE"),
+                eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
+              ),
+        ),
+      );
+
+    return productCount;
+  }
+
+  private async fetchOwnedProducts(businessId: number) {
+    const rows = await this.db.instance
+      .select({
+        id: ownerProductRegistrations.id,
+        title: ownerProductRegistrations.title,
+        price: ownerProductRegistrations.price,
+        status: ownerProductRegistrations.status,
+        approvalStatus: ownerProductRegistrations.approvalStatus,
+        cityName: cities.name,
+        createdAt: ownerProductRegistrations.createdAt,
+      })
+      .from(ownerProductRegistrations)
+      .leftJoin(cities, eq(ownerProductRegistrations.cityId, cities.id))
+      .where(
+        and(eq(ownerProductRegistrations.businessId, businessId), isNull(ownerProductRegistrations.deletedAt)),
+      )
+      .orderBy(desc(ownerProductRegistrations.createdAt))
+      .limit(50);
+
+    const covers = await fetchOwnerProductCoverMap(
+      this.db.instance,
+      rows.map((row) => row.id),
+    );
+
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title ?? "بدون عنوان",
+      price: row.price,
+      status: row.status,
+      approvalStatus: row.approvalStatus,
+      cityName: row.cityName,
+      coverImage: covers.get(row.id)?.filePath ?? null,
+      createdAt: row.createdAt,
+    }));
+  }
+
+  private async fetchLocationNames(provinceId: number | null, cityId: number | null) {
+    const [[city], [province]] = await Promise.all([
+      cityId
+        ? this.db.instance
+            .select({ name: cities.name })
+            .from(cities)
+            .where(eq(cities.id, cityId))
+            .limit(1)
+        : Promise.resolve([] as Array<{ name: string }>),
+      provinceId
+        ? this.db.instance
+            .select({ name: provinces.name })
+            .from(provinces)
+            .where(eq(provinces.id, provinceId))
+            .limit(1)
+        : Promise.resolve([] as Array<{ name: string }>),
+    ]);
+
+    return {
+      cityName: city?.name ?? null,
+      provinceName: province?.name ?? null,
+    };
+  }
+
+  private async fetchProductsPreview(businessIds: number[]) {
+    const map = new Map<
+      number,
+      {
+        count: number;
+        items: Array<{
+          id: number;
+          title: string;
+          price: string;
+          coverImage?: string | null;
+          cityName?: string | null;
+        }>;
+      }
+    >();
+
+    if (!businessIds.length) return map;
+
+    const rows = await this.db.instance
+      .select({
+        id: ownerProductRegistrations.id,
+        businessId: ownerProductRegistrations.businessId,
+        title: ownerProductRegistrations.title,
+        price: ownerProductRegistrations.price,
+        cityName: cities.name,
+      })
+      .from(ownerProductRegistrations)
+      .leftJoin(cities, eq(ownerProductRegistrations.cityId, cities.id))
+      .where(
+        and(
+          inArray(ownerProductRegistrations.businessId, businessIds),
+          eq(ownerProductRegistrations.status, "ACTIVE"),
+          eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
+          isNull(ownerProductRegistrations.deletedAt),
+        ),
+      )
+      .orderBy(desc(ownerProductRegistrations.publishedAt));
+
+    const covers = await fetchOwnerProductCoverMap(
+      this.db.instance,
+      rows.map((row) => row.id),
+    );
+
+    for (const row of rows) {
+      if (row.businessId == null) continue;
+      const entry = map.get(row.businessId) ?? { count: 0, items: [] };
+      entry.count += 1;
+      if (entry.items.length < 4) {
+        const cover = covers.get(row.id);
+        entry.items.push({
+          id: row.id,
+          title: row.title ?? "بدون عنوان",
+          price: row.price,
+          coverImage: cover?.filePath ?? null,
+          cityName: row.cityName ?? null,
+        });
+      }
+      map.set(row.businessId, entry);
+    }
+
+    return map;
+  }
+
+  private async findOwnedProfileById(
+    userId: number,
+    businessId: number,
+    opts: { required: true },
+  ): Promise<typeof businessProfiles.$inferSelect>;
+  private async findOwnedProfileById(
+    userId: number,
+    businessId: number,
+    opts: { required: false },
+  ): Promise<typeof businessProfiles.$inferSelect | null>;
+  private async findOwnedProfileById(userId: number, businessId: number, opts: { required: boolean }) {
+    const [row] = await this.db.instance
+      .select()
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.id, businessId),
+          eq(businessProfiles.ownerUserId, userId),
+          isNull(businessProfiles.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!row) {
+      if (opts.required) throw new AppError("پروفایل کسب‌وکار یافت نشد.", 404);
+      return null;
+    }
+    return row;
+  }
+
+  private async fetchBusinessTypes(businessId: number) {
+    return this.db.instance
+      .select({
+        id: businessTypes.id,
+        slug: businessTypes.slug,
+        name: businessTypes.name,
+      })
+      .from(businessTypeMembers)
+      .innerJoin(businessTypes, eq(businessTypeMembers.typeId, businessTypes.id))
+      .where(eq(businessTypeMembers.businessId, businessId));
+  }
+}
+
+export const businessServiceInstance = new BusinessService(dbServiceInstance);

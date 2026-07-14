@@ -31,6 +31,23 @@ function loadJournal(migrationsDir: string) {
   return journal.entries;
 }
 
+/** MySQL errors that mean the object is already in sync — safe to skip for re-runs. */
+function isAlreadyAppliedError(error: unknown): boolean {
+  const err = error as { errno?: number; code?: string; message?: string };
+  const code = err.errno ?? err.code;
+  // ER_TABLE_EXISTS_ERROR, ER_DUP_FIELDNAME, ER_DUP_KEYNAME, ER_FK_DUP_NAME,
+  // ER_CANT_DROP_FIELD_OR_KEY (already gone), ER_DUP_ENTRY on migration insert rarely
+  const skippable = new Set([1050, 1060, 1061, 1091, 1826, "ER_TABLE_EXISTS_ERROR", "ER_DUP_FIELDNAME", "ER_DUP_KEYNAME"]);
+  if (code != null && skippable.has(code)) return true;
+  const msg = String(err.message ?? "");
+  return (
+    /already exists/i.test(msg) ||
+    /Duplicate column/i.test(msg) ||
+    /Duplicate key name/i.test(msg) ||
+    /Duplicate foreign key/i.test(msg)
+  );
+}
+
 async function main() {
   const migrationsDir = join(process.cwd(), "src", "config");
   const url = resolveDatabaseUrl();
@@ -42,13 +59,28 @@ async function main() {
     CREATE TABLE IF NOT EXISTS __drizzle_migrations (
       id BIGINT PRIMARY KEY AUTO_INCREMENT,
       hash TEXT NOT NULL,
-      created_at BIGINT
+      created_at BIGINT,
+      tag VARCHAR(255) NULL
     )
   `);
 
-  const [appliedRows] = await conn.query("SELECT id, hash, created_at FROM __drizzle_migrations");
-  const applied = appliedRows as Array<{ id: number; hash: string; created_at: number | null }>;
+  // Older DBs may lack `tag` — add it if missing.
+  try {
+    await conn.query("ALTER TABLE __drizzle_migrations ADD COLUMN tag VARCHAR(255) NULL");
+  } catch (error) {
+    if (!isAlreadyAppliedError(error)) {
+      // ignore unknown column add failures that aren't "already exists"
+      const msg = String((error as { message?: string }).message ?? "");
+      if (!/Duplicate column/i.test(msg)) {
+        // keep going; tag is optional helper
+      }
+    }
+  }
+
+  const [appliedRows] = await conn.query("SELECT id, hash, created_at, tag FROM __drizzle_migrations");
+  const applied = appliedRows as Array<{ id: number; hash: string; created_at: number | null; tag: string | null }>;
   const appliedHashes = new Set(applied.map((row) => row.hash));
+  const appliedTags = new Set(applied.map((row) => row.tag).filter(Boolean) as string[]);
 
   const entries = loadJournal(migrationsDir);
   console.log(`Found ${entries.length} journal entries, ${applied.length} already applied`);
@@ -58,7 +90,7 @@ async function main() {
     const sql = readFileSync(sqlPath, "utf8");
     const hash = createHash("sha256").update(sql).digest("hex");
 
-    if (appliedHashes.has(hash)) {
+    if (appliedHashes.has(hash) || appliedTags.has(entry.tag)) {
       console.log(`skip  ${entry.tag}`);
       continue;
     }
@@ -69,12 +101,28 @@ async function main() {
       .map((part) => part.trim())
       .filter(Boolean);
 
+    let appliedCount = 0;
+    let skippedCount = 0;
+
     try {
       for (const statement of statements) {
-        await conn.query(statement);
+        try {
+          await conn.query(statement);
+          appliedCount += 1;
+        } catch (error) {
+          if (isAlreadyAppliedError(error)) {
+            skippedCount += 1;
+            continue;
+          }
+          throw error;
+        }
       }
-      await conn.query("INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)", [hash, entry.when]);
-      console.log(`ok    ${entry.tag} (${statements.length} statements)`);
+      await conn.query("INSERT INTO __drizzle_migrations (hash, created_at, tag) VALUES (?, ?, ?)", [
+        hash,
+        entry.when,
+        entry.tag,
+      ]);
+      console.log(`ok    ${entry.tag} (${appliedCount} applied, ${skippedCount} already-present)`);
     } catch (error) {
       console.error(`\nFAILED on ${entry.tag}`);
       console.error(error);
@@ -83,7 +131,6 @@ async function main() {
     }
   }
 
-  // Warn about orphan sql files not in journal
   const sqlFiles = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql"));
   const journalTags = new Set(entries.map((entry) => `${entry.tag}.sql`));
   const orphans = sqlFiles.filter((name) => !journalTags.has(name));
