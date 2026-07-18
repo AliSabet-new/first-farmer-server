@@ -68,7 +68,13 @@ export class EventService {
     const now = new Date();
 
     const rows = await this.db.instance
-      .select(EVENT_LIST_SELECT)
+      .select({
+        id: events.id,
+        title: events.title,
+        slug: events.slug,
+        startsAt: events.startsAt,
+        location: events.location,
+      })
       .from(events)
       .where(
         and(

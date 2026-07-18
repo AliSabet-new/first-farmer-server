@@ -15,30 +15,44 @@ import { marketPriceServiceInstance } from "@modules/market-price/market-price.s
 import { userServiceInstance } from "@modules/user/user.service";
 
 import type { LandingMapMarkersQueryType, LandingQuerySchemaType } from "@modules/landing/landing.dto";
+import {
+  slimLandingAd,
+  slimLandingBanner,
+  slimLandingCounts,
+  slimLandingEvent,
+  slimLandingMarketPrice,
+  slimLandingNews,
+  slimLandingOwnerProduct,
+  slimLandingShortcut,
+  slimLandingSpecialSale,
+} from "@modules/landing/landing.mappers";
 
 export class LandingService {
   async getHome(query: LandingQuerySchemaType) {
-    const [bannersSetting, counts, classifiedListings, ownerProducts, articles, events, marketPrices] = await Promise.all([
-      platformSettingsServiceInstance.get("landing_banners"),
-      this.getCounts(),
-      classifiedListingServiceInstance.listRecentForLanding(query.classifiedLimit),
-      ownerProductServiceInstance.listRecentForLanding(query.ownerProductLimit),
-      articleServiceInstance.listFeed({ page: 0, limit: query.articleLimit, sort: "newest" }),
-      eventServiceInstance.listUpcoming({ page: 0, limit: query.eventLimit }),
-      marketPriceServiceInstance.listLanding({
-        hubLimit: query.hubLimit,
-        itemsPerHub: query.itemsPerHub,
-      }),
-    ]);
+    const [bannersSetting, counts, classifiedListings, ownerProducts, articles, events, marketPrices] =
+      await Promise.all([
+        platformSettingsServiceInstance.get("landing_banners"),
+        this.getCounts(),
+        classifiedListingServiceInstance.listRecentForLanding(query.classifiedLimit),
+        ownerProductServiceInstance.listRecentForLanding(query.ownerProductLimit),
+        articleServiceInstance.listRecentForLanding(query.articleLimit),
+        eventServiceInstance.listRecentForLanding(query.eventLimit),
+        marketPriceServiceInstance.listLanding({
+          hubLimit: query.hubLimit,
+          itemsPerHub: query.itemsPerHub,
+        }),
+      ]);
 
     return {
-      banners: filterActiveLandingBanners(bannersSetting.items),
+      banners: filterActiveLandingBanners(bannersSetting.items).map(slimLandingBanner),
       counts,
-      marketPrices,
-      ownerProducts,
-      classifiedListings,
-      articles: articles.data,
-      events: events.data,
+      marketPrices: {
+        items: (marketPrices.items ?? []).map(slimLandingMarketPrice),
+      },
+      ownerProducts: ownerProducts.map(slimLandingOwnerProduct),
+      classifiedListings: classifiedListings.map(slimLandingAd),
+      articles: articles.map(slimLandingNews),
+      events: events.map(slimLandingEvent),
     };
   }
 
@@ -49,20 +63,12 @@ export class LandingService {
       userServiceInstance.countActivePublic(),
     ]);
 
-    return {
-      classifiedListings,
-      ownerProducts,
-      activeUsers,
-      /** @deprecated use classifiedListings */
-      advertisements: classifiedListings,
-      /** @deprecated use ownerProducts */
-      properties: ownerProducts,
-    };
+    return slimLandingCounts({ classifiedListings, ownerProducts, activeUsers });
   }
 
   async getBanners() {
     const setting = await platformSettingsServiceInstance.get("landing_banners");
-    return filterActiveLandingBanners(setting.items);
+    return filterActiveLandingBanners(setting.items).map(slimLandingBanner);
   }
 
   async getPromoBanners() {
@@ -76,18 +82,23 @@ export class LandingService {
   }
 
   async getMarketPrices() {
-    return marketPriceServiceInstance.listLanding();
+    const data = await marketPriceServiceInstance.listLanding();
+    return {
+      items: (data.items ?? []).map(slimLandingMarketPrice),
+    };
   }
 
   async getOwnerProducts(limit = 8) {
+    const items = await ownerProductServiceInstance.listRecentForLanding(limit);
     return {
-      items: await ownerProductServiceInstance.listRecentForLanding(limit),
+      items: items.map(slimLandingOwnerProduct),
     };
   }
 
   async getAds(limit = 8) {
+    const items = await classifiedListingServiceInstance.listRecentForLanding(limit);
     return {
-      items: await classifiedListingServiceInstance.listRecentForLanding(limit),
+      items: items.map(slimLandingAd),
     };
   }
 
@@ -116,14 +127,18 @@ export class LandingService {
   }
 
   async getServices() {
-    const [setting, counts] = await Promise.all([platformSettingsServiceInstance.get("landing_services"), this.getCounts()]);
+    const [setting, counts] = await Promise.all([
+      platformSettingsServiceInstance.get("landing_services"),
+      this.getCounts(),
+    ]);
 
-    const items = filterActiveLandingShortcuts(setting.items).map((item) => this.attachShortcutCount(item, counts));
+    const items = filterActiveLandingShortcuts(setting.items)
+      .map((item) => this.attachShortcutCount(item, counts))
+      .map(slimLandingShortcut);
 
     return {
       title: setting.title,
       items,
-      counts,
     };
   }
 
@@ -132,19 +147,21 @@ export class LandingService {
 
     return {
       title: setting.title,
-      items: filterActiveLandingShortcuts(setting.items),
+      items: filterActiveLandingShortcuts(setting.items).map(slimLandingShortcut),
     };
   }
 
   async getNews(limit = 8) {
+    const items = await articleServiceInstance.listRecentForLanding(limit);
     return {
-      items: await articleServiceInstance.listRecentForLanding(limit),
+      items: items.map(slimLandingNews),
     };
   }
 
   async getEvents(limit = 4) {
+    const items = await eventServiceInstance.listRecentForLanding(limit);
     return {
-      items: await eventServiceInstance.listRecentForLanding(limit),
+      items: items.map(slimLandingEvent),
     };
   }
 
@@ -156,8 +173,8 @@ export class LandingService {
 
     return {
       items: [
-        ...classifiedItems.map((item) => ({ ...item, entityType: "CLASSIFIED" as const })),
-        ...ownerProductItems.map((item) => ({ ...item, entityType: "OWNER_PRODUCT" as const })),
+        ...classifiedItems.map((item) => slimLandingSpecialSale(item, "CLASSIFIED")),
+        ...ownerProductItems.map((item) => slimLandingSpecialSale(item, "OWNER_PRODUCT")),
       ]
         .sort((a, b) => {
           const aUntil = a.promotionUntil ? new Date(a.promotionUntil).getTime() : 0;
@@ -168,7 +185,10 @@ export class LandingService {
     };
   }
 
-  private attachShortcutCount(item: LandingShortcutItem, counts: Awaited<ReturnType<LandingService["getCounts"]>>) {
+  private attachShortcutCount(
+    item: LandingShortcutItem,
+    counts: Awaited<ReturnType<LandingService["getCounts"]>>,
+  ) {
     if (!item.countKey) return { ...item, count: null };
 
     return {

@@ -1,12 +1,15 @@
-import { and, asc, count, desc, eq, exists, inArray, isNull, like, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, avg, count, desc, eq, exists, inArray, isNull, like, lte, ne, or, sql } from "drizzle-orm";
 
 import {
   businessProfiles,
   businessTypeMembers,
   businessTypes,
   cities,
+  listingReviews,
+  marketplaceOrders,
   ownerProductRegistrations,
   provinces,
+  supplierApplications,
   users,
 } from "@/config";
 import { ErrorDefinitions, patchPayload } from "@/common";
@@ -246,9 +249,12 @@ export class BusinessService {
       row.ownerPhone ||
       profile.name;
 
-    const [types, productsEntry] = await Promise.all([
+    const [types, productsEntry, stats, interestTags, recentReviews] = await Promise.all([
       this.fetchBusinessTypes(profile.id),
-      this.fetchProductsPreview([profile.id]),
+      this.fetchProductsPreview([profile.id], 12),
+      this.fetchTrustStats(profile.id),
+      this.fetchInterestTags(profile.sourceApplicationId),
+      this.fetchRecentProductReviews(profile.id, 10),
     ]);
     const productsMeta = productsEntry.get(profile.id);
 
@@ -269,7 +275,133 @@ export class BusinessService {
       types,
       products: productsMeta?.items ?? [],
       productsCount: productsMeta?.count ?? 0,
+      stats,
+      interestTags,
+      recentReviews,
     };
+  }
+
+  /** Aggregated trust signals shown on the public supplier profile. */
+  private async fetchTrustStats(businessId: number) {
+    const activeProductFilter = and(
+      eq(ownerProductRegistrations.businessId, businessId),
+      eq(ownerProductRegistrations.status, "ACTIVE"),
+      eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
+      isNull(ownerProductRegistrations.deletedAt),
+    );
+
+    const reviewsQuery = this.db.instance
+      .select({
+        reviewsCount: count(),
+        averageScore: avg(listingReviews.score),
+      })
+      .from(listingReviews)
+      .innerJoin(
+        ownerProductRegistrations,
+        eq(listingReviews.entityId, ownerProductRegistrations.id),
+      )
+      .where(
+        and(
+          eq(listingReviews.entityType, "OWNER_PRODUCT"),
+          eq(listingReviews.approvalStatus, "APPROVED"),
+          isNull(listingReviews.deletedAt),
+          isNull(listingReviews.replyToId),
+          sql`${listingReviews.score} IS NOT NULL AND ${listingReviews.score} > 0`,
+          activeProductFilter,
+        ),
+      );
+
+    const ordersQuery = this.db.instance
+      .select({ completedOrders: count() })
+      .from(marketplaceOrders)
+      .where(
+        and(
+          eq(marketplaceOrders.businessId, businessId),
+          inArray(marketplaceOrders.status, ["CONFIRMED", "COMPLETED"]),
+        ),
+      );
+
+    const viewsQuery = this.db.instance
+      .select({ totalViews: sql<number>`COALESCE(SUM(${ownerProductRegistrations.viewCount}), 0)` })
+      .from(ownerProductRegistrations)
+      .where(activeProductFilter);
+
+    const [[reviewRow], [orderRow], [viewsRow]] = await Promise.all([
+      reviewsQuery,
+      ordersQuery,
+      viewsQuery,
+    ]);
+
+    const averageScoreRaw = reviewRow?.averageScore != null ? Number(reviewRow.averageScore) : null;
+
+    return {
+      reviewsCount: reviewRow?.reviewsCount ?? 0,
+      averageScore:
+        averageScoreRaw != null && Number.isFinite(averageScoreRaw)
+          ? Math.round(averageScoreRaw * 10) / 10
+          : null,
+      completedOrders: orderRow?.completedOrders ?? 0,
+      totalViews: Number(viewsRow?.totalViews ?? 0),
+    };
+  }
+
+  /** Supply-interest tags captured on the original supplier application. */
+  private async fetchInterestTags(sourceApplicationId: number | null) {
+    if (!sourceApplicationId) return [] as string[];
+
+    const [row] = await this.db.instance
+      .select({ interestTags: supplierApplications.interestTags })
+      .from(supplierApplications)
+      .where(eq(supplierApplications.id, sourceApplicationId))
+      .limit(1);
+
+    const tags = row?.interestTags;
+    if (!Array.isArray(tags)) return [] as string[];
+    return tags.filter((tag): tag is string => typeof tag === "string" && tag.trim().length > 0);
+  }
+
+  /** Latest approved buyer reviews across this supplier's products. */
+  private async fetchRecentProductReviews(businessId: number, limit = 3) {
+    const rows = await this.db.instance
+      .select({
+        id: listingReviews.id,
+        score: listingReviews.score,
+        body: listingReviews.body,
+        createdAt: listingReviews.createdAt,
+        productId: ownerProductRegistrations.id,
+        productTitle: ownerProductRegistrations.title,
+        reviewerFirstName: users.firstName,
+        reviewerLastName: users.lastName,
+      })
+      .from(listingReviews)
+      .innerJoin(
+        ownerProductRegistrations,
+        eq(listingReviews.entityId, ownerProductRegistrations.id),
+      )
+      .innerJoin(users, eq(users.id, listingReviews.userId))
+      .where(
+        and(
+          eq(listingReviews.entityType, "OWNER_PRODUCT"),
+          eq(listingReviews.approvalStatus, "APPROVED"),
+          isNull(listingReviews.deletedAt),
+          isNull(listingReviews.replyToId),
+          eq(ownerProductRegistrations.businessId, businessId),
+          isNull(ownerProductRegistrations.deletedAt),
+        ),
+      )
+      .orderBy(desc(listingReviews.createdAt))
+      .limit(limit);
+
+    return rows.map((row) => ({
+      id: row.id,
+      score: row.score,
+      body: row.body,
+      createdAt: row.createdAt,
+      productId: row.productId,
+      productTitle: row.productTitle,
+      reviewerName:
+        `${row.reviewerFirstName ?? ""} ${row.reviewerLastName ?? ""}`.trim() || "کاربر میدان",
+    }));
   }
 
   async getActiveSupplierBusinessForOwner(userId: number, businessId?: number, tx: DbOrTx = this.db.instance) {
@@ -420,7 +552,7 @@ export class BusinessService {
     };
   }
 
-  private async fetchProductsPreview(businessIds: number[]) {
+  private async fetchProductsPreview(businessIds: number[], itemsLimit = 4) {
     const map = new Map<
       number,
       {
@@ -470,7 +602,7 @@ export class BusinessService {
       if (row.businessId == null) continue;
       const entry = map.get(row.businessId) ?? { count: 0, items: [] };
       entry.count += 1;
-      if (entry.items.length < 4) {
+      if (entry.items.length < itemsLimit) {
         const cover = covers.get(row.id);
         entry.items.push({
           id: row.id,

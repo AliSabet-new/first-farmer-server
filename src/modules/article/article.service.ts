@@ -68,20 +68,16 @@ export class ArticleService {
     );
 
     const rows = await this.db.instance
-      .select(ARTICLE_LIST_SELECT)
+      .select({
+        id: articles.id,
+        title: articles.title,
+      })
       .from(articles)
       .where(where)
       .orderBy(desc(articles.publishedAt), desc(articles.id))
       .limit(limit);
 
-    const tagMap = await tagServiceInstance.getTagsForArticles(rows.map((row) => row.id));
-
-    return rows
-      .filter((row) => Boolean(row.coverImagePath?.trim()))
-      .map((row) => ({
-        ...row,
-        tags: tagMap.get(row.id) ?? [],
-      }));
+    return rows.filter((row) => Boolean(row.title?.trim()));
   }
 
   async getPublicById(id: number) {
