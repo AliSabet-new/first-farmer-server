@@ -6,6 +6,7 @@ export const EVENT_LIST_SELECT = {
   slug: events.slug,
   startsAt: events.startsAt,
   endsAt: events.endsAt,
+  publishedAt: events.publishedAt,
   location: events.location,
   description: events.description,
   category: events.category,

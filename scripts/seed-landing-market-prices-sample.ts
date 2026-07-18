@@ -253,10 +253,10 @@ async function seedLandingMarketPricesSample() {
 
   const hubIds = hubs.map((hub) => hub.id);
   const landingConfig = {
-    hubIds,
+    hubIds: [] as number[],
     itemsPerHub: 4,
     featuredOnly: true,
-    childCommoditiesOnly: true,
+    childCommoditiesOnly: false,
     maxTotalItems: 12,
   };
 

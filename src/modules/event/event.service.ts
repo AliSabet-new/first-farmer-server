@@ -1,4 +1,4 @@
-import { and, asc, count, eq, exists, gt, isNull, or } from "drizzle-orm";
+import { and, asc, count, eq, exists, gt, isNull, lte, or } from "drizzle-orm";
 
 import { eventMedia, events } from "@/config";
 import { ErrorDefinitions } from "@/common";
@@ -19,6 +19,11 @@ export class EventService {
     );
   }
 
+  /** Visible when publish time is null (legacy) or already reached. */
+  private buildPublishedWhere(now: Date) {
+    return or(isNull(events.publishedAt), lte(events.publishedAt, now));
+  }
+
   async listUpcoming(query: EventListQuerySchemaType) {
     const { page, limit, category } = query;
     const offset = page * limit;
@@ -26,6 +31,7 @@ export class EventService {
 
     const where = and(
       isNull(events.deletedAt),
+      this.buildPublishedWhere(now),
       this.buildNotEndedWhere(now),
       category ? eq(events.category, category) : undefined,
     );
@@ -67,6 +73,7 @@ export class EventService {
       .where(
         and(
           isNull(events.deletedAt),
+          this.buildPublishedWhere(now),
           this.buildNotEndedWhere(now),
           exists(
             this.db.instance
@@ -99,10 +106,11 @@ export class EventService {
   }
 
   async getPublic(id: number) {
+    const now = new Date();
     const [row] = await this.db.instance
       .select(EVENT_DETAIL_SELECT)
       .from(events)
-      .where(and(eq(events.id, id), isNull(events.deletedAt)))
+      .where(and(eq(events.id, id), isNull(events.deletedAt), this.buildPublishedWhere(now)))
       .limit(1);
 
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);

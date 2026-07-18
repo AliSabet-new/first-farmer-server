@@ -11,6 +11,7 @@ import { videoServiceInstance } from "@modules/video";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { CLASSIFIED_ADMIN_LIST_SELECT } from "@modules/classified-listing/classified-listing.constants";
+import { resolveSanitizedListingAttributes } from "@modules/category/category-attribute-fields.resolver";
 import { fetchClassifiedCoverMap, fetchClassifiedMediaList } from "@modules/listing/listing-media.utils";
 
 import type {
@@ -164,6 +165,16 @@ export class AdminClassifiedListingService {
       ownerLastName,
     });
     const created = await classifiedListingServiceInstance.create(userId, listing, mediaPaths, actorUserId);
+    // Admin create is publishing pipeline: approve/activate; respect scheduled publishedAt.
+    await this.db.instance
+      .update(classifiedListings)
+      .set({
+        approvalStatus: "APPROVED",
+        status: "ACTIVE",
+        publishedAt: listing.publishedAt ?? created.publishedAt ?? new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(classifiedListings.id, created.id));
     await maybeSendAdminListingCreatedSms({
       db: this.db.instance,
       userId,
@@ -172,7 +183,7 @@ export class AdminClassifiedListingService {
       kind: "classified",
       sendSms,
     });
-    return created;
+    return this.findOne(created.id);
   }
 
   async update(id: number, data: AdminClassifiedUpdateBodyType, actorUserId?: number) {
@@ -184,16 +195,51 @@ export class AdminClassifiedListingService {
     );
     const statusPatch = resolveApprovalStatusPatch(data.approvalStatus, data.status);
 
+    let attributesPatch: Record<string, unknown> | null | undefined = data.attributes;
+    if (data.attributes !== undefined || data.categoryId != null) {
+      const [current] = await this.db.instance
+        .select({
+          categoryId: classifiedListings.categoryId,
+          attributes: classifiedListings.attributes,
+        })
+        .from(classifiedListings)
+        .where(eq(classifiedListings.id, id))
+        .limit(1);
+
+      const categoryId = data.categoryId ?? current?.categoryId;
+      if (categoryId != null) {
+        attributesPatch = await resolveSanitizedListingAttributes(this.db.instance, {
+          domain: "CLASSIFIED",
+          categoryId,
+          attributes: data.attributes,
+          existingAttributes: current?.attributes as Record<string, unknown> | null,
+        });
+      }
+    }
+
     const payload = patchPayload({
       title: data.title,
       description: data.description,
       listingType: data.listingType,
-      price: data.price != null ? String(data.price) : undefined,
+      price:
+        data.isNegotiable === true
+          ? null
+          : data.price != null
+            ? String(data.price)
+            : undefined,
       isFixedPrice: data.isFixedPrice,
+      isNegotiable: data.isNegotiable,
       isExchangeable: data.isExchangeable,
-      discount: data.discount != null ? String(data.discount) : undefined,
+      discount:
+        data.isNegotiable === true
+          ? null
+          : data.discount != null
+            ? String(data.discount)
+            : data.isNegotiable === false
+              ? null
+              : undefined,
       contactPhone: data.contactPhone,
-      attributes: data.attributes,
+      attributes: attributesPatch,
       provinceId: data.provinceId,
       cityId: data.cityId,
       categoryId: data.categoryId,

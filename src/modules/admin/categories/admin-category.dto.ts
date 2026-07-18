@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { CATEGORY_DOMAINS, STATUSES } from "@/config/schema/enums";
+import { categoryAttributeFieldsInput } from "@modules/category/category-attribute-fields.utils";
 
 const SORTABLE = ["createdAt", "id", "name", "sortOrder", "domain"] as const;
 
@@ -24,6 +25,7 @@ const categoryFields = {
   status: z.enum(STATUSES).optional(),
   sortOrder: z.coerce.number().int().min(0).optional(),
   clearIcon: z.coerce.boolean().optional(),
+  attributeFields: categoryAttributeFieldsInput,
 };
 
 export const AdminCategoryCreateBody = z.object(categoryFields);
@@ -36,6 +38,7 @@ export const AdminCategoryUpdateBody = z
     status: z.enum(STATUSES).optional(),
     sortOrder: z.coerce.number().int().min(0).optional(),
     clearIcon: z.coerce.boolean().optional(),
+    attributeFields: categoryAttributeFieldsInput,
   });
 
 export type AdminCategoryListQueryType = z.infer<typeof AdminCategoryListQuery>;

@@ -16,6 +16,8 @@ export const AdminEventBody = z.object({
   title: z.string().trim().min(3, "عنوان باید حداقل ۳ کاراکتر باشد").max(255),
   startsAt: z.coerce.date(),
   endsAt: z.coerce.date().optional().nullable(),
+  /** Schedule go-live; omitted = publish immediately. */
+  publishedAt: z.coerce.date().optional().nullable(),
   location: z.string().trim().max(255).optional().nullable(),
   description: z.string().trim().max(10000).optional().nullable(),
   executor: z.string().trim().max(255).optional().nullable(),

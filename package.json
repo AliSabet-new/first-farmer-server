@@ -12,6 +12,7 @@
     "db:generate": "bun x drizzle-kit generate",
     "db:seed": "bun scripts/seed-reference.ts",
     "db:seed:categories": "bun scripts/seed-classified-categories.ts",
+    "db:seed:category-attrs": "bun scripts/seed-category-attribute-fields.ts",
     "db:seed:business": "bun scripts/seed-business-foundation.ts",
     "db:seed:notification": "bun scripts/seed-notification-public.ts",
     "db:seed:channel": "bun scripts/seed-official-channel.ts",

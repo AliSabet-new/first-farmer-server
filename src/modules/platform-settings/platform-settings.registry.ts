@@ -230,9 +230,10 @@ export const LandingMarketPricesSettingsSchema = z.object({
   /** Empty = all active hubs ordered by sortOrder */
   hubIds: z.array(z.coerce.number().int().positive()).default([]),
   itemsPerHub: z.coerce.number().int().min(1).max(20).default(4),
+  /** Admin «نمایش در لندینگ» gate — only featured tracked items appear */
   featuredOnly: z.coerce.boolean().default(true),
-  /** Match avalkeshavarz-4: only child commodities (parentId set) on landing carousel */
-  childCommoditiesOnly: z.coerce.boolean().default(true),
+  /** Admin commodities are usually roots; keep false unless you maintain parent/child trees */
+  childCommoditiesOnly: z.coerce.boolean().default(false),
   maxTotalItems: z.coerce.number().int().min(1).max(50).default(12),
 });
 

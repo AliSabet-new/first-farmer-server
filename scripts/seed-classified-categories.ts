@@ -128,20 +128,26 @@ const classifiedCategoryTree: SeedCategoryNode[] = [
 
 const toSeedSlug = (slug: string) => `${SEED_SLUG_PREFIX}${slug}`;
 
-async function findCategoryBySlug(slug: string) {
+type SeedDomain = "CLASSIFIED" | "OWNER_PRODUCT";
+
+async function findCategoryBySlug(domain: SeedDomain, slug: string) {
   const [row] = await db
     .select({ id: categories.id })
     .from(categories)
-    .where(and(eq(categories.domain, "CLASSIFIED"), eq(categories.slug, slug)))
+    .where(and(eq(categories.domain, domain), eq(categories.slug, slug)))
     .limit(1);
 
   return row?.id ?? null;
 }
 
-async function upsertCategoryNode(node: SeedCategoryNode, parentId: number | null): Promise<number> {
+async function upsertCategoryNode(
+  domain: SeedDomain,
+  node: SeedCategoryNode,
+  parentId: number | null,
+): Promise<number> {
   const slug = toSeedSlug(node.slug);
 
-  const existingId = await findCategoryBySlug(slug);
+  const existingId = await findCategoryBySlug(domain, slug);
   if (existingId) {
     await db
       .update(categories)
@@ -158,7 +164,7 @@ async function upsertCategoryNode(node: SeedCategoryNode, parentId: number | nul
 
     if (node.children?.length) {
       for (const child of node.children) {
-        await upsertCategoryNode(child, categoryId);
+        await upsertCategoryNode(domain, child, categoryId);
       }
     }
 
@@ -168,7 +174,7 @@ async function upsertCategoryNode(node: SeedCategoryNode, parentId: number | nul
   const [inserted] = await db
     .insert(categories)
     .values({
-      domain: "CLASSIFIED",
+      domain,
       parentId,
       name: node.name,
       slug,
@@ -179,18 +185,18 @@ async function upsertCategoryNode(node: SeedCategoryNode, parentId: number | nul
 
   if (node.children?.length) {
     for (const child of node.children) {
-      await upsertCategoryNode(child, inserted.id);
+      await upsertCategoryNode(domain, child, inserted.id);
     }
   }
 
   return inserted.id;
 }
 
-async function clearSeedCategories() {
+async function clearSeedCategories(domain: SeedDomain) {
   const rows = await db
     .select({ id: categories.id, parentId: categories.parentId })
     .from(categories)
-    .where(and(eq(categories.domain, "CLASSIFIED"), like(categories.slug, `${SEED_SLUG_PREFIX}%`)));
+    .where(and(eq(categories.domain, domain), like(categories.slug, `${SEED_SLUG_PREFIX}%`)));
 
   if (rows.length === 0) return 0;
 
@@ -242,30 +248,34 @@ function countNodes(nodes: SeedCategoryNode[]): number {
 
 async function seedClassifiedCategories() {
   const reset = process.argv.includes("--reset");
+  const domains: SeedDomain[] = ["CLASSIFIED", "OWNER_PRODUCT"];
 
-  if (reset) {
-    const removed = await clearSeedCategories();
-    if (removed > 0) {
-      console.log(`Cleared ${removed} previous seed-classified categories.`);
+  for (const domain of domains) {
+    if (reset) {
+      const removed = await clearSeedCategories(domain);
+      if (removed > 0) {
+        console.log(`Cleared ${removed} previous seed categories for ${domain}.`);
+      }
     }
+
+    let inserted = 0;
+    let updated = 0;
+
+    for (const root of classifiedCategoryTree) {
+      const slug = toSeedSlug(root.slug);
+      const existed = Boolean(await findCategoryBySlug(domain, slug));
+      await upsertCategoryNode(domain, root, null);
+      if (existed) updated += 1;
+      else inserted += 1;
+    }
+
+    const total = countNodes(classifiedCategoryTree);
+    console.log(
+      `Seeded ${domain} categories: ${total} nodes (${inserted} new roots, ${updated} updated roots).`,
+    );
   }
 
-  let inserted = 0;
-  let updated = 0;
-
-  for (const root of classifiedCategoryTree) {
-    const slug = toSeedSlug(root.slug);
-    const existed = Boolean(await findCategoryBySlug(slug));
-    await upsertCategoryNode(root, null);
-    if (existed) updated += 1;
-    else inserted += 1;
-  }
-
-  const total = countNodes(classifiedCategoryTree);
-  console.log(
-    `Seeded CLASSIFIED categories: ${total} nodes (${inserted} new roots, ${updated} updated roots).`,
-  );
-  console.log("Use GET /api/v1/categories/tree?domain=CLASSIFIED to verify.");
+  console.log("Use GET /api/v1/categories/tree?domain=CLASSIFIED|OWNER_PRODUCT to verify.");
 }
 
 seedClassifiedCategories()

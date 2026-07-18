@@ -214,6 +214,7 @@ export const categories = mysqlTable(
     icon: varchar("icon", { length: 500 }),
     sortOrder: int("sort_order").notNull().default(0),
     status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
+    attributeFields: json("attribute_fields"),
     ...timestamps(),
   },
   (t) => [
@@ -321,6 +322,7 @@ export const ownerProductRegistrations = mysqlTable(
     plantedAt: timestamp("planted_at", { fsp: 3, mode: "date" }),
     harvestedAt: timestamp("harvested_at", { fsp: 3, mode: "date" }),
     processStatus: mysqlEnum("process_status", OWNER_PRODUCT_PROCESS_STATUSES),
+    attributes: json("attributes"),
     isFixedPrice: boolean("is_fixed_price").notNull().default(true),
     isNegotiable: boolean("is_negotiable").notNull().default(false),
     isExchangeable: boolean("is_exchangeable").notNull().default(false),
@@ -598,14 +600,14 @@ export const articleTags = mysqlTable(
 export const contentReactions = mysqlTable(
   "content_reactions",
   {
-    id: bigPk(),
-    entityType: mysqlEnum("entity_type", CONTENT_ENTITY_TYPES).notNull(),
-    entityId: bigint("entity_id", { mode: "number", unsigned: true }).notNull(),
+  id: bigPk(),
+  entityType: mysqlEnum("entity_type", CONTENT_ENTITY_TYPES).notNull(),
+  entityId: bigint("entity_id", { mode: "number", unsigned: true }).notNull(),
     userId: bigint("user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    reactionType: varchar("reaction_type", { length: 32 }).notNull().default("LIKE"),
-    ...timestamps(),
+  reactionType: varchar("reaction_type", { length: 32 }).notNull().default("LIKE"),
+  ...timestamps(),
   },
   (t) => [
     uniqueIndex("uk_content_reactions_user_entity").on(t.userId, t.entityType, t.entityId),
@@ -616,16 +618,16 @@ export const contentReactions = mysqlTable(
 export const contentComments = mysqlTable(
   "content_comments",
   {
-    id: bigPk(),
-    entityType: mysqlEnum("entity_type", CONTENT_ENTITY_TYPES).notNull(),
-    entityId: bigint("entity_id", { mode: "number", unsigned: true }).notNull(),
+  id: bigPk(),
+  entityType: mysqlEnum("entity_type", CONTENT_ENTITY_TYPES).notNull(),
+  entityId: bigint("entity_id", { mode: "number", unsigned: true }).notNull(),
     userId: bigint("user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    body: text("body").notNull(),
-    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
-    replyToId: bigint("reply_to_id", { mode: "number", unsigned: true }),
-    ...timestamps(),
+  body: text("body").notNull(),
+  approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
+  replyToId: bigint("reply_to_id", { mode: "number", unsigned: true }),
+  ...timestamps(),
   },
   (t) => [
     index("ix_content_comments_entity").on(t.entityType, t.entityId, t.createdAt),
@@ -638,26 +640,26 @@ export const contentComments = mysqlTable(
 export const conversations = mysqlTable(
   "conversations",
   {
-    id: bigPk(),
-    publicId: char("public_id", { length: 36 }).notNull(),
-    kind: mysqlEnum("kind", CONVERSATION_KINDS).notNull().default("DIRECT"),
-    title: varchar("title", { length: 255 }),
-    avatarPath: varchar("avatar_path", { length: 512 }),
-    contextType: mysqlEnum("context_type", CONVERSATION_CONTEXT_TYPES).notNull().default("NONE"),
-    contextId: bigint("context_id", { mode: "number", unsigned: true }),
+  id: bigPk(),
+  publicId: char("public_id", { length: 36 }).notNull(),
+  kind: mysqlEnum("kind", CONVERSATION_KINDS).notNull().default("DIRECT"),
+  title: varchar("title", { length: 255 }),
+  avatarPath: varchar("avatar_path", { length: 512 }),
+  contextType: mysqlEnum("context_type", CONVERSATION_CONTEXT_TYPES).notNull().default("NONE"),
+  contextId: bigint("context_id", { mode: "number", unsigned: true }),
     createdByUserId: bigint("created_by_user_id", { mode: "number", unsigned: true }).references(() => users.id, {
       onDelete: "set null",
       onUpdate: "cascade",
     }),
-    lastMessageId: bigint("last_message_id", { mode: "number", unsigned: true }),
-    lastMessageAt: timestamp("last_message_at", { fsp: 3, mode: "date" }),
-    lastMessagePreview: varchar("last_message_preview", { length: 255 }),
-    memberCount: int("member_count", { unsigned: true }).notNull().default(0),
-    messageCount: bigint("message_count", { mode: "number", unsigned: true }).notNull().default(0),
-    isActive: boolean("is_active").notNull().default(true),
-    createdAt: createdAtCol(),
-    updatedAt: updatedAtCol(),
-    archivedAt: timestamp("archived_at", { fsp: 3, mode: "date" }),
+  lastMessageId: bigint("last_message_id", { mode: "number", unsigned: true }),
+  lastMessageAt: timestamp("last_message_at", { fsp: 3, mode: "date" }),
+  lastMessagePreview: varchar("last_message_preview", { length: 255 }),
+  memberCount: int("member_count", { unsigned: true }).notNull().default(0),
+  messageCount: bigint("message_count", { mode: "number", unsigned: true }).notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: createdAtCol(),
+  updatedAt: updatedAtCol(),
+  archivedAt: timestamp("archived_at", { fsp: 3, mode: "date" }),
   },
   (t) => [
     uniqueIndex("uk_conversations_public_id").on(t.publicId),
@@ -699,21 +701,21 @@ export const conversationMembers = mysqlTable(
 export const conversationMessages = mysqlTable(
   "conversation_messages",
   {
-    id: bigPk(),
+  id: bigPk(),
     conversationId: bigint("conversation_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade", onUpdate: "cascade" }),
     senderUserId: bigint("sender_user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
-    kind: mysqlEnum("kind", CONVERSATION_MESSAGE_KINDS).notNull().default("TEXT"),
-    body: text("body"),
-    metadata: json("metadata"),
-    replyToId: bigint("reply_to_id", { mode: "number", unsigned: true }),
-    clientMessageId: varchar("client_message_id", { length: 36 }),
-    editedAt: timestamp("edited_at", { fsp: 3, mode: "date" }),
-    deletedAt: timestamp("deleted_at", { fsp: 3, mode: "date" }),
-    createdAt: createdAtCol(),
+  kind: mysqlEnum("kind", CONVERSATION_MESSAGE_KINDS).notNull().default("TEXT"),
+  body: text("body"),
+  metadata: json("metadata"),
+  replyToId: bigint("reply_to_id", { mode: "number", unsigned: true }),
+  clientMessageId: varchar("client_message_id", { length: 36 }),
+  editedAt: timestamp("edited_at", { fsp: 3, mode: "date" }),
+  deletedAt: timestamp("deleted_at", { fsp: 3, mode: "date" }),
+  createdAt: createdAtCol(),
   },
   (t) => [
     index("ix_conversation_messages_thread").on(t.conversationId, t.createdAt),
@@ -725,13 +727,13 @@ export const conversationMessages = mysqlTable(
 export const userSavedItems = mysqlTable(
   "user_saved_items",
   {
-    id: bigPk(),
+  id: bigPk(),
     userId: bigint("user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    entityType: mysqlEnum("entity_type", SAVE_ENTITY_TYPES).notNull(),
-    entityId: bigint("entity_id", { mode: "number", unsigned: true }).notNull(),
-    createdAt: createdAtCol(),
+  entityType: mysqlEnum("entity_type", SAVE_ENTITY_TYPES).notNull(),
+  entityId: bigint("entity_id", { mode: "number", unsigned: true }).notNull(),
+  createdAt: createdAtCol(),
   },
   (t) => [
     uniqueIndex("uk_user_saved_items").on(t.userId, t.entityType, t.entityId),
@@ -742,16 +744,16 @@ export const userSavedItems = mysqlTable(
 export const follows = mysqlTable(
   "follows",
   {
-    id: bigPk(),
+  id: bigPk(),
     followerId: bigint("follower_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
     followingId: bigint("following_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    status: mysqlEnum("status", FOLLOW_STATUSES).notNull().default("PENDING"),
-    createdAt: createdAtCol(),
-    updatedAt: updatedAtCol(),
+  status: mysqlEnum("status", FOLLOW_STATUSES).notNull().default("PENDING"),
+  createdAt: createdAtCol(),
+  updatedAt: updatedAtCol(),
   },
   (t) => [
     uniqueIndex("uk_follows_follower_following").on(t.followerId, t.followingId),
@@ -1133,7 +1135,7 @@ export const marketPriceSnapshots = mysqlTable(
 export const notifications = mysqlTable(
   "notifications",
   {
-    id: bigPk(),
+  id: bigPk(),
     /** NULL = broadcast/system; non-null = per-user. */
     userId: bigint("user_id", { mode: "number", unsigned: true }).references(() => users.id, {
       onDelete: "cascade",
@@ -1141,11 +1143,11 @@ export const notifications = mysqlTable(
     }),
     type: mysqlEnum("type", NOTIFICATION_TYPES).notNull(),
     status: mysqlEnum("status", NOTIFICATION_STATUSES).notNull().default("UNREAD"),
-    title: varchar("title", { length: 255 }).notNull(),
+  title: varchar("title", { length: 255 }).notNull(),
     message: text("message").notNull(),
     actionUrl: varchar("action_url", { length: 500 }),
     metadata: json("metadata"),
-    readAt: timestamp("read_at", { fsp: 3, mode: "date" }),
+  readAt: timestamp("read_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
   (t) => [
@@ -1167,7 +1169,7 @@ export const notificationDismissals = mysqlTable(
     notificationId: bigint("notification_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => notifications.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    createdAt: createdAtCol(),
+  createdAt: createdAtCol(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.notificationId], name: "pk_notification_dismissals" })],
 );
@@ -1175,14 +1177,14 @@ export const notificationDismissals = mysqlTable(
 export const deviceTokens = mysqlTable(
   "device_tokens",
   {
-    id: bigPk(),
+  id: bigPk(),
     userId: bigint("user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    token: varchar("token", { length: 512 }).notNull(),
-    platform: mysqlEnum("platform", DEVICE_PLATFORMS).notNull(),
-    createdAt: createdAtCol(),
-    deletedAt: timestamp("deleted_at", { fsp: 3, mode: "date" }),
+  token: varchar("token", { length: 512 }).notNull(),
+  platform: mysqlEnum("platform", DEVICE_PLATFORMS).notNull(),
+  createdAt: createdAtCol(),
+  deletedAt: timestamp("deleted_at", { fsp: 3, mode: "date" }),
   },
   (t) => [uniqueIndex("uk_device_tokens_token").on(t.token), index("ix_device_tokens_user_id").on(t.userId)],
 );
@@ -1190,17 +1192,17 @@ export const deviceTokens = mysqlTable(
 export const reports = mysqlTable(
   "reports",
   {
-    id: bigPk(),
+  id: bigPk(),
     reporterUserId: bigint("reporter_user_id", { mode: "number", unsigned: true }).references(() => users.id, {
       onDelete: "set null",
       onUpdate: "cascade",
     }),
-    entityType: mysqlEnum("entity_type", REPORT_ENTITY_TYPES),
-    entityId: bigint("entity_id", { mode: "number", unsigned: true }),
-    description: text("description"),
-    status: mysqlEnum("status", REPORT_STATUSES).notNull().default("OPEN"),
-    createdAt: createdAtCol(),
-    updatedAt: updatedAtCol(),
+  entityType: mysqlEnum("entity_type", REPORT_ENTITY_TYPES),
+  entityId: bigint("entity_id", { mode: "number", unsigned: true }),
+  description: text("description"),
+  status: mysqlEnum("status", REPORT_STATUSES).notNull().default("OPEN"),
+  createdAt: createdAtCol(),
+  updatedAt: updatedAtCol(),
   },
   (t) => [index("ix_reports_status_created").on(t.status, t.createdAt), index("ix_reports_entity").on(t.entityType, t.entityId)],
 );
@@ -1277,25 +1279,31 @@ export const ticketMessages = mysqlTable(
 export const events = mysqlTable(
   "events",
   {
-    id: bigPk(),
-    title: varchar("title", { length: 255 }).notNull(),
-    slug: varchar("slug", { length: 255 }).notNull(),
-    startsAt: timestamp("starts_at", { fsp: 3, mode: "date" }).notNull(),
-    endsAt: timestamp("ends_at", { fsp: 3, mode: "date" }),
-    location: varchar("location", { length: 255 }),
-    description: text("description"),
+  id: bigPk(),
+  title: varchar("title", { length: 255 }).notNull(),
+  slug: varchar("slug", { length: 255 }).notNull(),
+  startsAt: timestamp("starts_at", { fsp: 3, mode: "date" }).notNull(),
+  endsAt: timestamp("ends_at", { fsp: 3, mode: "date" }),
+    /** Go-live time; public feeds hide until `publishedAt <= now`. */
+    publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
+  location: varchar("location", { length: 255 }),
+  description: text("description"),
     executor: varchar("executor", { length: 255 }),
     sponsor: varchar("sponsor", { length: 255 }),
     category: varchar("category", { length: 100 }),
-    ...timestamps(),
+  ...timestamps(),
   },
-  (t) => [uniqueIndex("uk_events_slug").on(t.slug), index("ix_events_upcoming_feed").on(t.startsAt, t.deletedAt)],
+  (t) => [
+    uniqueIndex("uk_events_slug").on(t.slug),
+    index("ix_events_upcoming_feed").on(t.startsAt, t.deletedAt),
+    index("ix_events_published_at").on(t.publishedAt),
+  ],
 );
 
 export const eventMedia = mysqlTable(
   "event_media",
   {
-    id: bigPk(),
+  id: bigPk(),
     eventId: bigint("event_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => events.id, { onDelete: "cascade", onUpdate: "cascade" }),
@@ -1346,12 +1354,12 @@ export const trackEvents = mysqlTable(
     }),
     eventType: mysqlEnum("event_type", TRACK_EVENT_TYPES).notNull(),
     entityType: mysqlEnum("entity_type", TRACKABLE_ENTITY_TYPES).notNull(),
-    entityId: bigint("entity_id", { mode: "number", unsigned: true }).notNull(),
+  entityId: bigint("entity_id", { mode: "number", unsigned: true }).notNull(),
     dedupeKey: varchar("dedupe_key", { length: 191 }),
     referrerPath: varchar("referrer_path", { length: 500 }),
     metadata: json("metadata"),
     eventDate: eventDateCol(),
-    createdAt: createdAtCol(),
+  createdAt: createdAtCol(),
   },
   (t) => [
     uniqueIndex("uk_track_events_dedupe_key").on(t.dedupeKey),
@@ -1388,11 +1396,11 @@ export const entityMetrics = mysqlTable(
 export const searchEvents = mysqlTable(
   "search_events",
   {
-    id: bigPk(),
-    userId: bigint("user_id", { mode: "number", unsigned: true }),
-    term: varchar("term", { length: 100 }).notNull(),
-    resource: mysqlEnum("resource", SEARCH_EVENT_RESOURCES).notNull(),
-    createdAt: createdAtCol(),
+  id: bigPk(),
+  userId: bigint("user_id", { mode: "number", unsigned: true }),
+  term: varchar("term", { length: 100 }).notNull(),
+  resource: mysqlEnum("resource", SEARCH_EVENT_RESOURCES).notNull(),
+  createdAt: createdAtCol(),
   },
   (t) => [
     index("ix_search_events_user_id").on(t.userId, t.createdAt),
@@ -1404,16 +1412,16 @@ export const searchEvents = mysqlTable(
 export const platformSettings = mysqlTable(
   "platform_settings",
   {
-    id: bigPk(),
-    key: varchar("key", { length: 100 }).notNull(),
-    value: json("value").notNull(),
-    description: text("description"),
+  id: bigPk(),
+  key: varchar("key", { length: 100 }).notNull(),
+  value: json("value").notNull(),
+  description: text("description"),
     updatedBy: bigint("updated_by", { mode: "number", unsigned: true }).references(() => users.id, {
       onDelete: "set null",
       onUpdate: "cascade",
     }),
-    updatedAt: updatedAtCol(),
-    createdAt: createdAtCol(),
+  updatedAt: updatedAtCol(),
+  createdAt: createdAtCol(),
   },
   (t) => [uniqueIndex("uk_platform_settings_key").on(t.key), index("ix_platform_settings_updated_by").on(t.updatedBy)],
 );
@@ -1421,20 +1429,20 @@ export const platformSettings = mysqlTable(
 export const auditLogs = mysqlTable(
   "audit_logs",
   {
-    id: bigPk(),
+  id: bigPk(),
     actorUserId: bigint("actor_user_id", { mode: "number", unsigned: true }).references(() => users.id, {
       onDelete: "set null",
       onUpdate: "cascade",
     }),
-    action: varchar("action", { length: 64 }).notNull(),
-    category: mysqlEnum("category", AUDIT_LOG_CATEGORIES).notNull().default("SYSTEM"),
-    entityType: varchar("entity_type", { length: 32 }),
-    entityId: bigint("entity_id", { mode: "number", unsigned: true }),
-    metadata: json("metadata"),
-    ip: varchar("ip", { length: 45 }),
-    userAgent: varchar("user_agent", { length: 512 }),
-    requestId: varchar("request_id", { length: 64 }),
-    createdAt: createdAtCol(),
+  action: varchar("action", { length: 64 }).notNull(),
+  category: mysqlEnum("category", AUDIT_LOG_CATEGORIES).notNull().default("SYSTEM"),
+  entityType: varchar("entity_type", { length: 32 }),
+  entityId: bigint("entity_id", { mode: "number", unsigned: true }),
+  metadata: json("metadata"),
+  ip: varchar("ip", { length: 45 }),
+  userAgent: varchar("user_agent", { length: 512 }),
+  requestId: varchar("request_id", { length: 64 }),
+  createdAt: createdAtCol(),
   },
   (t) => [
     index("ix_audit_logs_actor_user_id").on(t.actorUserId, t.createdAt),

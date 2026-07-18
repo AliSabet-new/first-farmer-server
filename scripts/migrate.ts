@@ -31,20 +31,43 @@ function loadJournal(migrationsDir: string) {
   return journal.entries;
 }
 
-/** MySQL errors that mean the object is already in sync — safe to skip for re-runs. */
+/** MySQL/MariaDB errors that mean the object is already in sync — safe to skip for re-runs. */
 function isAlreadyAppliedError(error: unknown): boolean {
-  const err = error as { errno?: number; code?: string; message?: string };
+  const err = error as { errno?: number; code?: string; message?: string; sqlMessage?: string };
   const code = err.errno ?? err.code;
-  // ER_TABLE_EXISTS_ERROR, ER_DUP_FIELDNAME, ER_DUP_KEYNAME, ER_FK_DUP_NAME,
-  // ER_CANT_DROP_FIELD_OR_KEY (already gone), ER_DUP_ENTRY on migration insert rarely
-  const skippable = new Set([1050, 1060, 1061, 1091, 1826, "ER_TABLE_EXISTS_ERROR", "ER_DUP_FIELDNAME", "ER_DUP_KEYNAME"]);
-  if (code != null && skippable.has(code)) return true;
-  const msg = String(err.message ?? "");
+  const msg = `${err.message ?? ""} ${err.sqlMessage ?? ""}`;
+
+  // ER_TABLE_EXISTS_ERROR(1050), ER_DUP_FIELDNAME(1060), ER_DUP_KEYNAME(1061),
+  // ER_CANT_DROP_FIELD_OR_KEY(1091), ER_FK_DUP_NAME(1826),
+  // ER_CANT_CREATE_TABLE(1005) — MariaDB often uses this for duplicate FK names (errno 121).
+  const skippable = new Set([
+    1005,
+    1050,
+    1060,
+    1061,
+    1091,
+    1826,
+    "ER_TABLE_EXISTS_ERROR",
+    "ER_DUP_FIELDNAME",
+    "ER_DUP_KEYNAME",
+    "ER_FK_DUP_NAME",
+    "ER_CANT_CREATE_TABLE",
+  ]);
+  if (code != null && skippable.has(code)) {
+    // Only treat 1005 as skippable when it is a duplicate-object collision.
+    if (code === 1005 || code === "ER_CANT_CREATE_TABLE") {
+      return /Duplicate key|already exists|errno:\s*121/i.test(msg);
+    }
+    return true;
+  }
+
   return (
     /already exists/i.test(msg) ||
     /Duplicate column/i.test(msg) ||
     /Duplicate key name/i.test(msg) ||
-    /Duplicate foreign key/i.test(msg)
+    /Duplicate foreign key/i.test(msg) ||
+    /Duplicate key on write or update/i.test(msg) ||
+    /errno:\s*121/i.test(msg)
   );
 }
 

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, inArray, isNull, like, lte, ne, or, sql } from "drizzle-orm";
 
 import {
   businessProfiles,
@@ -453,6 +453,10 @@ export class BusinessService {
           eq(ownerProductRegistrations.status, "ACTIVE"),
           eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
           isNull(ownerProductRegistrations.deletedAt),
+          or(
+            isNull(ownerProductRegistrations.publishedAt),
+            lte(ownerProductRegistrations.publishedAt, new Date()),
+          ),
         ),
       )
       .orderBy(desc(ownerProductRegistrations.publishedAt));

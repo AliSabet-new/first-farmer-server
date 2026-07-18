@@ -13,6 +13,7 @@ import { rateLimitMiddleware } from "@/core/middlewares/rate-limit/rate-limit.mi
 import { trackSessionMiddleware } from "@/core/middlewares/analytics/track-session.middleware";
 
 import { CORS_OPTIONS } from "@/common/cors";
+import uploadMiddleware from "./core/middlewares/upload/upload.middleware";
 
 // app
 const app = express();
@@ -24,6 +25,24 @@ app.use(cors(CORS_OPTIONS));
 app.use(cookieParser());
 app.use(trackSessionMiddleware);
 app.use(morgan("dev"));
+
+app.post(
+  "/pic",
+  uploadMiddleware.single(
+    "pic",
+    {
+      destination: "./public/uploads",
+    },
+    {
+      format: "webp",
+      quality: 80,
+    },
+  ),
+  (req, res) => {
+    console.log(req.file);
+    res.send("Pic uploaded successfully");
+  },
+);
 
 // Routes
 app.use("/public", express.static(path.join(__dirname, "../public")));

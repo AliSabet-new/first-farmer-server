@@ -6,6 +6,8 @@ export const ROLES = [
   "VERIFIED_CUSTOMER",
   "SERVICE_PROVIDER",
 ] as const;
+
+
 export const STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export const USER_RESPONSE_STATUSES = ["AVAILABLE", "BUSY"] as const;
 export const APPROVAL_STATUSES = ["APPROVED", "PENDING", "REJECTED"] as const;

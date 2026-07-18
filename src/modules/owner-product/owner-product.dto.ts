@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 import { OWNER_PRODUCT_PROCESS_STATUSES } from "@/config/schema/enums";
+import { formBoolean } from "@/common/utils/form-boolean";
 import { iranPhoneSchema } from "@/common/utils/phone";
+import { listingAttributesInput } from "@modules/category/category-attribute-fields.utils";
 
 import {
   ListingFeedQuerySchema,
@@ -44,6 +46,25 @@ export const refineProcessStatusHarvestDate = (
   }
 };
 
+/** Aval: map required when وضعیت = قبل از برداشت */
+export const refineProcessStatusMapLocation = (
+  data: {
+    processStatus?: (typeof OWNER_PRODUCT_PROCESS_STATUSES)[number] | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  },
+  ctx: z.RefinementCtx,
+) => {
+  if (data.processStatus !== "BEFORE_HARVEST") return;
+  if (data.latitude == null || data.longitude == null) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["latitude"],
+      message: "موقعیت روی نقشه را انتخاب کنید",
+    });
+  }
+};
+
 /** Aval: آماده برداشت / برداشت شده clear harvest date on save. */
 export function shouldClearHarvestedAtForProcessStatus(
   processStatus?: (typeof OWNER_PRODUCT_PROCESS_STATUSES)[number] | null,
@@ -54,15 +75,21 @@ export function shouldClearHarvestedAtForProcessStatus(
 /** Plain object (no refinements) so admin/update schemas can extend safely on Zod v4. */
 export const CreateOwnerProductBaseSchema = z.object({
   title: z.string().trim().min(3, "عنوان باید حداقل ۳ کاراکتر باشد").max(255),
-  description: z.string().trim().max(5000).nullish(),
+  description: z
+    .string({ error: "توضیحات الزامی است" })
+    .trim()
+    .min(10, "توضیحات باید حداقل ۱۰ کاراکتر باشد")
+    .max(5000, "توضیحات نباید بیشتر از ۵۰۰۰ کاراکتر باشد"),
   phone: iranPhoneSchema,
   categoryId: positiveInt("انتخاب دسته‌بندی الزامی است"),
   cityId: positiveInt("انتخاب شهر الزامی است"),
   price: z.coerce.number().nonnegative("قیمت نامعتبر است").optional().default(0),
-  weight: z.coerce.number().positive("وزن باید بیشتر از صفر باشد").nullish(),
-  isFixedPrice: z.coerce.boolean().default(true),
-  isNegotiable: z.coerce.boolean().default(false),
-  isExchangeable: z.coerce.boolean().default(false),
+  weight: z.coerce.number({ error: "مقدار / وزن الزامی است" }).positive("مقدار باید بیشتر از صفر باشد"),
+  isFixedPrice: formBoolean.default(false),
+  isNegotiable: formBoolean.default(false),
+  isExchangeable: formBoolean.default(false),
+  /** Schedule go-live (admin). User create defaults to now in service. */
+  publishedAt: z.coerce.date().optional(),
   discount: z
     .union([z.literal(""), z.null(), z.undefined(), z.coerce.number().min(0).max(100)])
     .optional()
@@ -76,7 +103,8 @@ export const CreateOwnerProductBaseSchema = z.object({
   district: z.string().trim().max(200).optional(),
   plantedAt: z.coerce.date().nullish(),
   harvestedAt: z.coerce.date().nullish(),
-  processStatus: OwnerProductProcessStatusSchema.nullish(),
+  processStatus: OwnerProductProcessStatusSchema,
+  attributes: listingAttributesInput,
   /** Optional Arvan VOD video (already uploaded via the video module) to attach on create. */
   videoPublicId: z.string().trim().uuid().optional(),
   businessId: positiveInt("شناسه کسب‌وکار نامعتبر است").optional(),
@@ -85,11 +113,21 @@ export const CreateOwnerProductBaseSchema = z.object({
 export const CreateOwnerProductSchema = CreateOwnerProductBaseSchema.superRefine((data, ctx) => {
   refineNegotiablePrice(data, ctx);
   refineProcessStatusHarvestDate(data, ctx);
+  refineProcessStatusMapLocation(data, ctx);
 });
 export type CreateOwnerProductSchemaType = z.infer<typeof CreateOwnerProductSchema>;
 
 export const UpdateOwnerProductSchema = CreateOwnerProductBaseSchema.partial()
   .extend({
+    description: z
+      .string()
+      .trim()
+      .min(10, "توضیحات باید حداقل ۱۰ کاراکتر باشد")
+      .max(5000)
+      .nullish(),
+    weight: z.coerce.number().positive("مقدار باید بیشتر از صفر باشد").nullish(),
+    processStatus: OwnerProductProcessStatusSchema.nullish(),
+    phone: iranPhoneSchema.nullish(),
     keptMediaIds: keptMediaIdsField,
   })
   .superRefine((data, ctx) => {
@@ -104,6 +142,12 @@ export const UpdateOwnerProductSchema = CreateOwnerProductBaseSchema.partial()
         },
         ctx,
       );
+    }
+    if (data.processStatus === "BEFORE_HARVEST") {
+      // Full creates always send status; on partial updates only enforce when coords are patched
+      if (data.latitude !== undefined || data.longitude !== undefined) {
+        refineProcessStatusMapLocation(data, ctx);
+      }
     }
   });
 export type UpdateOwnerProductSchemaType = z.infer<typeof UpdateOwnerProductSchema>;

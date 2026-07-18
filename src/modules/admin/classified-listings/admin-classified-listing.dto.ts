@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { APPROVAL_STATUSES, LISTING_TYPES, STATUSES } from "@/config/schema/enums";
+import { iranPhoneSchema } from "@/common/utils/phone";
 import {
   CreateClassifiedListingBaseSchema,
   refineNegotiablePrice,
@@ -34,6 +35,13 @@ export const AdminClassifiedListQuery = z.object({
 export const AdminClassifiedUpdateBody = z
   .object({
     ...CreateClassifiedListingBaseSchema.partial().shape,
+    description: z
+      .string()
+      .trim()
+      .min(10, "توضیحات باید حداقل ۱۰ کاراکتر باشد")
+      .max(5000)
+      .nullish(),
+    contactPhone: iranPhoneSchema.nullish(),
     userId: z.coerce.number().int().positive().optional(),
     approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
     approvalRejectReason: adminListingRejectReasonField,

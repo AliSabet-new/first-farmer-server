@@ -1,7 +1,9 @@
 import { z } from "zod";
 
+import { formBoolean } from "@/common/utils/form-boolean";
 import { iranPhoneSchema } from "@/common/utils/phone";
 import { LISTING_TYPES } from "@/config/schema/enums";
+import { listingAttributesInput } from "@modules/category/category-attribute-fields.utils";
 
 import {
   ListingFeedQuerySchema,
@@ -40,12 +42,18 @@ const locationFields = {
 /** Plain object (no refinements) so admin/update schemas can extend safely on Zod v4. */
 export const CreateClassifiedListingBaseSchema = z.object({
   title: z.string().trim().min(3, "عنوان باید حداقل ۳ کاراکتر باشد").max(255),
-  description: z.string().trim().max(5000).nullish(),
+  description: z
+    .string({ error: "توضیحات الزامی است" })
+    .trim()
+    .min(10, "توضیحات باید حداقل ۱۰ کاراکتر باشد")
+    .max(5000, "توضیحات نباید بیشتر از ۵۰۰۰ کاراکتر باشد"),
   listingType: z.enum(LISTING_TYPES).default("SALE"),
   price: optionalDecimal,
-  isFixedPrice: z.coerce.boolean().default(true),
-  isNegotiable: z.coerce.boolean().default(false),
-  isExchangeable: z.coerce.boolean().default(false),
+  isFixedPrice: formBoolean.default(false),
+  isNegotiable: formBoolean.default(false),
+  isExchangeable: formBoolean.default(false),
+  /** Schedule go-live (admin). User create defaults to now in service. */
+  publishedAt: z.coerce.date().optional(),
   discount: z
     .union([z.literal(""), z.null(), z.undefined(), z.coerce.number().min(0).max(100)])
     .optional()
@@ -53,8 +61,8 @@ export const CreateClassifiedListingBaseSchema = z.object({
       if (value === "" || value === null || value === undefined) return undefined;
       return value;
     }),
-  contactPhone: iranPhoneSchema.optional(),
-  attributes: z.record(z.string(), z.unknown()).nullish(),
+  contactPhone: iranPhoneSchema,
+  attributes: listingAttributesInput,
   /** Optional Arvan VOD video (already uploaded via the video module) to attach on create. */
   videoPublicId: z.string().trim().uuid().optional(),
   ...locationFields,
@@ -65,6 +73,13 @@ export type CreateClassifiedListingSchemaType = z.infer<typeof CreateClassifiedL
 
 export const UpdateClassifiedListingSchema = CreateClassifiedListingBaseSchema.partial()
   .extend({
+    description: z
+      .string()
+      .trim()
+      .min(10, "توضیحات باید حداقل ۱۰ کاراکتر باشد")
+      .max(5000)
+      .nullish(),
+    contactPhone: iranPhoneSchema.nullish(),
     keptMediaIds: keptMediaIdsField,
   })
   .superRefine((data, ctx) => {

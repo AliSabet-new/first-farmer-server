@@ -1,10 +1,13 @@
 import { z } from "zod";
 
 import { APPROVAL_STATUSES, STATUSES } from "@/config/schema/enums";
+import { iranPhoneSchema } from "@/common/utils/phone";
 import {
   CreateOwnerProductBaseSchema,
+  OwnerProductProcessStatusSchema,
   refineNegotiablePrice,
   refineProcessStatusHarvestDate,
+  refineProcessStatusMapLocation,
 } from "@modules/owner-product/owner-product.dto";
 import {
   adminListingRejectReasonField,
@@ -33,6 +36,15 @@ export const AdminOwnerProductListQuery = z.object({
 export const AdminOwnerProductUpdateBody = z
   .object({
     ...CreateOwnerProductBaseSchema.partial().shape,
+    description: z
+      .string()
+      .trim()
+      .min(10, "توضیحات باید حداقل ۱۰ کاراکتر باشد")
+      .max(5000)
+      .nullish(),
+    weight: z.coerce.number().positive("مقدار باید بیشتر از صفر باشد").nullish(),
+    processStatus: OwnerProductProcessStatusSchema.nullish(),
+    phone: iranPhoneSchema.nullish(),
     userId: z.coerce.number().int().positive().optional(),
     approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
     approvalRejectReason: adminListingRejectReasonField,
@@ -50,6 +62,13 @@ export const AdminOwnerProductUpdateBody = z
     if (data.processStatus !== undefined || data.harvestedAt !== undefined) {
       refineProcessStatusHarvestDate(data, ctx);
     }
+  })
+  .superRefine((data, ctx) => {
+    if (data.processStatus === "BEFORE_HARVEST") {
+      if (data.latitude !== undefined || data.longitude !== undefined) {
+        refineProcessStatusMapLocation(data, ctx);
+      }
+    }
   });
 
 export const AdminOwnerProductCreateBody = CreateOwnerProductBaseSchema.extend({
@@ -57,6 +76,7 @@ export const AdminOwnerProductCreateBody = CreateOwnerProductBaseSchema.extend({
 })
   .superRefine(refineNegotiablePrice)
   .superRefine(refineProcessStatusHarvestDate)
+  .superRefine(refineProcessStatusMapLocation)
   .superRefine(refineAdminListingOwner);
 
 export type AdminOwnerProductListQueryType = z.infer<typeof AdminOwnerProductListQuery>;

@@ -13,11 +13,11 @@ export const MARKET_HUB_SELECT = {
   provinceId: marketHubs.provinceId,
   cityId: marketHubs.cityId,
   sortOrder: marketHubs.sortOrder,
+  publishDeadline: marketHubs.publishDeadline,
 };
 
 export const MARKET_HUB_DETAIL_SELECT = {
   ...MARKET_HUB_SELECT,
-  publishDeadline: marketHubs.publishDeadline,
 };
 
 export const LANDING_PRICE_ITEM_SELECT = {

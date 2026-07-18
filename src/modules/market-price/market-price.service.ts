@@ -38,9 +38,27 @@ function snapshotKey(hubId: number, commodityId: number, variantId: number | nul
   return `${hubId}:${commodityId}:${variantId ?? 0}`;
 }
 
+/** Prefer calendar Y-M-D; MySQL DATE arrives as UTC midnight Date. */
 function normalizeDate(value: string | Date) {
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (value instanceof Date) {
+    const y = value.getUTCFullYear();
+    const m = String(value.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(value.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
   return String(value).slice(0, 10);
+}
+
+/** Percent change of max field price vs previous snapshot (by recency). */
+function computeMaxPriceChangePercent(
+  history: Array<{ maxPrice: string | number | null | undefined }>,
+): number | null {
+  const today = Number(history[0]?.maxPrice);
+  const previous = Number(history[1]?.maxPrice);
+  if (!Number.isFinite(today) || !Number.isFinite(previous) || previous === 0) {
+    return null;
+  }
+  return Number((((today - previous) / previous) * 100).toFixed(2));
 }
 
 function resolveLandingConfig(
@@ -57,19 +75,16 @@ function resolveLandingConfig(
   });
 }
 
+/**
+ * Latest snapshots for a hub/commodity/variant — by effectiveDate then id.
+ * Takes consecutive versions (not only distinct calendar days) so a max-price
+ * edit still yields a change % when prior rows exist.
+ */
 function pickRecentSnapshots(rows: SnapshotRow[], key: SnapshotKey, limit = 2) {
   const picked: SnapshotRow[] = [];
 
   for (const row of rows) {
     if (snapshotKey(row.hubId, row.commodityId, row.variantId) !== key) continue;
-
-    if (picked.length === 0) {
-      picked.push(row);
-      continue;
-    }
-
-    if (picked.some((item) => normalizeDate(item.effectiveDate) === normalizeDate(row.effectiveDate))) continue;
-
     picked.push(row);
     if (picked.length >= limit) break;
   }
@@ -106,9 +121,8 @@ export class MarketPriceService {
       hubs = config.hubIds
         .map((id) => hubMap.get(id))
         .filter((hub): hub is (typeof hubs)[number] => hub != null);
-    } else {
-      hubs = hubs.slice(0, query.hubLimit ?? DEFAULT_LANDING_HUB_LIMIT);
     }
+    // hubIds empty → all active hubs (settings comment). Query hubLimit is ignored unless set in config.
 
     if (hubs.length === 0) return { items: [], hubs: [] };
 
@@ -154,11 +168,20 @@ export class MarketPriceService {
       .where(inArray(marketPriceSnapshots.hubId, hubIds))
       .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id));
 
+    const hasPricedSnapshot = (hubId: number, commodityId: number, variantId: number | null) => {
+      const key = snapshotKey(hubId, commodityId, variantId);
+      const history = pickRecentSnapshots(snapshots, key, 1);
+      const latest = history[0];
+      return Boolean(latest?.minPrice && latest?.maxPrice);
+    };
+
     const trackedByHub = new Map<number, typeof trackedRows>();
 
     for (const row of trackedRows) {
       if (config.featuredOnly && !row.isFeatured) continue;
       if (config.childCommoditiesOnly && row.commodityParentId == null) continue;
+      // Prefer items that already have a price so empty slots aren't wasted
+      if (!hasPricedSnapshot(row.hubId, row.commodityId, row.variantId)) continue;
 
       const list = trackedByHub.get(row.hubId) ?? [];
       list.push(row);
@@ -181,6 +204,7 @@ export class MarketPriceService {
       maxPrice: string | null;
       referencePrice: string | null;
       effectiveDate: string | null;
+      changePercent: number | null;
       priceHistory: Array<{
         minPrice: string;
         maxPrice: string;
@@ -199,6 +223,13 @@ export class MarketPriceService {
 
           if (!latest?.minPrice || !latest?.maxPrice) return null;
 
+          const priceHistory = history.map((entry) => ({
+            minPrice: entry.minPrice,
+            maxPrice: entry.maxPrice,
+            referencePrice: entry.referencePrice,
+            effectiveDate: normalizeDate(entry.effectiveDate),
+          }));
+
           const mapped = {
             id: key,
             trackedItemId: item.trackedItemId,
@@ -214,12 +245,8 @@ export class MarketPriceService {
             maxPrice: latest.maxPrice,
             referencePrice: latest.referencePrice,
             effectiveDate: normalizeDate(latest.effectiveDate),
-            priceHistory: history.map((entry) => ({
-              minPrice: entry.minPrice,
-              maxPrice: entry.maxPrice,
-              referencePrice: entry.referencePrice,
-              effectiveDate: normalizeDate(entry.effectiveDate),
-            })),
+            changePercent: computeMaxPriceChangePercent(priceHistory),
+            priceHistory,
           };
 
           flatItems.push(mapped);
@@ -301,6 +328,7 @@ export class MarketPriceService {
       maxPrice: string;
       referencePrice: string | null;
       effectiveDate: string;
+      changePercent: number | null;
       priceHistory: Array<{
         minPrice: string;
         maxPrice: string;
@@ -322,6 +350,13 @@ export class MarketPriceService {
         parentIds.add(row.commodityParentId);
       }
 
+      const priceHistory = history.map((entry) => ({
+        minPrice: entry.minPrice,
+        maxPrice: entry.maxPrice,
+        referencePrice: entry.referencePrice,
+        effectiveDate: normalizeDate(entry.effectiveDate),
+      }));
+
       items.push({
         id: key,
         trackedItemId: row.trackedItemId,
@@ -337,12 +372,8 @@ export class MarketPriceService {
         maxPrice: latest.maxPrice,
         referencePrice: latest.referencePrice,
         effectiveDate: normalizeDate(latest.effectiveDate),
-        priceHistory: history.map((entry) => ({
-          minPrice: entry.minPrice,
-          maxPrice: entry.maxPrice,
-          referencePrice: entry.referencePrice,
-          effectiveDate: normalizeDate(entry.effectiveDate),
-        })),
+        changePercent: computeMaxPriceChangePercent(priceHistory),
+        priceHistory,
       });
     }
 

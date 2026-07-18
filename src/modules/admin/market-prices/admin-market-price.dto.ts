@@ -19,17 +19,37 @@ const coerceLocalDate = z.preprocess((value) => {
   return value;
 }, z.date());
 
+/** Empty string from forms → treat as "omit" so coerce.date does not become Invalid Date. */
+const optionalPublishDeadline = z.preprocess((value) => {
+  if (value === "" || value === undefined) return undefined;
+  if (value === null) return null;
+  return value;
+}, z.coerce.date().nullable().optional());
+
 export const AdminMarketPriceHubBodySchema = z.object({
   name: z.string().trim().min(1).max(150),
   slug: z.string().trim().min(1).max(150).optional(),
   provinceId: z.coerce.number().int().positive().optional().nullable(),
   cityId: z.coerce.number().int().positive().optional().nullable(),
-  publishDeadline: z.coerce.date().optional().nullable(),
+  publishDeadline: optionalPublishDeadline,
   sortOrder: z.coerce.number().int().min(0).default(0),
   isActive: z.coerce.boolean().default(true),
 });
 
-export const AdminMarketPriceHubUpdateSchema = AdminMarketPriceHubBodySchema.partial();
+/**
+ * Explicit update schema — do NOT use `.partial()` on the create body.
+ * Zod applies `.default()` for missing keys on partial objects, which forced
+ * `isActive: true` and `sortOrder: 0` on every PATCH (e.g. deadline-only updates).
+ */
+export const AdminMarketPriceHubUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(150).optional(),
+  slug: z.string().trim().min(1).max(150).optional(),
+  provinceId: z.coerce.number().int().positive().optional().nullable(),
+  cityId: z.coerce.number().int().positive().optional().nullable(),
+  publishDeadline: optionalPublishDeadline,
+  sortOrder: z.coerce.number().int().min(0).optional(),
+  isActive: z.coerce.boolean().optional(),
+});
 
 export const AdminMarketPriceCommodityBodySchema = z.object({
   name: z.string().trim().min(1).max(150),

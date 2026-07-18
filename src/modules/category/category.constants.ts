@@ -9,6 +9,7 @@ export const CATEGORY_LIST_SELECT = {
   icon: categories.icon,
   sortOrder: categories.sortOrder,
   status: categories.status,
+  attributeFields: categories.attributeFields,
 };
 
 export const CATEGORY_DETAIL_SELECT = {
@@ -27,5 +28,6 @@ export type CategoryTreeNode = {
   slug: string;
   icon: string | null;
   sortOrder: number;
+  attributeFields: unknown;
   children: CategoryTreeNode[];
 };

@@ -39,6 +39,7 @@ export class CategoryService {
         slug: categories.slug,
         icon: categories.icon,
         sortOrder: categories.sortOrder,
+        attributeFields: categories.attributeFields,
       })
       .from(categories)
       .where(

@@ -12,6 +12,7 @@ import { videoServiceInstance } from "@modules/video";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { OWNER_PRODUCT_ADMIN_LIST_SELECT } from "@modules/owner-product/owner-product.constants";
+import { resolveSanitizedListingAttributes } from "@modules/category/category-attribute-fields.resolver";
 import { fetchOwnerProductCoverMap, fetchOwnerProductMediaList } from "@modules/listing/listing-media.utils";
 
 import type {
@@ -160,6 +161,16 @@ export class AdminOwnerProductService {
       ownerLastName,
     });
     const created = await ownerProductServiceInstance.create(userId, product, mediaPaths, actorUserId);
+    // Admin create is publishing pipeline: approve/activate; respect scheduled publishedAt.
+    await this.db.instance
+      .update(ownerProductRegistrations)
+      .set({
+        approvalStatus: "APPROVED",
+        status: "ACTIVE",
+        publishedAt: product.publishedAt ?? created.publishedAt ?? new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(ownerProductRegistrations.id, created.id));
     await maybeSendAdminListingCreatedSms({
       db: this.db.instance,
       userId,
@@ -168,7 +179,7 @@ export class AdminOwnerProductService {
       kind: "owner-product",
       sendSms,
     });
-    return created;
+    return this.findOne(created.id);
   }
 
   async update(id: number, data: AdminOwnerProductUpdateBodyType, actorUserId?: number) {
@@ -180,17 +191,52 @@ export class AdminOwnerProductService {
     );
     const statusPatch = resolveApprovalStatusPatch(data.approvalStatus, data.status);
 
+    let attributesPatch: Record<string, unknown> | null | undefined = data.attributes;
+    if (data.attributes !== undefined || data.categoryId != null) {
+      const [current] = await this.db.instance
+        .select({
+          categoryId: ownerProductRegistrations.categoryId,
+          attributes: ownerProductRegistrations.attributes,
+        })
+        .from(ownerProductRegistrations)
+        .where(eq(ownerProductRegistrations.id, id))
+        .limit(1);
+
+      const categoryId = data.categoryId ?? current?.categoryId;
+      if (categoryId != null) {
+        attributesPatch = await resolveSanitizedListingAttributes(this.db.instance, {
+          domain: "OWNER_PRODUCT",
+          categoryId,
+          attributes: data.attributes,
+          existingAttributes: current?.attributes as Record<string, unknown> | null,
+        });
+      }
+    }
+
     const payload = patchPayload({
       title: data.title,
       description: data.description,
       phone: data.phone,
       categoryId: data.categoryId,
       cityId: data.cityId,
-      price: data.price != null ? String(data.price) : undefined,
+      price:
+        data.isNegotiable === true
+          ? "0"
+          : data.price != null
+            ? String(data.price)
+            : undefined,
       weight: data.weight != null ? String(data.weight) : undefined,
       isFixedPrice: data.isFixedPrice,
+      isNegotiable: data.isNegotiable,
       isExchangeable: data.isExchangeable,
-      discount: data.discount != null ? String(data.discount) : undefined,
+      discount:
+        data.isNegotiable === true
+          ? null
+          : data.discount != null
+            ? String(data.discount)
+            : data.isNegotiable === false
+              ? null
+              : undefined,
       latitude: data.latitude != null ? String(data.latitude) : undefined,
       longitude: data.longitude != null ? String(data.longitude) : undefined,
       address: data.address,
@@ -202,6 +248,7 @@ export class AdminOwnerProductService {
           ? null
           : data.harvestedAt,
       processStatus: data.processStatus,
+      attributes: attributesPatch,
       userId: data.userId,
       approvalStatus: data.approvalStatus,
       approvalRejectReason: rejectReasonPatch,

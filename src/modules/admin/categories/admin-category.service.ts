@@ -8,6 +8,7 @@ import { DBService, dbServiceInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { CATEGORY_DETAIL_SELECT, CATEGORY_LIST_SELECT } from "@modules/category/category.constants";
+import { normalizeCategoryAttributeFields } from "@modules/category/category-attribute-fields.utils";
 import { resolveUniqueCategorySlug, type CategoryDomain } from "@modules/category/category.utils";
 
 import type {
@@ -69,6 +70,7 @@ export class AdminCategoryService {
             icon: images.icon ?? null,
             status: data.status ?? "ACTIVE",
             sortOrder: data.sortOrder ?? 0,
+            attributeFields: normalizeCategoryAttributeFields(data.attributeFields),
           })
           .$returningId();
 
@@ -127,6 +129,10 @@ export class AdminCategoryService {
         icon: images.icon,
         status: data.status,
         sortOrder: data.sortOrder,
+        attributeFields:
+          data.attributeFields !== undefined
+            ? normalizeCategoryAttributeFields(data.attributeFields)
+            : undefined,
       });
 
       if (Object.keys(payload).length === 0) return this.findOneFrom(tx, id);
