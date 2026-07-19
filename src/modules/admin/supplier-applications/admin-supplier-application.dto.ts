@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { SUPPLIER_APPLICATION_STATUSES } from "@/config/schema/enums";
+import {
+  EQUIPMENT_OFFERING_KINDS,
+  SUPPLIER_APPLICATION_CATEGORIES,
+  SUPPLIER_APPLICATION_STATUSES,
+} from "@/config/schema/enums";
 
 const SORTABLE = ["createdAt", "id", "status"] as const;
 
@@ -11,6 +15,8 @@ export const AdminSupplierApplicationListQuery = z.object({
   order: z.enum(["asc", "desc"]).default("desc"),
   search: z.string().trim().min(1).max(100).optional(),
   status: z.enum(SUPPLIER_APPLICATION_STATUSES).optional(),
+  applicationCategory: z.enum(SUPPLIER_APPLICATION_CATEGORIES).optional(),
+  equipmentKind: z.enum(EQUIPMENT_OFFERING_KINDS).optional(),
 });
 
 export const AdminSupplierApplicationReviewBody = z

@@ -40,6 +40,13 @@ import {
   EQUIPMENT_SERVICE_QUOTE_STATUSES,
   EQUIPMENT_SERVICE_REQUEST_STATUSES,
   EQUIPMENT_TYPE_KINDS,
+  EQUIPMENT_OFFERING_KINDS,
+  EQUIPMENT_OFFERING_MODES,
+  EQUIPMENT_OFFERING_STATUSES,
+  EQUIPMENT_PRICING_BASES,
+  EQUIPMENT_REQUEST_VISIBILITIES,
+  EQUIPMENT_REQUEST_MODES,
+  DRONE_OPERATION_TYPES,
   FEED_FORMATS,
   FOLLOW_STATUSES,
   LINK_TARGET_TYPES,
@@ -70,6 +77,7 @@ import {
   VIDEO_STATUSES,
   BUSINESS_PROFILE_STATUSES,
   SUPPLIER_APPLICATION_STATUSES,
+  SUPPLIER_APPLICATION_CATEGORIES,
   PRODUCT_OFFER_STATUSES,
   MARKETPLACE_REQUEST_KINDS,
   MARKETPLACE_REQUEST_VISIBILITIES,
@@ -420,10 +428,27 @@ export const equipmentServiceRequests = mysqlTable(
     userId: bigint("user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    equipmentTypeId: int("equipment_type_id", { unsigned: true }).notNull(),
+    equipmentTypeId: int("equipment_type_id", { unsigned: true }),
+    equipmentKind: mysqlEnum("equipment_kind", EQUIPMENT_OFFERING_KINDS).notNull().default("DRONE"),
+    visibility: mysqlEnum("visibility", EQUIPMENT_REQUEST_VISIBILITIES).notNull().default("OPEN_BID"),
+    mode: mysqlEnum("mode", EQUIPMENT_REQUEST_MODES).notNull().default("SERVICE"),
+    targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }),
+    targetOfferingId: bigint("target_offering_id", { mode: "number", unsigned: true }),
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
     cityId: int("city_id", { unsigned: true }).references(() => cities.id, { onDelete: "set null", onUpdate: "cascade" }),
     title: varchar("title", { length: 255 }).notNull(),
     description: text("description"),
+    latitude: decimal("latitude", { precision: 10, scale: 7 }),
+    longitude: decimal("longitude", { precision: 10, scale: 7 }),
+    radiusKm: decimal("radius_km", { precision: 8, scale: 2 }),
+    acreageHectares: decimal("acreage_hectares", { precision: 12, scale: 2 }),
+    crop: varchar("crop", { length: 120 }),
+    operationType: mysqlEnum("operation_type", DRONE_OPERATION_TYPES),
+    rentalDays: int("rental_days", { unsigned: true }),
+    requiresOperator: boolean("requires_operator").notNull().default(true),
     neededFrom: date("needed_from"),
     neededTo: date("needed_to"),
     status: mysqlEnum("status", EQUIPMENT_SERVICE_REQUEST_STATUSES).notNull().default("OPEN"),
@@ -432,6 +457,9 @@ export const equipmentServiceRequests = mysqlTable(
   (t) => [
     index("ix_esr_user_id").on(t.userId),
     index("ix_esr_status").on(t.status),
+    index("ix_esr_kind_status").on(t.equipmentKind, t.status),
+    index("ix_esr_target_business").on(t.targetBusinessId),
+    index("ix_esr_coords").on(t.latitude, t.longitude),
     // Auto-generated name exceeds MySQL's 64-char identifier limit.
     foreignKey({
       columns: [t.equipmentTypeId],
@@ -449,6 +477,8 @@ export const equipmentServiceQuotes = mysqlTable(
     providerUserId: bigint("provider_user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    businessId: bigint("business_id", { mode: "number", unsigned: true }),
+    offeringId: bigint("offering_id", { mode: "number", unsigned: true }),
     quotedPrice: decimal("quoted_price", { precision: 15, scale: 2 }).notNull(),
     message: varchar("message", { length: 500 }),
     status: mysqlEnum("status", EQUIPMENT_SERVICE_QUOTE_STATUSES).notNull().default("PENDING"),
@@ -457,6 +487,7 @@ export const equipmentServiceQuotes = mysqlTable(
   (t) => [
     index("ix_esq_request_id").on(t.requestId),
     index("ix_esq_provider_user_id").on(t.providerUserId),
+    index("ix_esq_business_id").on(t.businessId),
     // Auto-generated name exceeds MySQL's 64-char identifier limit.
     foreignKey({
       columns: [t.requestId],
@@ -1477,9 +1508,28 @@ export const supplierApplications = mysqlTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
     status: mysqlEnum("status", SUPPLIER_APPLICATION_STATUSES).notNull().default("PENDING"),
+    applicationCategory: mysqlEnum("application_category", SUPPLIER_APPLICATION_CATEGORIES)
+      .notNull()
+      .default("SUPPLIER"),
     displayName: varchar("display_name", { length: 200 }).notNull(),
     description: text("description"),
     contactPhone: varchar("contact_phone", { length: 20 }).notNull(),
+    contactEmail: varchar("contact_email", { length: 255 }),
+    websiteUrl: varchar("website_url", { length: 512 }),
+    instagramUrl: varchar("instagram_url", { length: 512 }),
+    telegramUrl: varchar("telegram_url", { length: 512 }),
+    addressLine: varchar("address_line", { length: 500 }),
+    latitude: decimal("latitude", { precision: 10, scale: 7 }),
+    longitude: decimal("longitude", { precision: 10, scale: 7 }),
+    serviceRadiusKm: decimal("service_radius_km", { precision: 8, scale: 2 }),
+    operatingHours: text("operating_hours"),
+    offeredServices: json("offered_services").$type<string[]>().default([]),
+    yearsOfExperience: int("years_of_experience", { unsigned: true }),
+    licensesNotes: text("licenses_notes"),
+    insuranceNotes: text("insurance_notes"),
+    equipmentCapabilities: json("equipment_capabilities")
+      .$type<Array<(typeof EQUIPMENT_OFFERING_KINDS)[number]>>()
+      .default([]),
     provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
       onDelete: "set null",
       onUpdate: "cascade",
@@ -1508,6 +1558,7 @@ export const supplierApplications = mysqlTable(
     index("ix_supplier_apps_user_id").on(t.userId),
     index("ix_supplier_apps_status").on(t.status, t.createdAt),
     index("ix_supplier_apps_city").on(t.cityId),
+    index("ix_supplier_apps_user_category_status").on(t.userId, t.applicationCategory, t.status),
   ],
 );
 
@@ -1523,6 +1574,23 @@ export const businessProfiles = mysqlTable(
     description: text("description"),
     logoPath: varchar("logo_path", { length: 512 }),
     contactPhone: varchar("contact_phone", { length: 20 }),
+    contactEmail: varchar("contact_email", { length: 255 }),
+    websiteUrl: varchar("website_url", { length: 512 }),
+    instagramUrl: varchar("instagram_url", { length: 512 }),
+    telegramUrl: varchar("telegram_url", { length: 512 }),
+    addressLine: varchar("address_line", { length: 500 }),
+    latitude: decimal("latitude", { precision: 10, scale: 7 }),
+    longitude: decimal("longitude", { precision: 10, scale: 7 }),
+    serviceRadiusKm: decimal("service_radius_km", { precision: 8, scale: 2 }),
+    operatingHours: text("operating_hours"),
+    offeredServices: json("offered_services").$type<string[]>().default([]),
+    yearsOfExperience: int("years_of_experience", { unsigned: true }),
+    licensesNotes: text("licenses_notes"),
+    insuranceNotes: text("insurance_notes"),
+    equipmentCapabilities: json("equipment_capabilities")
+      .$type<Array<(typeof EQUIPMENT_OFFERING_KINDS)[number]>>()
+      .default([]),
+    galleryPaths: json("gallery_paths").$type<string[]>().default([]),
     provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
       onDelete: "set null",
       onUpdate: "cascade",
@@ -1540,8 +1608,10 @@ export const businessProfiles = mysqlTable(
   (t) => [
     index("ix_business_profiles_owner").on(t.ownerUserId),
     uniqueIndex("uk_business_profiles_slug").on(t.slug),
+    uniqueIndex("uk_business_profiles_source_app").on(t.sourceApplicationId),
     index("ix_business_profiles_status").on(t.status, t.deletedAt),
     index("ix_business_profiles_city").on(t.cityId),
+    index("ix_business_profiles_coords").on(t.latitude, t.longitude),
     foreignKey({
       columns: [t.sourceApplicationId],
       foreignColumns: [supplierApplications.id],
@@ -1628,6 +1698,70 @@ export const productOffers = mysqlTable(
       name: "fk_po_catalog",
     })
       .onDelete("restrict")
+      .onUpdate("cascade"),
+  ],
+);
+
+/** Business-owned drone / combine service & rental offerings with exact base location. */
+export const businessEquipmentOfferings = mysqlTable(
+  "business_equipment_offerings",
+  {
+    id: bigPk(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
+    equipmentKind: mysqlEnum("equipment_kind", EQUIPMENT_OFFERING_KINDS).notNull(),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description"),
+    modes: json("modes").$type<Array<(typeof EQUIPMENT_OFFERING_MODES)[number]>>().notNull().default(["SERVICE"]),
+    latitude: decimal("latitude", { precision: 10, scale: 7 }).notNull(),
+    longitude: decimal("longitude", { precision: 10, scale: 7 }).notNull(),
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    serviceRadiusKm: decimal("service_radius_km", { precision: 8, scale: 2 }),
+    pricingBasis: mysqlEnum("pricing_basis", EQUIPMENT_PRICING_BASES).notNull().default("PER_HECTARE"),
+    priceRate: decimal("price_rate", { precision: 15, scale: 2 }).notNull(),
+    includesOperator: boolean("includes_operator").notNull().default(true),
+    isAvailable: boolean("is_available").notNull().default(true),
+    status: mysqlEnum("status", EQUIPMENT_OFFERING_STATUSES).notNull().default("ACTIVE"),
+    brand: varchar("brand", { length: 100 }),
+    model: varchar("model", { length: 100 }),
+    manufactureYear: smallint("manufacture_year", { unsigned: true }),
+    droneFlightHours: int("drone_flight_hours", { unsigned: true }),
+    payloadKg: int("payload_kg", { unsigned: true }),
+    tankCapacityL: decimal("tank_capacity_l", { precision: 10, scale: 2 }),
+    coverageHectaresPerHour: decimal("coverage_hectares_per_hour", { precision: 10, scale: 2 }),
+    operationTypes: json("operation_types")
+      .$type<Array<(typeof DRONE_OPERATION_TYPES)[number]>>()
+      .default([]),
+    certificationNotes: text("certification_notes"),
+    operatingHours: int("operating_hours", { unsigned: true }),
+    horsepower: int("horsepower", { unsigned: true }),
+    headerWidthM: decimal("header_width_m", { precision: 8, scale: 2 }),
+    supportedCrops: json("supported_crops").$type<string[]>().default([]),
+    grainCapacityKg: int("grain_capacity_kg", { unsigned: true }),
+    images: json("images")
+      .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number }>>()
+      .notNull()
+      .default([]),
+    metadata: json("metadata"),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_beo_business").on(t.businessId, t.status),
+    index("ix_beo_kind_status").on(t.equipmentKind, t.status, t.isAvailable),
+    index("ix_beo_coords").on(t.latitude, t.longitude),
+    index("ix_beo_city").on(t.cityId),
+    foreignKey({
+      columns: [t.businessId],
+      foreignColumns: [businessProfiles.id],
+      name: "fk_beo_business",
+    })
+      .onDelete("cascade")
       .onUpdate("cascade"),
   ],
 );

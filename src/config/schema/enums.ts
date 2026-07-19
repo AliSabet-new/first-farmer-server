@@ -30,6 +30,14 @@ export const LINK_TARGET_TYPES = ["URL", "PROPERTY", "CLASSIFIED", "ARTICLE", "F
 export const MEDIA_KINDS = ["IMAGE", "VIDEO", "AUDIO", "DOCUMENT"] as const;
 
 export const EQUIPMENT_TYPE_KINDS = ["TRACTOR", "DRONE", "SPRAYER", "COMBINE", "HARVESTER", "LOADER", "OTHER"] as const;
+/** Marketplace offerings currently exposed publicly (subset of EQUIPMENT_TYPE_KINDS). */
+export const EQUIPMENT_OFFERING_KINDS = ["DRONE", "COMBINE"] as const;
+export const EQUIPMENT_OFFERING_MODES = ["SERVICE", "RENTAL"] as const;
+export const EQUIPMENT_PRICING_BASES = ["PER_HECTARE", "PER_HOUR", "PER_DAY", "FIXED"] as const;
+export const EQUIPMENT_OFFERING_STATUSES = ["ACTIVE", "INACTIVE"] as const;
+export const EQUIPMENT_REQUEST_VISIBILITIES = ["OPEN_BID", "DIRECT"] as const;
+export const EQUIPMENT_REQUEST_MODES = ["SERVICE", "RENTAL"] as const;
+export const DRONE_OPERATION_TYPES = ["SPRAYING", "SEEDING", "MONITORING", "MAPPING", "OTHER"] as const;
 export const EQUIPMENT_SERVICE_REQUEST_STATUSES = ["OPEN", "QUOTED", "ACCEPTED", "COMPLETED", "CANCELLED"] as const;
 export const EQUIPMENT_SERVICE_QUOTE_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"] as const;
 
@@ -49,6 +57,7 @@ export const SAVE_ENTITY_TYPES = [
   "BUSINESS",
   "PRODUCT_OFFER",
   "MARKETPLACE_REQUEST",
+  "EQUIPMENT_OFFERING",
 ] as const;
 export const REPORT_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "DISMISSED"] as const;
 export const REPORT_ENTITY_TYPES = ["LISTING", "FEED_ITEM", "ARTICLE", "MEDIA_ASSET", "REVIEW", "MESSAGE", "USER"] as const;
@@ -72,6 +81,8 @@ export const NOTIFICATION_TYPES = [
   "BUSINESS_APPROVAL",
   "MARKETPLACE_REQUEST",
   "MARKETPLACE_PROPOSAL",
+  "EQUIPMENT_REQUEST",
+  "EQUIPMENT_QUOTE",
 ] as const;
 export const NOTIFICATION_STATUSES = ["UNREAD", "READ"] as const;
 
@@ -110,11 +121,14 @@ export const TRACKABLE_ENTITY_TYPES = [
   "BUSINESS",
   "PRODUCT_OFFER",
   "MARKETPLACE_REQUEST",
+  "EQUIPMENT_OFFERING",
 ] as const;
 
 /** Business marketplace (supplier vertical + future services). */
 export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
 export const SUPPLIER_APPLICATION_STATUSES = ["PENDING", "APPROVED", "REJECTED"] as const;
+/** Independent application tracks: product supplier vs drone vs combine. */
+export const SUPPLIER_APPLICATION_CATEGORIES = ["SUPPLIER", "DRONE", "COMBINE"] as const;
 export const PRODUCT_OFFER_STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export const MARKETPLACE_REQUEST_KINDS = ["PRODUCT"] as const;
 export const MARKETPLACE_REQUEST_VISIBILITIES = ["OPEN_BID", "DIRECT"] as const;

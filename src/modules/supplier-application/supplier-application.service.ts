@@ -1,15 +1,17 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { supplierApplications, users } from "@/config";
-import { ErrorDefinitions } from "@/common";
+import { SUPPLIER_APPLICATION_CATEGORIES } from "@/config/schema/enums";
+import { ErrorDefinitions, toDecimalString } from "@/common";
 import type { UploadedFileDetails } from "@/common/types/express";
 import type { DbOrTx } from "@/common/types/db.types";
 import { withDocumentUrls } from "@/common/utils/public-storage-path.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 
-import type {
-  CreateSupplierApplicationSchemaType,
-  UpdateSupplierApplicationSchemaType,
+import {
+  capabilitiesForCategory,
+  type CreateSupplierApplicationSchemaType,
+  type UpdateSupplierApplicationSchemaType,
 } from "@modules/supplier-application/supplier-application.dto";
 
 type DocumentEntry = {
@@ -19,14 +21,21 @@ type DocumentEntry = {
   size?: number;
 };
 
+type ApplicationCategory = (typeof SUPPLIER_APPLICATION_CATEGORIES)[number];
+
 export class SupplierApplicationService {
   constructor(private readonly db: DBService) {}
 
-  async getMine(userId: number) {
+  async getMine(userId: number, category?: ApplicationCategory) {
     const [row] = await this.db.instance
       .select()
       .from(supplierApplications)
-      .where(eq(supplierApplications.userId, userId))
+      .where(
+        and(
+          eq(supplierApplications.userId, userId),
+          category ? eq(supplierApplications.applicationCategory, category) : undefined,
+        ),
+      )
       .orderBy(desc(supplierApplications.createdAt))
       .limit(1);
 
@@ -48,19 +57,35 @@ export class SupplierApplicationService {
       throw new AppError("حداقل یک فایل مدارک الزامی است.", 400);
     }
 
-    await this.assertNoPendingApplication(userId);
-    await this.assertNotAlreadyApproved(userId);
+    const category = data.applicationCategory ?? "SUPPLIER";
+    await this.assertNoBlockingApplication(userId, category);
 
-    const displayName = await this.resolveUserDisplayName(userId);
+    const displayName = await this.resolveUserDisplayName(userId, category);
     const documents = this.mapDocuments(files);
+    const equipmentCapabilities = capabilitiesForCategory(category);
 
     const [inserted] = await this.db.instance
       .insert(supplierApplications)
       .values({
         userId,
+        applicationCategory: category,
         displayName,
         description: data.description ?? null,
         contactPhone: data.contactPhone,
+        contactEmail: data.contactEmail ?? null,
+        websiteUrl: data.websiteUrl ?? null,
+        instagramUrl: data.instagramUrl ?? null,
+        telegramUrl: data.telegramUrl ?? null,
+        addressLine: data.addressLine ?? null,
+        latitude: toDecimalString(data.latitude) ?? null,
+        longitude: toDecimalString(data.longitude) ?? null,
+        serviceRadiusKm: toDecimalString(data.serviceRadiusKm) ?? null,
+        operatingHours: data.operatingHours ?? null,
+        offeredServices: data.offeredServices ?? [],
+        yearsOfExperience: data.yearsOfExperience ?? null,
+        licensesNotes: data.licensesNotes ?? null,
+        insuranceNotes: data.insuranceNotes ?? null,
+        equipmentCapabilities,
         provinceId: data.provinceId,
         cityId: data.cityId,
         capacityNotes: data.capacityNotes ?? null,
@@ -74,12 +99,20 @@ export class SupplierApplicationService {
     return this.findById(inserted.id);
   }
 
-  async updateMine(userId: number, data: UpdateSupplierApplicationSchemaType, files: UploadedFileDetails[]) {
-    const current = await this.findOwnedLatest(userId);
+  async updateMine(
+    userId: number,
+    applicationId: number,
+    data: UpdateSupplierApplicationSchemaType,
+    files: UploadedFileDetails[],
+  ) {
+    const current = await this.findOwnedById(userId, applicationId);
 
     if (current.status !== "REJECTED") {
       throw new AppError("فقط درخواست‌های رد شده قابل ویرایش و ارسال مجدد هستند.", 400);
     }
+
+    const category = current.applicationCategory;
+    await this.assertNoBlockingApplication(userId, category, current.id);
 
     const documents = files.length ? this.mapDocuments(files) : (current.documents as DocumentEntry[]);
 
@@ -87,14 +120,36 @@ export class SupplierApplicationService {
       throw new AppError("حداقل یک فایل مدارک الزامی است.", 400);
     }
 
-    const displayName = await this.resolveUserDisplayName(userId);
+    const displayName = await this.resolveUserDisplayName(userId, category);
+    const equipmentCapabilities = capabilitiesForCategory(category);
 
     await this.db.instance
       .update(supplierApplications)
       .set({
         displayName,
+        applicationCategory: category,
         description: data.description !== undefined ? data.description : current.description,
         contactPhone: data.contactPhone ?? current.contactPhone,
+        contactEmail: data.contactEmail !== undefined ? data.contactEmail : current.contactEmail,
+        websiteUrl: data.websiteUrl !== undefined ? data.websiteUrl : current.websiteUrl,
+        instagramUrl: data.instagramUrl !== undefined ? data.instagramUrl : current.instagramUrl,
+        telegramUrl: data.telegramUrl !== undefined ? data.telegramUrl : current.telegramUrl,
+        addressLine: data.addressLine !== undefined ? data.addressLine : current.addressLine,
+        latitude:
+          data.latitude !== undefined ? (toDecimalString(data.latitude) ?? null) : current.latitude,
+        longitude:
+          data.longitude !== undefined ? (toDecimalString(data.longitude) ?? null) : current.longitude,
+        serviceRadiusKm:
+          data.serviceRadiusKm !== undefined
+            ? (toDecimalString(data.serviceRadiusKm) ?? null)
+            : current.serviceRadiusKm,
+        operatingHours: data.operatingHours !== undefined ? data.operatingHours : current.operatingHours,
+        offeredServices: data.offeredServices ?? current.offeredServices,
+        yearsOfExperience:
+          data.yearsOfExperience !== undefined ? data.yearsOfExperience : current.yearsOfExperience,
+        licensesNotes: data.licensesNotes !== undefined ? data.licensesNotes : current.licensesNotes,
+        insuranceNotes: data.insuranceNotes !== undefined ? data.insuranceNotes : current.insuranceNotes,
+        equipmentCapabilities,
         provinceId: data.provinceId ?? current.provinceId,
         cityId: data.cityId ?? current.cityId,
         capacityNotes: data.capacityNotes !== undefined ? data.capacityNotes : current.capacityNotes,
@@ -111,7 +166,7 @@ export class SupplierApplicationService {
     return this.findById(current.id);
   }
 
-  private async resolveUserDisplayName(userId: number) {
+  private async resolveUserDisplayName(userId: number, category: ApplicationCategory) {
     const [user] = await this.db.instance
       .select({
         firstName: users.firstName,
@@ -125,7 +180,10 @@ export class SupplierApplicationService {
     if (!user) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
     const fullName = `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim();
-    return fullName || user.phone || "تأمین‌کننده";
+    const base = fullName || user.phone || "تأمین‌کننده";
+    if (category === "DRONE") return `${base} · پهپاد`;
+    if (category === "COMBINE") return `${base} · کمباین`;
+    return base;
   }
 
   private mapDocuments(files: UploadedFileDetails[]): DocumentEntry[] {
@@ -150,40 +208,44 @@ export class SupplierApplicationService {
     return this.withPublicDocuments(row);
   }
 
-  private async findOwnedLatest(userId: number) {
+  private async findOwnedById(userId: number, applicationId: number) {
     const [row] = await this.db.instance
       .select()
       .from(supplierApplications)
-      .where(eq(supplierApplications.userId, userId))
-      .orderBy(desc(supplierApplications.createdAt))
+      .where(and(eq(supplierApplications.id, applicationId), eq(supplierApplications.userId, userId)))
       .limit(1);
 
     if (!row) throw new AppError("درخواست تامین‌کننده‌ای یافت نشد.", 404);
     return row;
   }
 
-  private async assertNoPendingApplication(userId: number) {
-    const [pending] = await this.db.instance
-      .select({ id: supplierApplications.id })
+  private async assertNoBlockingApplication(
+    userId: number,
+    category: ApplicationCategory,
+    excludeId?: number,
+  ) {
+    const rows = await this.db.instance
+      .select({
+        id: supplierApplications.id,
+        status: supplierApplications.status,
+      })
       .from(supplierApplications)
-      .where(and(eq(supplierApplications.userId, userId), eq(supplierApplications.status, "PENDING")))
-      .limit(1);
+      .where(
+        and(
+          eq(supplierApplications.userId, userId),
+          eq(supplierApplications.applicationCategory, category),
+          inArray(supplierApplications.status, ["PENDING", "APPROVED"]),
+        ),
+      );
 
-    if (pending) {
-      throw new AppError("یک درخواست در انتظار بررسی دارید.", 409);
+    const blocking = rows.find((row) => row.id !== excludeId);
+    if (!blocking) return;
+
+    if (blocking.status === "PENDING") {
+      throw new AppError("برای این نوع خدمت یک درخواست در انتظار بررسی دارید.", 409);
     }
-  }
 
-  private async assertNotAlreadyApproved(userId: number) {
-    const [approved] = await this.db.instance
-      .select({ id: supplierApplications.id })
-      .from(supplierApplications)
-      .where(and(eq(supplierApplications.userId, userId), eq(supplierApplications.status, "APPROVED")))
-      .limit(1);
-
-    if (approved) {
-      throw new AppError("شما قبلاً به‌عنوان تأمین‌کننده تأیید شده‌اید.", 409);
-    }
+    throw new AppError("شما قبلاً برای این نوع خدمت تأیید شده‌اید.", 409);
   }
 }
 

@@ -3,6 +3,7 @@ import { relations } from "drizzle-orm";
 import {
   articles,
   anonymousSessions,
+  businessEquipmentOfferings,
   businessProfiles,
   businessTypeMembers,
   businessTypes,
@@ -48,7 +49,7 @@ export const usersRelations = relations(users, ({ many, one }) => ({
   orders: many(orders),
   wallets: many(wallets),
   legacyIds: many(userLegacyIds),
-  businessProfile: one(businessProfiles),
+  businessProfiles: many(businessProfiles),
   supplierApplications: many(supplierApplications),
 }));
 
@@ -61,8 +62,36 @@ export const conversationsRelations = relations(conversations, ({ many }) => ({
   messages: many(conversationMessages),
 }));
 
-export const equipmentServiceRequestsRelations = relations(equipmentServiceRequests, ({ many }) => ({
+export const equipmentServiceRequestsRelations = relations(equipmentServiceRequests, ({ many, one }) => ({
   quotes: many(equipmentServiceQuotes),
+  requester: one(users, { fields: [equipmentServiceRequests.userId], references: [users.id] }),
+  targetBusiness: one(businessProfiles, {
+    fields: [equipmentServiceRequests.targetBusinessId],
+    references: [businessProfiles.id],
+  }),
+  targetOffering: one(businessEquipmentOfferings, {
+    fields: [equipmentServiceRequests.targetOfferingId],
+    references: [businessEquipmentOfferings.id],
+  }),
+}));
+
+export const equipmentServiceQuotesRelations = relations(equipmentServiceQuotes, ({ one }) => ({
+  request: one(equipmentServiceRequests, {
+    fields: [equipmentServiceQuotes.requestId],
+    references: [equipmentServiceRequests.id],
+  }),
+  provider: one(users, {
+    fields: [equipmentServiceQuotes.providerUserId],
+    references: [users.id],
+  }),
+  business: one(businessProfiles, {
+    fields: [equipmentServiceQuotes.businessId],
+    references: [businessProfiles.id],
+  }),
+  offering: one(businessEquipmentOfferings, {
+    fields: [equipmentServiceQuotes.offeringId],
+    references: [businessEquipmentOfferings.id],
+  }),
 }));
 
 export const vendorsRelations = relations(vendors, ({ many }) => ({
@@ -133,7 +162,15 @@ export const businessProfilesRelations = relations(businessProfiles, ({ one, man
   owner: one(users, { fields: [businessProfiles.ownerUserId], references: [users.id] }),
   types: many(businessTypeMembers),
   productOffers: many(productOffers),
+  equipmentOfferings: many(businessEquipmentOfferings),
   proposals: many(marketplaceProposals),
+}));
+
+export const businessEquipmentOfferingsRelations = relations(businessEquipmentOfferings, ({ one }) => ({
+  business: one(businessProfiles, {
+    fields: [businessEquipmentOfferings.businessId],
+    references: [businessProfiles.id],
+  }),
 }));
 
 export const businessTypeMembersRelations = relations(businessTypeMembers, ({ one }) => ({

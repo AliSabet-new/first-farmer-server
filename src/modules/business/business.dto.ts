@@ -2,23 +2,96 @@ import { z } from "zod";
 
 import { iranPhoneSchema } from "@/common/utils/phone";
 import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
+import { EQUIPMENT_OFFERING_KINDS } from "@/config/schema/enums";
 
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
 
-export const UpdateMyBusinessSchema = z.object({
-  description: z.string().trim().max(5000).nullish(),
-  contactPhone: iranPhoneSchema.optional(),
-  provinceId: positiveInt("شناسه استان نامعتبر است").optional(),
-  cityId: positiveInt("شناسه شهر نامعتبر است").optional(),
-  capacityNotes: z.string().trim().max(2000).nullish(),
-  coverageNotes: z.string().trim().max(2000).nullish(),
-});
+const jsonStringArray = z.preprocess((value) => {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return [];
+    try {
+      const parsed = JSON.parse(trimmed);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return trimmed
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+    }
+  }
+  return value;
+}, z.array(z.string().trim().min(1).max(100)).max(20).default([]));
+
+const equipmentCapabilitiesSchema = z.preprocess((value) => {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return [];
+    try {
+      const parsed = JSON.parse(trimmed);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return trimmed
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+    }
+  }
+  return value;
+}, z.array(z.enum(EQUIPMENT_OFFERING_KINDS)).max(10).optional());
+
+const optionalUrl = z
+  .string()
+  .trim()
+  .max(512)
+  .nullish()
+  .refine((value) => !value || /^https?:\/\//i.test(value) || value.startsWith("@") || value.startsWith("t.me/"), {
+    message: "آدرس وارد شده معتبر نیست",
+  });
+
+export const UpdateMyBusinessSchema = z
+  .object({
+    description: z.string().trim().max(5000).nullish(),
+    contactPhone: iranPhoneSchema.optional(),
+    contactEmail: z.string().trim().email("ایمیل نامعتبر است").max(255).nullish(),
+    websiteUrl: optionalUrl,
+    instagramUrl: optionalUrl,
+    telegramUrl: optionalUrl,
+    addressLine: z.string().trim().max(500).nullish(),
+    latitude: z.coerce.number().min(-90).max(90).optional(),
+    longitude: z.coerce.number().min(-180).max(180).optional(),
+    serviceRadiusKm: z.coerce.number().positive().max(500).nullish(),
+    operatingHours: z.string().trim().max(500).nullish(),
+    offeredServices: jsonStringArray.optional(),
+    yearsOfExperience: z.coerce.number().int().nonnegative().max(80).optional(),
+    licensesNotes: z.string().trim().max(2000).nullish(),
+    insuranceNotes: z.string().trim().max(2000).nullish(),
+    equipmentCapabilities: equipmentCapabilitiesSchema,
+    provinceId: positiveInt("شناسه استان نامعتبر است").optional(),
+    cityId: positiveInt("شناسه شهر نامعتبر است").optional(),
+    capacityNotes: z.string().trim().max(2000).nullish(),
+    coverageNotes: z.string().trim().max(2000).nullish(),
+  })
+  .superRefine((data, ctx) => {
+    const hasLat = data.latitude !== undefined;
+    const hasLng = data.longitude !== undefined;
+    if (hasLat !== hasLng) {
+      ctx.addIssue({
+        code: "custom",
+        message: "عرض و طول جغرافیایی باید با هم ارسال شوند.",
+        path: ["latitude"],
+      });
+    }
+  });
 export type UpdateMyBusinessSchemaType = z.infer<typeof UpdateMyBusinessSchema>;
 
 export const BusinessPublicListQuerySchema = PaginationQuerySchema.extend({
   search: z.string().trim().min(1).max(100).optional(),
   provinceId: z.coerce.number().int().positive().optional(),
   cityId: z.coerce.number().int().positive().optional(),
+  equipmentKind: z.enum(EQUIPMENT_OFFERING_KINDS).optional(),
 });
 export type BusinessPublicListQuerySchemaType = z.infer<typeof BusinessPublicListQuerySchema>;
 

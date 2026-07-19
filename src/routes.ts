@@ -34,6 +34,7 @@ import { businessRoutes } from "@modules/business";
 import { catalogProductRoutes } from "@modules/catalog-product";
 import { productOfferRoutes } from "@modules/product-offer";
 import { marketplaceRoutes } from "@modules/marketplace";
+import { equipmentRoutes } from "@modules/equipment";
 
 const rootRouter = Router();
 
@@ -106,6 +107,7 @@ rootRouter.use("/businesses", businessRoutes);
 rootRouter.use("/catalog/products", catalogProductRoutes);
 rootRouter.use("/product-offers", productOfferRoutes);
 rootRouter.use("/marketplace", marketplaceRoutes);
+rootRouter.use("/equipment", equipmentRoutes);
 
 // ─── Conversations (DM + listing chats) ──────────────────────────────────────
 rootRouter.use("/conversations", conversationRoutes);

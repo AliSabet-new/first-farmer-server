@@ -64,6 +64,20 @@
       "when": 1784505000000,
       "tag": "0008_remove_dynamic_listing_attributes",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1784506000000,
+      "tag": "0009_equipment_marketplace",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "5",
+      "when": 1784507000000,
+      "tag": "0010_multi_business_application_category",
+      "breakpoints": true
     }
   ]
 }

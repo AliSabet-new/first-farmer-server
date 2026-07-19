@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { BUSINESS_PROFILE_STATUSES } from "@/config/schema/enums";
+import {
+  BUSINESS_PROFILE_STATUSES,
+  EQUIPMENT_OFFERING_STATUSES,
+} from "@/config/schema/enums";
 
 const SORTABLE = ["createdAt", "id", "name", "status"] as const;
 
@@ -17,5 +20,20 @@ export const AdminBusinessStatusBody = z.object({
   status: z.enum(BUSINESS_PROFILE_STATUSES),
 });
 
+export const AdminBusinessEquipmentParamSchema = z.object({
+  id: z.coerce.number().int().positive(),
+  equipmentId: z.coerce.number().int().positive(),
+});
+
+export const AdminBusinessEquipmentBody = z
+  .object({
+    status: z.enum(EQUIPMENT_OFFERING_STATUSES).optional(),
+    isAvailable: z.boolean().optional(),
+  })
+  .refine((data) => data.status !== undefined || data.isAvailable !== undefined, {
+    message: "حداقل یک تغییر الزامی است.",
+  });
+
 export type AdminBusinessListQueryType = z.infer<typeof AdminBusinessListQuery>;
 export type AdminBusinessStatusBodyType = z.infer<typeof AdminBusinessStatusBody>;
+export type AdminBusinessEquipmentBodyType = z.infer<typeof AdminBusinessEquipmentBody>;

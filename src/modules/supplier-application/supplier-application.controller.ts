@@ -8,6 +8,8 @@ import {
 } from "@modules/supplier-application/supplier-application.service";
 import type {
   CreateSupplierApplicationSchemaType,
+  SupplierApplicationIdParamSchemaType,
+  SupplierApplicationMineQuerySchemaType,
   UpdateSupplierApplicationSchemaType,
 } from "@modules/supplier-application/supplier-application.dto";
 
@@ -17,8 +19,8 @@ export class SupplierApplicationController {
     private readonly files: FileHelpers,
   ) {}
 
-  getMine = catchAsync(async (req, res) => {
-    const data = await this.service.getMine(req.userId!);
+  getMine = catchAsync<unknown, unknown, SupplierApplicationMineQuerySchemaType>(async (req, res) => {
+    const data = await this.service.getMine(req.userId!, req.query.category);
     res.json(ApiResponse.success(data));
   });
 
@@ -30,14 +32,17 @@ export class SupplierApplicationController {
   create = catchAsync<CreateSupplierApplicationSchemaType>(async (req, res) => {
     const documents = this.files.getFilesByField(req, "documents");
     const data = await this.service.create(req.userId!, req.body, documents);
-    res.status(201).json(ApiResponse.success(data, "درخواست تامین‌کننده ثبت شد"));
+    res.status(201).json(ApiResponse.success(data, "درخواست با موفقیت ثبت شد"));
   });
 
-  updateMine = catchAsync<UpdateSupplierApplicationSchemaType>(async (req, res) => {
-    const documents = this.files.getFilesByField(req, "documents");
-    const data = await this.service.updateMine(req.userId!, req.body, documents);
-    res.json(ApiResponse.success(data, "درخواست با موفقیت ارسال مجدد شد"));
-  });
+  updateMine = catchAsync<UpdateSupplierApplicationSchemaType, SupplierApplicationIdParamSchemaType>(
+    async (req, res) => {
+      const documents = this.files.getFilesByField(req, "documents");
+      const applicationId = Number(req.params.id);
+      const data = await this.service.updateMine(req.userId!, applicationId, req.body, documents);
+      res.json(ApiResponse.success(data, "درخواست با موفقیت ارسال مجدد شد"));
+    },
+  );
 }
 
 export const supplierApplicationControllerInstance = new SupplierApplicationController(

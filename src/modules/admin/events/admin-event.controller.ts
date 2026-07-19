@@ -6,7 +6,11 @@ import { AdminUtils } from "@modules/admin/admin.utils";
 import { MAX_EVENT_MEDIA } from "@modules/event/event.constants";
 import { AdminEventService, adminEventService } from "@modules/admin/events/admin-event.service";
 
-import type { AdminEventBodyType, AdminEventListQueryType, AdminEventUpdateBodyType } from "@modules/admin/events/admin-event.dto";
+import type {
+  AdminEventBodyType,
+  AdminEventListQueryType,
+  AdminEventUpdateBodyType,
+} from "@modules/admin/events/admin-event.dto";
 
 export class AdminEventController {
   constructor(
@@ -63,5 +67,5 @@ export const adminEventMediaUpload = uploadMiddleware.multiple(
     destination: "./public/events",
     allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
   },
-  { format: "webp", quality: 82, resize: IMAGE_SIZES.LARGE },
+  { format: "webp", quality: 82 },
 );

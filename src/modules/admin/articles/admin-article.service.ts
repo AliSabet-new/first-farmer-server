@@ -13,6 +13,7 @@ import {
   cleanupRemovedArticleImages,
   deleteArticleImageFiles,
   isArticleImagePath,
+  isArticleImageReferenced,
   normalizeArticleImagePath,
   normalizeUploadedArticleImagePath,
 } from "@modules/article/article-image.utils";
@@ -226,6 +227,13 @@ export class AdminArticleService {
     }
 
     const normalized = normalizeArticleImagePath(path);
+    if (await isArticleImageReferenced(this.db, normalized)) {
+      throw createErrorWithMessage(
+        Errors.Conflict,
+        "این تصویر هنوز در یک مقاله استفاده می‌شود و پس از ذخیره تغییرات حذف خواهد شد.",
+      );
+    }
+
     deleteArticleImageFiles([normalized]);
 
     return { path: normalized, deleted: true };

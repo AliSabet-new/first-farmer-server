@@ -1,6 +1,6 @@
-import { and, asc, count, eq, exists, gt, isNull, lte, or } from "drizzle-orm";
+import { and, asc, count, eq, gt, isNull, lte, or } from "drizzle-orm";
 
-import { eventMedia, events } from "@/config";
+import { events } from "@/config";
 import { ErrorDefinitions } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -81,18 +81,6 @@ export class EventService {
           isNull(events.deletedAt),
           this.buildPublishedWhere(now),
           this.buildNotEndedWhere(now),
-          exists(
-            this.db.instance
-              .select({ id: eventMedia.id })
-              .from(eventMedia)
-              .where(
-                and(
-                  eq(eventMedia.eventId, events.id),
-                  eq(eventMedia.mediaKind, "IMAGE"),
-                  isNull(eventMedia.deletedAt),
-                ),
-              ),
-          ),
         ),
       )
       .orderBy(asc(events.startsAt), asc(events.id))
@@ -103,12 +91,10 @@ export class EventService {
       rows.map((row) => row.id),
     );
 
-    return rows
-      .map((row) => ({
-        ...row,
-        coverImage: covers.get(row.id)?.filePath ?? null,
-      }))
-      .filter((row) => Boolean(row.coverImage?.trim()));
+    return rows.map((row) => ({
+      ...row,
+      coverImage: covers.get(row.id)?.filePath ?? null,
+    }));
   }
 
   async getPublic(id: number) {

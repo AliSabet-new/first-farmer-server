@@ -1,5 +1,5 @@
 import type { AnyColumn } from "drizzle-orm";
-import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, like, or, sql } from "drizzle-orm";
 
 import {
   businessProfiles,
@@ -43,10 +43,12 @@ export class AdminSupplierApplicationService {
           id: supplierApplications.id,
           userId: supplierApplications.userId,
           status: supplierApplications.status,
+          applicationCategory: supplierApplications.applicationCategory,
           displayName: supplierApplications.displayName,
           contactPhone: supplierApplications.contactPhone,
           provinceId: supplierApplications.provinceId,
           cityId: supplierApplications.cityId,
+          equipmentCapabilities: supplierApplications.equipmentCapabilities,
           rejectReason: supplierApplications.rejectReason,
           businessProfileId: supplierApplications.businessProfileId,
           reviewedAt: supplierApplications.reviewedAt,
@@ -132,6 +134,34 @@ export class AdminSupplierApplicationService {
     }
 
     return this.db.instance.transaction(async (tx) => {
+      const [locked] = await tx
+        .select({
+          id: supplierApplications.id,
+          status: supplierApplications.status,
+          businessProfileId: supplierApplications.businessProfileId,
+        })
+        .from(supplierApplications)
+        .where(eq(supplierApplications.id, id))
+        .limit(1);
+
+      if (!locked || locked.status !== "PENDING") {
+        throw createErrorWithMessage(Errors.BadRequest, "فقط درخواست‌های در انتظار بررسی قابل تغییر وضعیت هستند.");
+      }
+
+      if (locked.businessProfileId) {
+        throw createErrorWithMessage(Errors.Conflict, "این درخواست قبلاً به یک کسب‌وکار متصل شده است.");
+      }
+
+      const [existingProfile] = await tx
+        .select({ id: businessProfiles.id })
+        .from(businessProfiles)
+        .where(eq(businessProfiles.sourceApplicationId, id))
+        .limit(1);
+
+      if (existingProfile) {
+        throw createErrorWithMessage(Errors.Conflict, "برای این درخواست قبلاً کسب‌وکار ایجاد شده است.");
+      }
+
       const slug = await this.allocateUniqueSlug(tx, application.displayName);
 
       const [owner] = await tx
@@ -159,6 +189,20 @@ export class AdminSupplierApplicationService {
           description: application.description,
           logoPath: owner?.avatar ?? null,
           contactPhone: application.contactPhone,
+          contactEmail: application.contactEmail,
+          websiteUrl: application.websiteUrl,
+          instagramUrl: application.instagramUrl,
+          telegramUrl: application.telegramUrl,
+          addressLine: application.addressLine,
+          latitude: application.latitude,
+          longitude: application.longitude,
+          serviceRadiusKm: application.serviceRadiusKm,
+          operatingHours: application.operatingHours,
+          offeredServices: application.offeredServices ?? [],
+          yearsOfExperience: application.yearsOfExperience,
+          licensesNotes: application.licensesNotes,
+          insuranceNotes: application.insuranceNotes,
+          equipmentCapabilities: application.equipmentCapabilities ?? [],
           provinceId: application.provinceId,
           cityId: application.cityId,
           capacityNotes: application.capacityNotes,
@@ -198,9 +242,9 @@ export class AdminSupplierApplicationService {
 
       void notificationServiceInstance.createForUser(application.userId, {
         type: "BUSINESS_APPROVAL",
-        title: "درخواست تامین‌کننده تایید شد",
+        title: "درخواست کسب‌وکار تایید شد",
         message: `درخواست «${application.displayName}» تایید شد. کسب‌وکار شما فعال است.`,
-        actionUrl: "/profile/business",
+        actionUrl: `/profile/business/${insertedProfile.id}`,
         metadata: { businessProfileId: insertedProfile.id },
       });
 
@@ -242,10 +286,16 @@ export class AdminSupplierApplicationService {
   }
 
   private buildFilters(query: AdminSupplierApplicationListQueryType) {
-    const { search, status } = query;
+    const { search, status, equipmentKind, applicationCategory } = query;
 
     return and(
       status ? eq(supplierApplications.status, status) : undefined,
+      applicationCategory
+        ? eq(supplierApplications.applicationCategory, applicationCategory)
+        : undefined,
+      equipmentKind
+        ? sql`JSON_CONTAINS(${supplierApplications.equipmentCapabilities}, CAST(${`"${equipmentKind}"`} AS JSON))`
+        : undefined,
       search
         ? or(
             like(supplierApplications.displayName, `%${search}%`),

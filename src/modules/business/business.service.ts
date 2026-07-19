@@ -1,6 +1,7 @@
 import { and, asc, avg, count, desc, eq, exists, inArray, isNull, like, lte, ne, or, sql } from "drizzle-orm";
 
 import {
+  businessEquipmentOfferings,
   businessProfiles,
   businessTypeMembers,
   businessTypes,
@@ -12,7 +13,7 @@ import {
   supplierApplications,
   users,
 } from "@/config";
-import { ErrorDefinitions, patchPayload } from "@/common";
+import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -43,16 +44,20 @@ export class BusinessService {
 
     const businesses = await Promise.all(
       profiles.map(async (row) => {
-        const [types, productCount] = await Promise.all([
+        const [types, productCount, equipmentOfferings] = await Promise.all([
           this.fetchBusinessTypes(row.profile.id),
           this.countBusinessProducts(row.profile.id, true),
+          this.fetchEquipmentOfferingsPreview(row.profile.id),
         ]);
         return {
           ...row.profile,
+          equipmentCapabilities: row.profile.equipmentCapabilities ?? [],
           cityName: row.cityName,
           provinceName: row.provinceName,
           types,
           productCount,
+          equipmentOfferings,
+          equipmentCount: equipmentOfferings.length,
         };
       }),
     );
@@ -62,18 +67,26 @@ export class BusinessService {
 
   async getMineById(userId: number, businessId: number) {
     const profile = await this.findOwnedProfileById(userId, businessId, { required: true });
-    const [[types, productCount], location, products] = await Promise.all([
+    const [[types, productCount], location, products, equipmentOfferings] = await Promise.all([
       Promise.all([this.fetchBusinessTypes(profile.id), this.countBusinessProducts(profile.id, true)]),
       this.fetchLocationNames(profile.provinceId, profile.cityId),
       this.fetchOwnedProducts(profile.id),
+      this.fetchEquipmentOfferingsPreview(profile.id),
     ]);
 
     return {
       ...profile,
+      latitude: profile.latitude != null ? Number(profile.latitude) : null,
+      longitude: profile.longitude != null ? Number(profile.longitude) : null,
+      serviceRadiusKm: profile.serviceRadiusKm != null ? Number(profile.serviceRadiusKm) : null,
+      offeredServices: profile.offeredServices ?? [],
+      equipmentCapabilities: profile.equipmentCapabilities ?? [],
       ...location,
       types,
       productCount,
       products,
+      equipmentOfferings,
+      equipmentCount: equipmentOfferings.length,
     };
   }
 
@@ -87,10 +100,24 @@ export class BusinessService {
     const payload = patchPayload({
       description: data.description,
       contactPhone: data.contactPhone,
+      contactEmail: data.contactEmail,
+      websiteUrl: data.websiteUrl,
+      instagramUrl: data.instagramUrl,
+      telegramUrl: data.telegramUrl,
+      addressLine: data.addressLine,
+      operatingHours: data.operatingHours,
+      offeredServices: data.offeredServices,
+      yearsOfExperience: data.yearsOfExperience,
+      licensesNotes: data.licensesNotes,
+      insuranceNotes: data.insuranceNotes,
+      equipmentCapabilities: data.equipmentCapabilities,
       provinceId: data.provinceId,
       cityId: data.cityId,
       capacityNotes: data.capacityNotes,
       coverageNotes: data.coverageNotes,
+      latitude: toDecimalString(data.latitude),
+      longitude: toDecimalString(data.longitude),
+      serviceRadiusKm: toDecimalString(data.serviceRadiusKm),
     });
 
     if (Object.keys(payload).length > 0) {
@@ -101,7 +128,7 @@ export class BusinessService {
   }
 
   async listPublicSuppliers(query: BusinessPublicListQuerySchemaType) {
-    const { page, limit, search, provinceId, cityId } = query;
+    const { page, limit, search, provinceId, cityId, equipmentKind } = query;
     const offset = page * limit;
 
     const supplierFilter = exists(
@@ -118,10 +145,30 @@ export class BusinessService {
         ),
     );
 
+    const equipmentFilter = equipmentKind
+      ? or(
+          sql`JSON_CONTAINS(${businessProfiles.equipmentCapabilities}, CAST(${`"${equipmentKind}"`} AS JSON))`,
+          exists(
+            this.db.instance
+              .select({ one: sql`1` })
+              .from(businessEquipmentOfferings)
+              .where(
+                and(
+                  eq(businessEquipmentOfferings.businessId, businessProfiles.id),
+                  eq(businessEquipmentOfferings.equipmentKind, equipmentKind),
+                  eq(businessEquipmentOfferings.status, "ACTIVE"),
+                  isNull(businessEquipmentOfferings.deletedAt),
+                ),
+              ),
+          ),
+        )
+      : undefined;
+
     const where = and(
       eq(businessProfiles.status, "ACTIVE"),
       isNull(businessProfiles.deletedAt),
       supplierFilter,
+      equipmentFilter,
       cityId ? eq(businessProfiles.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
       search
@@ -130,6 +177,7 @@ export class BusinessService {
             like(users.lastName, `%${search}%`),
             like(users.phone, `%${search}%`),
             like(businessProfiles.description, `%${search}%`),
+            like(businessProfiles.name, `%${search}%`),
           )
         : undefined,
     );
@@ -143,6 +191,15 @@ export class BusinessService {
         description: businessProfiles.description,
         logoPath: businessProfiles.logoPath,
         contactPhone: businessProfiles.contactPhone,
+        contactEmail: businessProfiles.contactEmail,
+        websiteUrl: businessProfiles.websiteUrl,
+        addressLine: businessProfiles.addressLine,
+        latitude: businessProfiles.latitude,
+        longitude: businessProfiles.longitude,
+        serviceRadiusKm: businessProfiles.serviceRadiusKm,
+        offeredServices: businessProfiles.offeredServices,
+        yearsOfExperience: businessProfiles.yearsOfExperience,
+        equipmentCapabilities: businessProfiles.equipmentCapabilities,
         provinceId: businessProfiles.provinceId,
         cityId: businessProfiles.cityId,
         capacityNotes: businessProfiles.capacityNotes,
@@ -190,6 +247,15 @@ export class BusinessService {
           slug: row.slug,
           description: row.description,
           contactPhone: row.contactPhone,
+          contactEmail: row.contactEmail,
+          websiteUrl: row.websiteUrl,
+          addressLine: row.addressLine,
+          latitude: row.latitude != null ? Number(row.latitude) : null,
+          longitude: row.longitude != null ? Number(row.longitude) : null,
+          serviceRadiusKm: row.serviceRadiusKm != null ? Number(row.serviceRadiusKm) : null,
+          offeredServices: row.offeredServices ?? [],
+          yearsOfExperience: row.yearsOfExperience,
+          equipmentCapabilities: row.equipmentCapabilities ?? [],
           provinceId: row.provinceId,
           cityId: row.cityId,
           cityName: row.cityName,
@@ -249,17 +315,23 @@ export class BusinessService {
       row.ownerPhone ||
       profile.name;
 
-    const [types, productsEntry, stats, interestTags, recentReviews] = await Promise.all([
+    const [types, productsEntry, stats, interestTags, recentReviews, equipmentOfferings] = await Promise.all([
       this.fetchBusinessTypes(profile.id),
       this.fetchProductsPreview([profile.id], 12),
       this.fetchTrustStats(profile.id),
       this.fetchInterestTags(profile.sourceApplicationId),
       this.fetchRecentProductReviews(profile.id, 10),
+      this.fetchEquipmentOfferingsPreview(profile.id),
     ]);
     const productsMeta = productsEntry.get(profile.id);
 
     return {
       ...profile,
+      latitude: profile.latitude != null ? Number(profile.latitude) : null,
+      longitude: profile.longitude != null ? Number(profile.longitude) : null,
+      serviceRadiusKm: profile.serviceRadiusKm != null ? Number(profile.serviceRadiusKm) : null,
+      offeredServices: profile.offeredServices ?? [],
+      equipmentCapabilities: profile.equipmentCapabilities ?? [],
       name: ownerDisplayName,
       logoPath: row.ownerAvatar || profile.logoPath,
       cityName: row.cityName,
@@ -275,10 +347,54 @@ export class BusinessService {
       types,
       products: productsMeta?.items ?? [],
       productsCount: productsMeta?.count ?? 0,
+      equipmentOfferings,
+      equipmentCount: equipmentOfferings.length,
       stats,
       interestTags,
       recentReviews,
     };
+  }
+
+  private async fetchEquipmentOfferingsPreview(businessId: number) {
+    const rows = await this.db.instance
+      .select({
+        id: businessEquipmentOfferings.id,
+        equipmentKind: businessEquipmentOfferings.equipmentKind,
+        title: businessEquipmentOfferings.title,
+        modes: businessEquipmentOfferings.modes,
+        priceRate: businessEquipmentOfferings.priceRate,
+        pricingBasis: businessEquipmentOfferings.pricingBasis,
+        includesOperator: businessEquipmentOfferings.includesOperator,
+        isAvailable: businessEquipmentOfferings.isAvailable,
+        latitude: businessEquipmentOfferings.latitude,
+        longitude: businessEquipmentOfferings.longitude,
+        brand: businessEquipmentOfferings.brand,
+        model: businessEquipmentOfferings.model,
+        images: businessEquipmentOfferings.images,
+        cityName: cities.name,
+      })
+      .from(businessEquipmentOfferings)
+      .leftJoin(cities, eq(businessEquipmentOfferings.cityId, cities.id))
+      .where(
+        and(
+          eq(businessEquipmentOfferings.businessId, businessId),
+          eq(businessEquipmentOfferings.status, "ACTIVE"),
+          isNull(businessEquipmentOfferings.deletedAt),
+        ),
+      )
+      .orderBy(desc(businessEquipmentOfferings.createdAt))
+      .limit(20);
+
+    return rows.map((row) => {
+      const images = Array.isArray(row.images) ? row.images : [];
+      const first = images[0] as { path?: string; url?: string } | undefined;
+      return {
+        ...row,
+        latitude: Number(row.latitude),
+        longitude: Number(row.longitude),
+        coverImage: first?.url ?? first?.path ?? null,
+      };
+    });
   }
 
   /** Aggregated trust signals shown on the public supplier profile. */

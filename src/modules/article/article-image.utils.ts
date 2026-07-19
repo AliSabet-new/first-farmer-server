@@ -84,7 +84,7 @@ export const deleteArticleImageFiles = (paths: string[]): void => {
 export const normalizeUploadedArticleImagePath = (filePath: string): string =>
   normalizeArticleImagePath(filePath);
 
-const isArticleImageReferenced = async (
+export const isArticleImageReferenced = async (
   db: DBService,
   imagePath: string,
   excludeArticleId?: number,
