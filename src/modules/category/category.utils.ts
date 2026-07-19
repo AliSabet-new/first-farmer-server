@@ -48,14 +48,13 @@ type FlatCategory = {
   slug: string;
   icon: string | null;
   sortOrder: number;
-  attributeFields?: unknown;
 };
 
 export function buildCategoryTree(rows: FlatCategory[]): CategoryTreeNode[] {
   const nodes = new Map<number, CategoryTreeNode>();
 
   for (const row of rows) {
-    nodes.set(row.id, { ...row, attributeFields: row.attributeFields ?? null, children: [] });
+    nodes.set(row.id, { ...row, children: [] });
   }
 
   const roots: CategoryTreeNode[] = [];

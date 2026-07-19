@@ -14,7 +14,6 @@ import {
 } from "@modules/listing-promotion";
 
 import { CLASSIFIED_DETAIL_SELECT, CLASSIFIED_LIST_SELECT } from "@modules/classified-listing/classified-listing.constants";
-import { resolveSanitizedListingAttributes } from "@modules/category/category-attribute-fields.resolver";
 import type {
   ClassifiedFeedQuerySchemaType,
   ClassifiedMineQuerySchemaType,
@@ -457,11 +456,6 @@ export class ClassifiedListingService {
       if (!city) throw new AppError("شهر انتخاب‌شده با استان هم‌خوانی ندارد.", 400);
 
       const orderCode = await allocateListingOrderCode(tx, "CLASSIFIED");
-      const attributes = await resolveSanitizedListingAttributes(tx, {
-        domain: "CLASSIFIED",
-        categoryId: data.categoryId,
-        attributes: data.attributes ?? null,
-      });
 
       const [inserted] = await tx
         .insert(classifiedListings)
@@ -492,7 +486,6 @@ export class ClassifiedListingService {
           address: data.address,
           district: data.district,
           contactPhone: data.contactPhone,
-          attributes,
           status: "INACTIVE",
           approvalStatus: "PENDING",
           publishedAt: data.publishedAt ?? new Date(),
@@ -544,17 +537,6 @@ export class ClassifiedListingService {
         cityId = resolved.cityId;
       }
 
-      const categoryId = data.categoryId ?? existing.categoryId;
-      let attributesPatch: Record<string, unknown> | null | undefined;
-      if ((data.attributes !== undefined || data.categoryId != null) && categoryId != null) {
-        attributesPatch = await resolveSanitizedListingAttributes(tx, {
-          domain: "CLASSIFIED",
-          categoryId,
-          attributes: data.attributes,
-          existingAttributes: existing.attributes as Record<string, unknown> | null,
-        });
-      }
-
       const payload = patchPayload({
         title: data.title,
         description: data.description,
@@ -580,7 +562,6 @@ export class ClassifiedListingService {
         address: data.address,
         district: data.district,
         contactPhone: data.contactPhone,
-        attributes: attributesPatch,
         provinceId,
         cityId,
         approvalStatus: "PENDING" as const,

@@ -12,7 +12,6 @@ import { videoServiceInstance } from "@modules/video";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { OWNER_PRODUCT_ADMIN_LIST_SELECT } from "@modules/owner-product/owner-product.constants";
-import { resolveSanitizedListingAttributes } from "@modules/category/category-attribute-fields.resolver";
 import { fetchOwnerProductCoverMap, fetchOwnerProductMediaList } from "@modules/listing/listing-media.utils";
 
 import type {
@@ -191,28 +190,6 @@ export class AdminOwnerProductService {
     );
     const statusPatch = resolveApprovalStatusPatch(data.approvalStatus, data.status);
 
-    let attributesPatch: Record<string, unknown> | null | undefined = data.attributes;
-    if (data.attributes !== undefined || data.categoryId != null) {
-      const [current] = await this.db.instance
-        .select({
-          categoryId: ownerProductRegistrations.categoryId,
-          attributes: ownerProductRegistrations.attributes,
-        })
-        .from(ownerProductRegistrations)
-        .where(eq(ownerProductRegistrations.id, id))
-        .limit(1);
-
-      const categoryId = data.categoryId ?? current?.categoryId;
-      if (categoryId != null) {
-        attributesPatch = await resolveSanitizedListingAttributes(this.db.instance, {
-          domain: "OWNER_PRODUCT",
-          categoryId,
-          attributes: data.attributes,
-          existingAttributes: current?.attributes as Record<string, unknown> | null,
-        });
-      }
-    }
-
     const payload = patchPayload({
       title: data.title,
       description: data.description,
@@ -248,7 +225,6 @@ export class AdminOwnerProductService {
           ? null
           : data.harvestedAt,
       processStatus: data.processStatus,
-      attributes: attributesPatch,
       userId: data.userId,
       approvalStatus: data.approvalStatus,
       approvalRejectReason: rejectReasonPatch,

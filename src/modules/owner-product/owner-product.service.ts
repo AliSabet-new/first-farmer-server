@@ -14,7 +14,6 @@ import {
 } from "@modules/listing-promotion";
 
 import { OWNER_PRODUCT_DETAIL_SELECT, OWNER_PRODUCT_LIST_SELECT } from "@modules/owner-product/owner-product.constants";
-import { resolveSanitizedListingAttributes } from "@modules/category/category-attribute-fields.resolver";
 import type {
   CreateOwnerProductSchemaType,
   OwnerProductFeedQuerySchemaType,
@@ -479,11 +478,6 @@ export class OwnerProductService {
       if (!city) throw new AppError("شهر انتخاب‌شده معتبر نیست.", 400);
 
       const orderCode = await allocateListingOrderCode(tx, "OWNER_PRODUCT");
-      const attributes = await resolveSanitizedListingAttributes(tx, {
-        domain: "OWNER_PRODUCT",
-        categoryId: data.categoryId,
-        attributes: data.attributes ?? null,
-      });
 
       let businessId: number | null = null;
       if (data.businessId != null) {
@@ -528,7 +522,6 @@ export class OwnerProductService {
             ? null
             : data.harvestedAt,
           processStatus: data.processStatus ?? null,
-          attributes,
           status: "INACTIVE",
           approvalStatus: "PENDING",
           publishedAt: data.publishedAt ?? new Date(),
@@ -573,17 +566,6 @@ export class OwnerProductService {
         cityId = city.cityId;
       }
 
-      const categoryId = data.categoryId ?? existing.categoryId;
-      let attributesPatch: Record<string, unknown> | null | undefined;
-      if ((data.attributes !== undefined || data.categoryId != null) && categoryId != null) {
-        attributesPatch = await resolveSanitizedListingAttributes(tx, {
-          domain: "OWNER_PRODUCT",
-          categoryId,
-          attributes: data.attributes,
-          existingAttributes: existing.attributes as Record<string, unknown> | null,
-        });
-      }
-
       const payload = patchPayload({
         title: data.title,
         description: data.description,
@@ -617,7 +599,6 @@ export class OwnerProductService {
             ? null
             : data.harvestedAt,
         processStatus: data.processStatus,
-        attributes: attributesPatch,
         approvalStatus: "PENDING" as const,
         approvalRejectReason: null,
       });

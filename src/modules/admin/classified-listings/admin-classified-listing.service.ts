@@ -11,7 +11,6 @@ import { videoServiceInstance } from "@modules/video";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { CLASSIFIED_ADMIN_LIST_SELECT } from "@modules/classified-listing/classified-listing.constants";
-import { resolveSanitizedListingAttributes } from "@modules/category/category-attribute-fields.resolver";
 import { fetchClassifiedCoverMap, fetchClassifiedMediaList } from "@modules/listing/listing-media.utils";
 
 import type {
@@ -195,28 +194,6 @@ export class AdminClassifiedListingService {
     );
     const statusPatch = resolveApprovalStatusPatch(data.approvalStatus, data.status);
 
-    let attributesPatch: Record<string, unknown> | null | undefined = data.attributes;
-    if (data.attributes !== undefined || data.categoryId != null) {
-      const [current] = await this.db.instance
-        .select({
-          categoryId: classifiedListings.categoryId,
-          attributes: classifiedListings.attributes,
-        })
-        .from(classifiedListings)
-        .where(eq(classifiedListings.id, id))
-        .limit(1);
-
-      const categoryId = data.categoryId ?? current?.categoryId;
-      if (categoryId != null) {
-        attributesPatch = await resolveSanitizedListingAttributes(this.db.instance, {
-          domain: "CLASSIFIED",
-          categoryId,
-          attributes: data.attributes,
-          existingAttributes: current?.attributes as Record<string, unknown> | null,
-        });
-      }
-    }
-
     const payload = patchPayload({
       title: data.title,
       description: data.description,
@@ -239,7 +216,6 @@ export class AdminClassifiedListingService {
               ? null
               : undefined,
       contactPhone: data.contactPhone,
-      attributes: attributesPatch,
       provinceId: data.provinceId,
       cityId: data.cityId,
       categoryId: data.categoryId,

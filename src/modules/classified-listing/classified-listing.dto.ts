@@ -3,7 +3,6 @@ import { z } from "zod";
 import { formBoolean } from "@/common/utils/form-boolean";
 import { iranPhoneSchema } from "@/common/utils/phone";
 import { LISTING_TYPES } from "@/config/schema/enums";
-import { listingAttributesInput } from "@modules/category/category-attribute-fields.utils";
 
 import {
   ListingFeedQuerySchema,
@@ -62,7 +61,6 @@ export const CreateClassifiedListingBaseSchema = z.object({
       return value;
     }),
   contactPhone: iranPhoneSchema,
-  attributes: listingAttributesInput,
   /** Optional Arvan VOD video (already uploaded via the video module) to attach on create. */
   videoPublicId: z.string().trim().uuid().optional(),
   ...locationFields,

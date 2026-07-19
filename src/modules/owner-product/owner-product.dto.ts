@@ -3,7 +3,6 @@ import { z } from "zod";
 import { OWNER_PRODUCT_PROCESS_STATUSES } from "@/config/schema/enums";
 import { formBoolean } from "@/common/utils/form-boolean";
 import { iranPhoneSchema } from "@/common/utils/phone";
-import { listingAttributesInput } from "@modules/category/category-attribute-fields.utils";
 
 import {
   ListingFeedQuerySchema,
@@ -104,7 +103,6 @@ export const CreateOwnerProductBaseSchema = z.object({
   plantedAt: z.coerce.date().nullish(),
   harvestedAt: z.coerce.date().nullish(),
   processStatus: OwnerProductProcessStatusSchema,
-  attributes: listingAttributesInput,
   /** Optional Arvan VOD video (already uploaded via the video module) to attach on create. */
   videoPublicId: z.string().trim().uuid().optional(),
   businessId: positiveInt("شناسه کسب‌وکار نامعتبر است").optional(),

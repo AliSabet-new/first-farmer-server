@@ -29,7 +29,6 @@ export const CLASSIFIED_DETAIL_SELECT = {
   address: classifiedListings.address,
   district: classifiedListings.district,
   contactPhone: classifiedListings.contactPhone,
-  attributes: classifiedListings.attributes,
   status: classifiedListings.status,
   approvalStatus: classifiedListings.approvalStatus,
   approvalRejectReason: classifiedListings.approvalRejectReason,

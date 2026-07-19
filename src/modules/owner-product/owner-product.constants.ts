@@ -32,7 +32,6 @@ export const OWNER_PRODUCT_DETAIL_SELECT = {
   longitude: ownerProductRegistrations.longitude,
   address: ownerProductRegistrations.address,
   district: ownerProductRegistrations.district,
-  attributes: ownerProductRegistrations.attributes,
   status: ownerProductRegistrations.status,
   approvalStatus: ownerProductRegistrations.approvalStatus,
   approvalRejectReason: ownerProductRegistrations.approvalRejectReason,

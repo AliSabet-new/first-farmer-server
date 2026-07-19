@@ -214,7 +214,6 @@ export const categories = mysqlTable(
     icon: varchar("icon", { length: 500 }),
     sortOrder: int("sort_order").notNull().default(0),
     status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
-    attributeFields: json("attribute_fields"),
     ...timestamps(),
   },
   (t) => [
@@ -255,7 +254,6 @@ export const classifiedListings = mysqlTable(
     district: varchar("district", { length: 200 }),
     contactPhone: varchar("contact_phone", { length: 20 }),
     orderCode: varchar("order_code", { length: 12 }).notNull(),
-    attributes: json("attributes"),
     status: mysqlEnum("status", STATUSES).notNull().default("INACTIVE"),
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
     approvalRejectReason: text("approval_reject_reason"),
@@ -322,7 +320,6 @@ export const ownerProductRegistrations = mysqlTable(
     plantedAt: timestamp("planted_at", { fsp: 3, mode: "date" }),
     harvestedAt: timestamp("harvested_at", { fsp: 3, mode: "date" }),
     processStatus: mysqlEnum("process_status", OWNER_PRODUCT_PROCESS_STATUSES),
-    attributes: json("attributes"),
     isFixedPrice: boolean("is_fixed_price").notNull().default(true),
     isNegotiable: boolean("is_negotiable").notNull().default(false),
     isExchangeable: boolean("is_exchangeable").notNull().default(false),
