@@ -43,6 +43,22 @@ export class AdminBusinessController {
     );
     res.json(ApiResponse.success(data, "ماشین حذف شد"));
   });
+
+  listEquipment = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as AdminBusinessListQueryType;
+    const result = await this.service.listEquipment(query);
+    res.json(ApiResponse.success(result));
+  });
+
+  updateEquipmentById = catchAsync<AdminBusinessEquipmentBodyType>(async (req, res) => {
+    const data = await this.service.updateEquipmentById(AdminUtils.parseId(req), req.body);
+    res.json(ApiResponse.success(data, "وضعیت ماشین به‌روزرسانی شد"));
+  });
+
+  deleteEquipmentById = catchAsync(async (req, res) => {
+    const data = await this.service.deleteEquipmentById(AdminUtils.parseId(req));
+    res.json(ApiResponse.success(data, "ماشین حذف شد"));
+  });
 }
 
 export const adminBusinessController = new AdminBusinessController(adminBusinessService);

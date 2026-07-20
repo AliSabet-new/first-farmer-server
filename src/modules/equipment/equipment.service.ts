@@ -6,6 +6,7 @@ import {
   businessTypeMembers,
   businessTypes,
   cities,
+  equipmentServiceOrders,
   equipmentServiceQuotes,
   equipmentServiceRequests,
   equipmentTypes,
@@ -17,6 +18,7 @@ import type { UploadedFileDetails } from "@/common/types/express";
 import { toPublicStoragePath, withDocumentUrls } from "@/common/utils/public-storage-path.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { businessServiceInstance } from "@modules/business";
+import { enrichListingPromotion } from "@modules/listing-promotion/listing-promotion.utils";
 import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 
@@ -63,7 +65,7 @@ export class EquipmentService {
       query.cityId ? eq(businessEquipmentOfferings.cityId, query.cityId) : undefined,
       query.businessId ? eq(businessEquipmentOfferings.businessId, query.businessId) : undefined,
       query.mode
-        ? sql`JSON_CONTAINS(${businessEquipmentOfferings.modes}, CAST(${`"${query.mode}"`} AS JSON))`
+        ? sql`JSON_CONTAINS(COALESCE(${businessEquipmentOfferings.modes}, JSON_ARRAY()), ${`"${query.mode}"`})`
         : undefined,
       query.search
         ? or(
@@ -97,7 +99,10 @@ export class EquipmentService {
         .leftJoin(provinces, eq(businessEquipmentOfferings.provinceId, provinces.id))
         .where(where)
         .orderBy(
-          distanceExpr ? asc(sql`distance_km`) : desc(businessEquipmentOfferings.createdAt),
+          distanceExpr
+            ? asc(sql`distance_km`)
+            : desc(sql`COALESCE(${businessEquipmentOfferings.publishedAt}, ${businessEquipmentOfferings.createdAt})`),
+          desc(businessEquipmentOfferings.promotionTier),
           desc(businessEquipmentOfferings.id),
         )
         .limit(limit)
@@ -158,7 +163,7 @@ export class EquipmentService {
       isNull(businessProfiles.deletedAt),
       query.equipmentKind ? eq(businessEquipmentOfferings.equipmentKind, query.equipmentKind) : undefined,
       query.mode
-        ? sql`JSON_CONTAINS(${businessEquipmentOfferings.modes}, CAST(${`"${query.mode}"`} AS JSON))`
+        ? sql`JSON_CONTAINS(COALESCE(${businessEquipmentOfferings.modes}, JSON_ARRAY()), ${`"${query.mode}"`})`
         : undefined,
     );
 
@@ -715,8 +720,9 @@ export class EquipmentService {
     if (request.status !== "OPEN" && request.status !== "QUOTED") {
       throw new AppError("این درخواست دیگر باز نیست.", 400);
     }
+    if (!quote.businessId) throw new AppError("پیشنهاد بدون کسب‌وکار معتبر نیست.", 400);
 
-    await this.db.instance.transaction(async (tx) => {
+    const result = await this.db.instance.transaction(async (tx) => {
       await tx
         .update(equipmentServiceQuotes)
         .set({ status: "ACCEPTED" })
@@ -735,17 +741,175 @@ export class EquipmentService {
         .update(equipmentServiceRequests)
         .set({ status: "ACCEPTED" })
         .where(eq(equipmentServiceRequests.id, request.id));
+
+      const [insertedOrder] = await tx
+        .insert(equipmentServiceOrders)
+        .values({
+          requestId: request.id,
+          quoteId,
+          businessId: quote.businessId!,
+          requesterUserId: userId,
+          providerUserId: quote.providerUserId,
+          agreedPrice: quote.quotedPrice,
+          status: "PENDING",
+        })
+        .$returningId();
+
+      return { orderId: insertedOrder.id };
     });
 
     void notificationServiceInstance.createForUser(quote.providerUserId, {
       type: "EQUIPMENT_QUOTE",
       title: "پیشنهاد شما پذیرفته شد",
       message: `پیشنهاد شما برای «${request.title}» پذیرفته شد.`,
-      actionUrl: `/equipment/requests/${request.id}`,
-      metadata: { requestId: request.id, quoteId },
+      actionUrl: `/equipment/orders`,
+      metadata: { requestId: request.id, quoteId, orderId: result.orderId },
     });
 
-    return this.findRequestById(request.id);
+    return {
+      orderId: result.orderId,
+      requestId: request.id,
+      quoteId,
+      request: await this.findRequestById(request.id),
+    };
+  }
+
+  async listMyOrders(userId: number) {
+    const rows = await this.db.instance
+      .select({
+        order: equipmentServiceOrders,
+        requestTitle: equipmentServiceRequests.title,
+        equipmentKind: equipmentServiceRequests.equipmentKind,
+        businessName: businessProfiles.name,
+        businessSlug: businessProfiles.slug,
+        businessContactPhone: businessProfiles.contactPhone,
+      })
+      .from(equipmentServiceOrders)
+      .innerJoin(equipmentServiceRequests, eq(equipmentServiceOrders.requestId, equipmentServiceRequests.id))
+      .innerJoin(businessProfiles, eq(equipmentServiceOrders.businessId, businessProfiles.id))
+      .where(
+        and(
+          isNull(equipmentServiceOrders.deletedAt),
+          or(
+            eq(equipmentServiceOrders.requesterUserId, userId),
+            eq(equipmentServiceOrders.providerUserId, userId),
+          ),
+        ),
+      )
+      .orderBy(desc(equipmentServiceOrders.createdAt));
+
+    return rows.map((row) => ({
+      ...row.order,
+      agreedPrice: row.order.agreedPrice,
+      requestTitle: row.requestTitle,
+      equipmentKind: row.equipmentKind,
+      business: {
+        id: row.order.businessId,
+        name: row.businessName,
+        slug: row.businessSlug,
+        contactPhone: row.businessContactPhone,
+      },
+      role: row.order.requesterUserId === userId ? ("BUYER" as const) : ("PROVIDER" as const),
+    }));
+  }
+
+  async updateOrderStatus(
+    userId: number,
+    orderId: number,
+    status: "CONFIRMED" | "COMPLETED" | "CANCELLED",
+  ) {
+    const order = await this.findOrderAccessibleByUser(userId, orderId);
+    const isBuyer = order.requesterUserId === userId;
+
+    if (order.status === "COMPLETED" || order.status === "CANCELLED") {
+      throw new AppError("این سفارش قابل تغییر وضعیت نیست.", 400);
+    }
+
+    if (status === "CONFIRMED") {
+      if (isBuyer) throw new AppError("فقط ارائه‌دهنده می‌تواند سفارش را تأیید کند.", 403);
+      if (order.status !== "PENDING") throw new AppError("فقط سفارش‌های در انتظار قابل تأیید هستند.", 400);
+    }
+
+    if (status === "COMPLETED") {
+      if (order.status !== "CONFIRMED" && order.status !== "PENDING") {
+        throw new AppError("سفارش در وضعیت مناسب تکمیل نیست.", 400);
+      }
+    }
+
+    await this.db.instance
+      .update(equipmentServiceOrders)
+      .set({ status })
+      .where(eq(equipmentServiceOrders.id, orderId));
+
+    if (status === "COMPLETED") {
+      await this.db.instance
+        .update(equipmentServiceRequests)
+        .set({ status: "COMPLETED" })
+        .where(eq(equipmentServiceRequests.id, order.requestId));
+    }
+
+    if (status === "CANCELLED") {
+      await this.db.instance
+        .update(equipmentServiceRequests)
+        .set({ status: "CANCELLED" })
+        .where(eq(equipmentServiceRequests.id, order.requestId));
+    }
+
+    const notifyUserId = isBuyer ? order.providerUserId : order.requesterUserId;
+    const labels = {
+      CONFIRMED: "تأیید شد",
+      COMPLETED: "تکمیل شد",
+      CANCELLED: "لغو شد",
+    } as const;
+    void notificationServiceInstance.createForUser(notifyUserId, {
+      type: "EQUIPMENT_QUOTE",
+      title: "به‌روزرسانی سفارش ماشین",
+      message: `وضعیت سفارش #${orderId} به «${labels[status]}» تغییر کرد.`,
+      actionUrl: `/equipment/orders`,
+      metadata: { orderId, status },
+    });
+
+    return this.getOrder(userId, orderId);
+  }
+
+  async getOrder(userId: number, orderId: number) {
+    const order = await this.findOrderAccessibleByUser(userId, orderId);
+    const [request] = await this.db.instance
+      .select()
+      .from(equipmentServiceRequests)
+      .where(eq(equipmentServiceRequests.id, order.requestId))
+      .limit(1);
+    const [business] = await this.db.instance
+      .select({
+        id: businessProfiles.id,
+        name: businessProfiles.name,
+        slug: businessProfiles.slug,
+        contactPhone: businessProfiles.contactPhone,
+      })
+      .from(businessProfiles)
+      .where(eq(businessProfiles.id, order.businessId))
+      .limit(1);
+
+    return {
+      ...order,
+      requestTitle: request?.title ?? null,
+      equipmentKind: request?.equipmentKind ?? null,
+      request,
+      business: business ?? null,
+      role: order.requesterUserId === userId ? ("BUYER" as const) : ("PROVIDER" as const),
+    };
+  }
+
+  private async findOrderAccessibleByUser(userId: number, orderId: number) {
+    const [order] = await this.db.instance
+      .select()
+      .from(equipmentServiceOrders)
+      .where(and(eq(equipmentServiceOrders.id, orderId), isNull(equipmentServiceOrders.deletedAt)))
+      .limit(1);
+
+    if (!order) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    if (order.requesterUserId === userId || order.providerUserId === userId) return order;
+    throw new AppError("دسترسی غیرمجاز.", 403);
   }
 
   async rejectQuote(userId: number, quoteId: number) {
@@ -1036,7 +1200,7 @@ export class EquipmentService {
     },
   ) {
     const images = withDocumentUrls((offering.images as ImageEntry[]) ?? []);
-    return {
+    return enrichListingPromotion({
       id: offering.id,
       businessId: offering.businessId,
       equipmentKind: offering.equipmentKind,
@@ -1077,9 +1241,13 @@ export class EquipmentService {
       businessPhone: extras.businessPhone ?? null,
       businessDescription: extras.businessDescription ?? null,
       distanceKm: extras.distanceKm ?? null,
+      promotionTier: offering.promotionTier,
+      promotionUntil: offering.promotionUntil,
+      promotionDiscountPercent: offering.promotionDiscountPercent,
+      publishedAt: offering.publishedAt,
       createdAt: offering.createdAt,
       updatedAt: offering.updatedAt,
-    };
+    });
   }
 }
 

@@ -285,6 +285,15 @@ export const CreateEquipmentQuoteSchema = z.object({
 });
 export type CreateEquipmentQuoteSchemaType = z.infer<typeof CreateEquipmentQuoteSchema>;
 
+export const UpdateEquipmentOrderStatusSchema = z.object({
+  status: z.enum(["CONFIRMED", "COMPLETED", "CANCELLED"]),
+});
+export type UpdateEquipmentOrderStatusSchemaType = z.infer<typeof UpdateEquipmentOrderStatusSchema>;
+
+export const EquipmentOrderIdParamSchema = z.object({
+  id: z.coerce.number().int().positive(),
+});
+
 export const EquipmentRequestIdParamSchema = z.object({
   id: z.coerce.number().int().positive(),
 });

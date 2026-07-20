@@ -15,6 +15,13 @@ export const CATEGORY_DOMAINS = ["CLASSIFIED", "OWNER_PRODUCT", "EVENT"] as cons
 
 export const LISTING_TYPES = ["SALE", "RENTAL", "WANTED", "SERVICE"] as const;
 export const LISTING_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT"] as const;
+export const PROMOTABLE_ENTITY_TYPES = [
+  "CLASSIFIED",
+  "OWNER_PRODUCT",
+  "BUSINESS",
+  "EQUIPMENT_OFFERING",
+] as const;
+export type PromotableEntityType = (typeof PROMOTABLE_ENTITY_TYPES)[number];
 export const LISTING_PROMOTION_TIERS = [0, 1, 2, 3, 4] as const;
 export const LISTING_PROMOTION_TYPES = ["UPGRADE", "DISCOUNT", "QUICK_SALE", "SPECIAL_SALE"] as const;
 export type ListingPromotionType = (typeof LISTING_PROMOTION_TYPES)[number];
@@ -40,6 +47,7 @@ export const EQUIPMENT_REQUEST_MODES = ["SERVICE", "RENTAL"] as const;
 export const DRONE_OPERATION_TYPES = ["SPRAYING", "SEEDING", "MONITORING", "MAPPING", "OTHER"] as const;
 export const EQUIPMENT_SERVICE_REQUEST_STATUSES = ["OPEN", "QUOTED", "ACCEPTED", "COMPLETED", "CANCELLED"] as const;
 export const EQUIPMENT_SERVICE_QUOTE_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"] as const;
+export const EQUIPMENT_SERVICE_ORDER_STATUSES = ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"] as const;
 
 export const CONVERSATION_KINDS = ["DIRECT", "GROUP", "LISTING", "SUPPORT", "BROADCAST"] as const;
 export const CONVERSATION_CONTEXT_TYPES = ["NONE", "CLASSIFIED", "OWNER_PRODUCT"] as const;

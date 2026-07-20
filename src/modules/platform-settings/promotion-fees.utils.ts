@@ -1,7 +1,9 @@
 import type {
   ListingEntityPromotionFees,
+  ListingEntityPromotionFeesPartial,
   PromotionFeeQuote,
   PromotionFeesSettings,
+  PromotionFeesSettingsPartial,
   SpecialSaleFeePackage,
 } from "@modules/platform-settings/platform-settings.registry";
 
@@ -84,7 +86,7 @@ export function mergeSpecialSalePackages(
 
 export function mergeListingEntityPromotionFees(
   current: ListingEntityPromotionFees,
-  partial?: Partial<ListingEntityPromotionFees> | null,
+  partial?: ListingEntityPromotionFeesPartial | null,
 ): ListingEntityPromotionFees {
   if (!partial) return current;
 
@@ -99,7 +101,7 @@ export function mergeListingEntityPromotionFees(
 
 export function mergePromotionFeesSettings(
   current: PromotionFeesSettings,
-  partial?: Partial<PromotionFeesSettings> | null,
+  partial?: PromotionFeesSettingsPartial | null,
 ): PromotionFeesSettings {
   if (!partial) return current;
 
@@ -108,6 +110,8 @@ export function mergePromotionFeesSettings(
     landingBannerPlacementFee: partial.landingBannerPlacementFee ?? current.landingBannerPlacementFee,
     classified: mergeListingEntityPromotionFees(current.classified, partial.classified),
     ownerProduct: mergeListingEntityPromotionFees(current.ownerProduct, partial.ownerProduct),
+    business: mergeListingEntityPromotionFees(current.business, partial.business),
+    equipmentOffering: mergeListingEntityPromotionFees(current.equipmentOffering, partial.equipmentOffering),
   };
 }
 
@@ -145,5 +149,7 @@ export function enrichPromotionFeesSettings(settings: PromotionFeesSettings) {
     landingBannerPlacementFee: settings.landingBannerPlacementFee,
     classified: enrichListingEntityPromotionFees(settings.classified),
     ownerProduct: enrichListingEntityPromotionFees(settings.ownerProduct),
+    business: enrichListingEntityPromotionFees(settings.business),
+    equipmentOffering: enrichListingEntityPromotionFees(settings.equipmentOffering),
   };
 }

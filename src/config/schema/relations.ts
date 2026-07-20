@@ -17,6 +17,7 @@ import {
   conversationMembers,
   conversationMessages,
   conversations,
+  equipmentServiceOrders,
   equipmentServiceQuotes,
   equipmentServiceRequests,
   feedItems,
@@ -64,6 +65,7 @@ export const conversationsRelations = relations(conversations, ({ many }) => ({
 
 export const equipmentServiceRequestsRelations = relations(equipmentServiceRequests, ({ many, one }) => ({
   quotes: many(equipmentServiceQuotes),
+  order: one(equipmentServiceOrders),
   requester: one(users, { fields: [equipmentServiceRequests.userId], references: [users.id] }),
   targetBusiness: one(businessProfiles, {
     fields: [equipmentServiceRequests.targetBusinessId],
@@ -80,6 +82,7 @@ export const equipmentServiceQuotesRelations = relations(equipmentServiceQuotes,
     fields: [equipmentServiceQuotes.requestId],
     references: [equipmentServiceRequests.id],
   }),
+  order: one(equipmentServiceOrders),
   provider: one(users, {
     fields: [equipmentServiceQuotes.providerUserId],
     references: [users.id],
@@ -91,6 +94,29 @@ export const equipmentServiceQuotesRelations = relations(equipmentServiceQuotes,
   offering: one(businessEquipmentOfferings, {
     fields: [equipmentServiceQuotes.offeringId],
     references: [businessEquipmentOfferings.id],
+  }),
+}));
+
+export const equipmentServiceOrdersRelations = relations(equipmentServiceOrders, ({ one }) => ({
+  request: one(equipmentServiceRequests, {
+    fields: [equipmentServiceOrders.requestId],
+    references: [equipmentServiceRequests.id],
+  }),
+  quote: one(equipmentServiceQuotes, {
+    fields: [equipmentServiceOrders.quoteId],
+    references: [equipmentServiceQuotes.id],
+  }),
+  business: one(businessProfiles, {
+    fields: [equipmentServiceOrders.businessId],
+    references: [businessProfiles.id],
+  }),
+  requester: one(users, {
+    fields: [equipmentServiceOrders.requesterUserId],
+    references: [users.id],
+  }),
+  provider: one(users, {
+    fields: [equipmentServiceOrders.providerUserId],
+    references: [users.id],
   }),
 }));
 

@@ -28,14 +28,15 @@ app.use(morgan("dev"));
 
 app.post(
   "/pic",
-  uploadMiddleware.single(
+  uploadMiddleware.multiple(
     "pic",
+    50,
     {
       destination: "./public/uploads",
     },
     {
       format: "webp",
-      quality: 80,
+      quality: 100,
     },
   ),
   (req, res) => {

@@ -294,7 +294,7 @@ export class AdminSupplierApplicationService {
         ? eq(supplierApplications.applicationCategory, applicationCategory)
         : undefined,
       equipmentKind
-        ? sql`JSON_CONTAINS(${supplierApplications.equipmentCapabilities}, CAST(${`"${equipmentKind}"`} AS JSON))`
+        ? sql`JSON_CONTAINS(COALESCE(${supplierApplications.equipmentCapabilities}, JSON_ARRAY()), ${`"${equipmentKind}"`})`
         : undefined,
       search
         ? or(

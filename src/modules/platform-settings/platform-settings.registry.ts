@@ -97,10 +97,14 @@ export const ListingEntityPromotionFeesPartialSchema = z.object({
   specialSalePackages: z.array(SpecialSaleFeePackagePartialSchema).optional(),
 });
 
+export type ListingEntityPromotionFeesPartial = z.infer<typeof ListingEntityPromotionFeesPartialSchema>;
+
 export const PromotionFeesSettingsPartialSchema = z.object({
   currency: z.string().trim().length(3).optional(),
   classified: ListingEntityPromotionFeesPartialSchema.optional(),
   ownerProduct: ListingEntityPromotionFeesPartialSchema.optional(),
+  business: ListingEntityPromotionFeesPartialSchema.optional(),
+  equipmentOffering: ListingEntityPromotionFeesPartialSchema.optional(),
   landingBannerPlacementFee: z.coerce.number().min(0).optional(),
 });
 
@@ -147,6 +151,10 @@ export function normalizePromotionFeesValue(value: unknown): unknown {
       ...record,
       classified: normalizeListingEntityPromotionFeesValue(record.classified),
       ownerProduct: normalizeListingEntityPromotionFeesValue(record.ownerProduct),
+      business: normalizeListingEntityPromotionFeesValue(record.business ?? record.ownerProduct),
+      equipmentOffering: normalizeListingEntityPromotionFeesValue(
+        record.equipmentOffering ?? record.ownerProduct,
+      ),
     };
   }
 
@@ -168,6 +176,8 @@ export function normalizePromotionFeesValue(value: unknown): unknown {
     landingBannerPlacementFee: record.landingBannerPlacementFee ?? 0,
     classified: buildEntityFees(classifiedFeatured, classifiedBoost),
     ownerProduct: buildEntityFees(ownerFeatured, ownerBoost),
+    business: buildEntityFees(ownerFeatured, ownerBoost),
+    equipmentOffering: buildEntityFees(ownerFeatured, ownerBoost),
   };
 }
 
@@ -177,6 +187,8 @@ export const PromotionFeesSettingsSchema = z.preprocess(
     currency: z.string().trim().length(3).default("IRR"),
     classified: ListingEntityPromotionFeesSchema.default(DEFAULT_LISTING_ENTITY_PROMOTION_FEES),
     ownerProduct: ListingEntityPromotionFeesSchema.default(DEFAULT_LISTING_ENTITY_PROMOTION_FEES),
+    business: ListingEntityPromotionFeesSchema.default(DEFAULT_LISTING_ENTITY_PROMOTION_FEES),
+    equipmentOffering: ListingEntityPromotionFeesSchema.default(DEFAULT_LISTING_ENTITY_PROMOTION_FEES),
     landingBannerPlacementFee: z.coerce.number().min(0).default(0),
   }),
 );

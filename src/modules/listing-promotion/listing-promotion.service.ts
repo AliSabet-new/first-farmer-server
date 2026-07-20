@@ -1,9 +1,14 @@
 import { and, eq, isNull } from "drizzle-orm";
 
-import { classifiedListings, ownerProductRegistrations } from "@/config";
+import {
+  businessEquipmentOfferings,
+  businessProfiles,
+  classifiedListings,
+  ownerProductRegistrations,
+} from "@/config";
 import { toDecimalString } from "@/common";
 import { AppError } from "@/core";
-import type { ListingEntityType, ListingPromotionType } from "@/config/schema/enums";
+import type { ListingPromotionType, PromotableEntityType } from "@/config/schema/enums";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import type {
   PromotionFeesSettings,
@@ -17,13 +22,15 @@ import {
   resolveNextPromotionTier,
   type PromotionTier,
 } from "@modules/listing-promotion/listing-promotion.utils";
-import type { ListingPromotionPurchaseBodyType } from "@modules/listing-promotion/listing-promotion.dto";
+import type { AdminListingPromotionGrantBodyType, ListingPromotionPurchaseBodyType } from "@modules/listing-promotion/listing-promotion.dto";
 
 import { dbServiceInstance, DBService } from "@/core";
 
-const ENTITY_LABELS: Record<ListingEntityType, string> = {
+const ENTITY_LABELS: Record<PromotableEntityType, string> = {
   CLASSIFIED: "آگهی",
   OWNER_PRODUCT: "محصول",
+  BUSINESS: "تأمین‌کننده",
+  EQUIPMENT_OFFERING: "ماشین",
 };
 
 const PROMOTION_LABELS: Record<ListingPromotionType, string> = {
@@ -43,6 +50,15 @@ type ListingRow = {
   publishedAt: Date | null;
 };
 
+type PromotionUpdate = {
+  promotionTier: number;
+  promotionUntil: Date | null;
+  promotionDiscountPercent: string | null;
+  discount?: string | null;
+  publishedAt: Date;
+  updatedAt: Date;
+};
+
 export class ListingPromotionService {
   constructor(
     private readonly db: DBService,
@@ -56,11 +72,18 @@ export class ListingPromotionService {
 
   resolveFee(
     settings: PromotionFeesSettings,
-    entity: ListingEntityType,
+    entity: PromotableEntityType,
     type: ListingPromotionType,
     specialSaleDays?: number,
   ) {
-    const fees = entity === "CLASSIFIED" ? settings.classified : settings.ownerProduct;
+    const fees =
+      entity === "CLASSIFIED"
+        ? settings.classified
+        : entity === "OWNER_PRODUCT"
+          ? settings.ownerProduct
+          : entity === "BUSINESS"
+            ? settings.business
+            : settings.equipmentOffering;
 
     switch (type) {
       case "UPGRADE":
@@ -79,15 +102,18 @@ export class ListingPromotionService {
     }
   }
 
-  async purchase(userId: number, entity: ListingEntityType, listingId: number, body: ListingPromotionPurchaseBodyType) {
+  async purchase(
+    userId: number,
+    entity: PromotableEntityType,
+    listingId: number,
+    body: ListingPromotionPurchaseBodyType,
+  ) {
     const settings = await platformSettingsServiceInstance.get("promotion_fees");
     const amount = this.resolveFee(settings, entity, body.type, body.specialSaleDays);
-    const listing = await this.getOwnedListing(entity, listingId, userId);
-    this.validatePurchaseBody(entity, listing, body);
+    const listing = await this.getListing(entity, listingId, { ownerUserId: userId });
+    this.validatePromotionBody(entity, listing, body);
 
-    const now = new Date();
-    const nextTier = PROMOTION_TYPE_TO_TIER[body.type];
-    const update = this.buildPromotionUpdate(listing, body, nextTier, now);
+    const result = await this.applyPromotion(entity, listingId, listing, body);
 
     return this.db.instance.transaction(async (tx) => {
       await this.wallet.purchase(
@@ -97,37 +123,200 @@ export class ListingPromotionService {
         tx,
       );
 
-      if (entity === "CLASSIFIED") {
-        await tx.update(classifiedListings).set(update).where(eq(classifiedListings.id, listingId));
-      } else {
-        await tx.update(ownerProductRegistrations).set(update).where(eq(ownerProductRegistrations.id, listingId));
-      }
+      await this.persistPromotionUpdate(tx, entity, listingId, result.dbUpdate);
 
       return {
-        listingId,
-        entity,
-        type: body.type,
+        ...result.payload,
         amount,
-        promotionTier: update.promotionTier,
-        promotionUntil: update.promotionUntil,
-        promotionDiscountPercent: update.promotionDiscountPercent
-          ? Number(update.promotionDiscountPercent)
-          : null,
         walletBalance: await this.wallet.getBalance(userId),
       };
     });
   }
 
-  private validatePurchaseBody(
-    entity: ListingEntityType,
+  async grantPromotion(
+    entity: PromotableEntityType,
+    listingId: number,
+    body: AdminListingPromotionGrantBodyType,
+  ) {
+    if (body.clearPromotion) {
+      const now = new Date();
+      const update = this.buildClearPromotionUpdate(now);
+      const dbUpdate = this.toDbUpdate(entity, update);
+      await this.persistPromotionUpdate(this.db.instance, entity, listingId, dbUpdate);
+      return {
+        listingId,
+        entity,
+        type: null,
+        promotionTier: PROMOTION_TIER.NONE,
+        promotionUntil: null,
+        promotionDiscountPercent: null,
+      };
+    }
+
+    if (!body.type) throw new AppError("نوع ارتقاء الزامی است.", 400);
+
+    this.validateAdminGrantBody(entity, body);
+
+    const now = new Date();
+    const nextTier = PROMOTION_TYPE_TO_TIER[body.type];
+    const update = this.buildForcedPromotionUpdate(body, nextTier, now);
+    const dbUpdate = this.toDbUpdate(entity, update);
+    await this.persistPromotionUpdate(this.db.instance, entity, listingId, dbUpdate);
+
+    return {
+      listingId,
+      entity,
+      type: body.type,
+      promotionTier: update.promotionTier,
+      promotionUntil: update.promotionUntil,
+      promotionDiscountPercent: update.promotionDiscountPercent
+        ? Number(update.promotionDiscountPercent)
+        : null,
+    };
+  }
+
+  private async applyPromotion(
+    entity: PromotableEntityType,
+    listingId: number,
     listing: ListingRow,
     body: ListingPromotionPurchaseBodyType,
   ) {
+    const now = new Date();
+    const nextTier = PROMOTION_TYPE_TO_TIER[body.type];
+    const update = this.buildPromotionUpdate(listing, body, nextTier, now);
+    const dbUpdate = this.toDbUpdate(entity, update);
+
+    return {
+      dbUpdate,
+      payload: {
+        listingId,
+        entity,
+        type: body.type,
+        promotionTier: update.promotionTier,
+        promotionUntil: update.promotionUntil,
+        promotionDiscountPercent: update.promotionDiscountPercent
+          ? Number(update.promotionDiscountPercent)
+          : null,
+      },
+    };
+  }
+
+  private async persistPromotionUpdate(
+    db: Pick<DBService["instance"], "update">,
+    entity: PromotableEntityType,
+    listingId: number,
+    dbUpdate: ReturnType<ListingPromotionService["toDbUpdate"]>,
+  ) {
+    if (entity === "CLASSIFIED") {
+      await db.update(classifiedListings).set(dbUpdate).where(eq(classifiedListings.id, listingId));
+      return;
+    }
+
+    if (entity === "OWNER_PRODUCT") {
+      await db.update(ownerProductRegistrations).set(dbUpdate).where(eq(ownerProductRegistrations.id, listingId));
+      return;
+    }
+
+    if (entity === "BUSINESS") {
+      await db.update(businessProfiles).set(dbUpdate).where(eq(businessProfiles.id, listingId));
+      return;
+    }
+
+    await db
+      .update(businessEquipmentOfferings)
+      .set(dbUpdate)
+      .where(eq(businessEquipmentOfferings.id, listingId));
+  }
+
+  private toDbUpdate(entity: PromotableEntityType, update: PromotionUpdate) {
+    if (entity === "CLASSIFIED" || entity === "OWNER_PRODUCT") {
+      return update;
+    }
+
+    const { discount: _discount, ...rest } = update;
+    return rest;
+  }
+
+  private validateAdminGrantBody(entity: PromotableEntityType, body: AdminListingPromotionGrantBodyType) {
+    if (!body.type) return;
+
+    if (entity === "BUSINESS" && body.type === "DISCOUNT") {
+      throw new AppError("تخفیف برای تأمین‌کننده قابل استفاده نیست.", 400);
+    }
+  }
+
+  private buildClearPromotionUpdate(now: Date): PromotionUpdate {
+    return {
+      promotionTier: PROMOTION_TIER.NONE,
+      promotionUntil: null,
+      promotionDiscountPercent: null,
+      discount: null,
+      publishedAt: now,
+      updatedAt: now,
+    };
+  }
+
+  private buildForcedPromotionUpdate(
+    body: AdminListingPromotionGrantBodyType,
+    nextTier: PromotionTier,
+    now: Date,
+  ): PromotionUpdate {
+    const update: PromotionUpdate = {
+      promotionTier: nextTier,
+      promotionUntil: null,
+      promotionDiscountPercent: null,
+      discount: null,
+      publishedAt: now,
+      updatedAt: now,
+    };
+
+    if (nextTier === PROMOTION_TIER.UPGRADE) {
+      update.promotionUntil = addDays(now, 1);
+      return update;
+    }
+
+    if (nextTier === PROMOTION_TIER.DISCOUNT) {
+      const discount = toDecimalString(body.discountPercent!) ?? null;
+      update.promotionDiscountPercent = discount;
+      update.discount = discount;
+      return update;
+    }
+
+    if (nextTier === PROMOTION_TIER.QUICK_SALE) {
+      update.promotionUntil = addDays(now, 7);
+    }
+
+    if (nextTier === PROMOTION_TIER.SPECIAL_SALE) {
+      update.promotionUntil = addDays(now, body.specialSaleDays!);
+    }
+
+    const shouldClearDiscount = body.clearDiscount || body.discountPercent === 0;
+    if (!shouldClearDiscount && body.discountPercent != null && body.discountPercent > 0) {
+      update.promotionDiscountPercent = toDecimalString(body.discountPercent) ?? null;
+      update.discount = update.promotionDiscountPercent;
+    }
+
+    return update;
+  }
+
+  private validatePromotionBody(
+    entity: PromotableEntityType,
+    listing: ListingRow,
+    body: ListingPromotionPurchaseBodyType,
+    options?: { skipPriceValidation?: boolean },
+  ) {
     const price = Number(listing.price ?? 0);
     const hasPrice = Number.isFinite(price) && price > 0;
+    const skipPriceValidation = options?.skipPriceValidation ?? false;
+
+    if (entity === "BUSINESS" && body.type === "DISCOUNT") {
+      throw new AppError("تخفیف برای تأمین‌کننده قابل استفاده نیست.", 400);
+    }
 
     if (body.type === "DISCOUNT") {
-      if (!hasPrice) throw new AppError("برای تخفیف، ثبت قیمت الزامی است.", 400);
+      if (!skipPriceValidation && !hasPrice) {
+        throw new AppError("برای تخفیف، ثبت قیمت الزامی است.", 400);
+      }
       if (!body.discountPercent) throw new AppError("درصد تخفیف الزامی است.", 400);
     }
 
@@ -135,7 +324,13 @@ export class ListingPromotionService {
       throw new AppError("مدت فروش ویژه الزامی است.", 400);
     }
 
-    if (body.discountPercent && !hasPrice && body.type !== "DISCOUNT") {
+    if (
+      !skipPriceValidation &&
+      body.discountPercent &&
+      !hasPrice &&
+      body.type !== "DISCOUNT" &&
+      entity !== "BUSINESS"
+    ) {
       throw new AppError("برای نمایش تخفیف، ثبت قیمت الزامی است.", 400);
     }
   }
@@ -145,22 +340,15 @@ export class ListingPromotionService {
     body: ListingPromotionPurchaseBodyType,
     nextTier: PromotionTier,
     now: Date,
-  ) {
+  ): PromotionUpdate {
     const currentTier = listing.promotionTier ?? PROMOTION_TIER.NONE;
     const resolvedTier = resolveNextPromotionTier(currentTier, nextTier);
 
-    const update: {
-      promotionTier: number;
-      promotionUntil: Date | null;
-      promotionDiscountPercent: string | null;
-      discount: string | null;
-      publishedAt: Date;
-      updatedAt: Date;
-    } = {
+    const update: PromotionUpdate = {
       promotionTier: resolvedTier,
-      promotionUntil: listing.promotionUntil,
-      promotionDiscountPercent: listing.promotionDiscountPercent,
-      discount: listing.promotionDiscountPercent,
+      promotionUntil: listing.promotionUntil ?? null,
+      promotionDiscountPercent: listing.promotionDiscountPercent ?? null,
+      discount: listing.promotionDiscountPercent ?? null,
       publishedAt: now,
       updatedAt: now,
     };
@@ -173,14 +361,14 @@ export class ListingPromotionService {
       }
 
       if (nextTier === PROMOTION_TIER.DISCOUNT) {
-        update.promotionDiscountPercent = toDecimalString(body.discountPercent!);
+        update.promotionDiscountPercent = toDecimalString(body.discountPercent!) ?? null;
         update.discount = update.promotionDiscountPercent;
       }
 
       if (nextTier === PROMOTION_TIER.QUICK_SALE) {
         update.promotionUntil = addDays(now, 7);
         if (body.discountPercent) {
-          update.promotionDiscountPercent = toDecimalString(body.discountPercent);
+          update.promotionDiscountPercent = toDecimalString(body.discountPercent) ?? null;
           update.discount = update.promotionDiscountPercent;
         }
       }
@@ -188,19 +376,23 @@ export class ListingPromotionService {
       if (nextTier === PROMOTION_TIER.SPECIAL_SALE) {
         update.promotionUntil = addDays(now, body.specialSaleDays!);
         if (body.discountPercent) {
-          update.promotionDiscountPercent = toDecimalString(body.discountPercent);
+          update.promotionDiscountPercent = toDecimalString(body.discountPercent) ?? null;
           update.discount = update.promotionDiscountPercent;
         }
       }
     } else if (body.discountPercent) {
-      update.promotionDiscountPercent = toDecimalString(body.discountPercent);
+      update.promotionDiscountPercent = toDecimalString(body.discountPercent) ?? null;
       update.discount = update.promotionDiscountPercent;
     }
 
     return update;
   }
 
-  private async getOwnedListing(entity: ListingEntityType, listingId: number, userId: number): Promise<ListingRow> {
+  private async getListing(
+    entity: PromotableEntityType,
+    listingId: number,
+    scope?: { ownerUserId: number },
+  ): Promise<ListingRow> {
     if (entity === "CLASSIFIED") {
       const [row] = await this.db.instance
         .select({
@@ -216,7 +408,7 @@ export class ListingPromotionService {
         .where(
           and(
             eq(classifiedListings.id, listingId),
-            eq(classifiedListings.userId, userId),
+            scope?.ownerUserId != null ? eq(classifiedListings.userId, scope.ownerUserId) : undefined,
             isNull(classifiedListings.deletedAt),
           ),
         )
@@ -226,27 +418,84 @@ export class ListingPromotionService {
       return row;
     }
 
+    if (entity === "OWNER_PRODUCT") {
+      const [row] = await this.db.instance
+        .select({
+          id: ownerProductRegistrations.id,
+          userId: ownerProductRegistrations.userId,
+          price: ownerProductRegistrations.price,
+          promotionTier: ownerProductRegistrations.promotionTier,
+          promotionUntil: ownerProductRegistrations.promotionUntil,
+          promotionDiscountPercent: ownerProductRegistrations.promotionDiscountPercent,
+          publishedAt: ownerProductRegistrations.publishedAt,
+        })
+        .from(ownerProductRegistrations)
+        .where(
+          and(
+            eq(ownerProductRegistrations.id, listingId),
+            scope?.ownerUserId != null
+              ? eq(ownerProductRegistrations.userId, scope.ownerUserId)
+              : undefined,
+            isNull(ownerProductRegistrations.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (!row) throw new AppError("محصول یافت نشد.", 404);
+      return row;
+    }
+
+    if (entity === "BUSINESS") {
+      const [row] = await this.db.instance
+        .select({
+          id: businessProfiles.id,
+          userId: businessProfiles.ownerUserId,
+          promotionTier: businessProfiles.promotionTier,
+          promotionUntil: businessProfiles.promotionUntil,
+          promotionDiscountPercent: businessProfiles.promotionDiscountPercent,
+          publishedAt: businessProfiles.publishedAt,
+        })
+        .from(businessProfiles)
+        .where(
+          and(
+            eq(businessProfiles.id, listingId),
+            scope?.ownerUserId != null
+              ? eq(businessProfiles.ownerUserId, scope.ownerUserId)
+              : undefined,
+            scope?.ownerUserId != null ? eq(businessProfiles.status, "ACTIVE") : undefined,
+            isNull(businessProfiles.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (!row) throw new AppError("کسب‌وکار یافت نشد.", 404);
+      return { ...row, price: null };
+    }
+
     const [row] = await this.db.instance
       .select({
-        id: ownerProductRegistrations.id,
-        userId: ownerProductRegistrations.userId,
-        price: ownerProductRegistrations.price,
-        promotionTier: ownerProductRegistrations.promotionTier,
-        promotionUntil: ownerProductRegistrations.promotionUntil,
-        promotionDiscountPercent: ownerProductRegistrations.promotionDiscountPercent,
-        publishedAt: ownerProductRegistrations.publishedAt,
+        id: businessEquipmentOfferings.id,
+        userId: businessProfiles.ownerUserId,
+        price: businessEquipmentOfferings.priceRate,
+        promotionTier: businessEquipmentOfferings.promotionTier,
+        promotionUntil: businessEquipmentOfferings.promotionUntil,
+        promotionDiscountPercent: businessEquipmentOfferings.promotionDiscountPercent,
+        publishedAt: businessEquipmentOfferings.publishedAt,
       })
-      .from(ownerProductRegistrations)
+      .from(businessEquipmentOfferings)
+      .innerJoin(businessProfiles, eq(businessEquipmentOfferings.businessId, businessProfiles.id))
       .where(
         and(
-          eq(ownerProductRegistrations.id, listingId),
-          eq(ownerProductRegistrations.userId, userId),
-          isNull(ownerProductRegistrations.deletedAt),
+          eq(businessEquipmentOfferings.id, listingId),
+          scope?.ownerUserId != null ? eq(businessProfiles.ownerUserId, scope.ownerUserId) : undefined,
+          scope?.ownerUserId != null ? eq(businessEquipmentOfferings.status, "ACTIVE") : undefined,
+          isNull(businessEquipmentOfferings.deletedAt),
+          isNull(businessProfiles.deletedAt),
         ),
       )
       .limit(1);
 
-    if (!row) throw new AppError("محصول یافت نشد.", 404);
+    if (!row) throw new AppError("ماشین یافت نشد.", 404);
     return row;
   }
 }

@@ -18,6 +18,8 @@ import { adminTagRoutes } from "@modules/admin/tags/admin-tag.routes";
 import { adminReviewRoutes } from "@modules/admin/reviews";
 import { adminSupplierApplicationRoutes } from "@modules/admin/supplier-applications";
 import { adminBusinessRoutes } from "@modules/admin/businesses";
+import { adminEquipmentRoutes } from "@modules/admin/businesses/admin-equipment.routes";
+import { adminListingPromotionRoutes } from "@modules/admin/listing-promotions/admin-listing-promotion.routes";
 
 const router = Router();
 
@@ -39,5 +41,7 @@ router.use("/videos", adminVideoRoutes);
 router.use("/tags", adminTagRoutes);
 router.use("/supplier-applications", adminSupplierApplicationRoutes);
 router.use("/businesses", adminBusinessRoutes);
+router.use("/equipment", adminEquipmentRoutes);
+router.use("/promotions", adminListingPromotionRoutes);
 
 export { router as adminRoutes };

@@ -10,6 +10,7 @@ import type {
   EquipmentFeedQuerySchemaType,
   EquipmentMarkersQuerySchemaType,
   UpdateEquipmentOfferingSchemaType,
+  UpdateEquipmentOrderStatusSchemaType,
 } from "@modules/equipment/equipment.dto";
 
 export class EquipmentController {
@@ -108,6 +109,16 @@ export class EquipmentController {
   withdrawQuote = catchAsync(async (req, res) => {
     const data = await this.service.withdrawQuote(req.userId!, Number(req.params.id));
     res.json(ApiResponse.success(data, "پیشنهاد پس گرفته شد"));
+  });
+
+  listMyOrders = catchAsync(async (req, res) => {
+    const data = await this.service.listMyOrders(req.userId!);
+    res.json(ApiResponse.success(data));
+  });
+
+  updateOrderStatus = catchAsync<UpdateEquipmentOrderStatusSchemaType>(async (req, res) => {
+    const data = await this.service.updateOrderStatus(req.userId!, Number(req.params.id), req.body.status);
+    res.json(ApiResponse.success(data, "وضعیت سفارش به‌روزرسانی شد"));
   });
 }
 

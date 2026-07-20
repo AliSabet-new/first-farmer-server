@@ -18,6 +18,7 @@ import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { fetchOwnerProductCoverMap } from "@modules/listing/listing-media.utils";
+import { enrichListingPromotion } from "@modules/listing-promotion/listing-promotion.utils";
 
 import type {
   BusinessPublicListQuerySchemaType,
@@ -74,7 +75,7 @@ export class BusinessService {
       this.fetchEquipmentOfferingsPreview(profile.id),
     ]);
 
-    return {
+    return enrichListingPromotion({
       ...profile,
       latitude: profile.latitude != null ? Number(profile.latitude) : null,
       longitude: profile.longitude != null ? Number(profile.longitude) : null,
@@ -87,7 +88,7 @@ export class BusinessService {
       products,
       equipmentOfferings,
       equipmentCount: equipmentOfferings.length,
-    };
+    });
   }
 
   async updateMineById(userId: number, businessId: number, data: UpdateMyBusinessSchemaType) {
@@ -147,7 +148,7 @@ export class BusinessService {
 
     const equipmentFilter = equipmentKind
       ? or(
-          sql`JSON_CONTAINS(${businessProfiles.equipmentCapabilities}, CAST(${`"${equipmentKind}"`} AS JSON))`,
+          sql`JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), ${`"${equipmentKind}"`})`,
           exists(
             this.db.instance
               .select({ one: sql`1` })
@@ -206,6 +207,10 @@ export class BusinessService {
         coverageNotes: businessProfiles.coverageNotes,
         status: businessProfiles.status,
         createdAt: businessProfiles.createdAt,
+        promotionTier: businessProfiles.promotionTier,
+        promotionUntil: businessProfiles.promotionUntil,
+        promotionDiscountPercent: businessProfiles.promotionDiscountPercent,
+        publishedAt: businessProfiles.publishedAt,
         cityName: cities.name,
         provinceName: provinces.name,
         ownerFirstName: users.firstName,
@@ -219,7 +224,11 @@ export class BusinessService {
       .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
       .leftJoin(provinces, eq(businessProfiles.provinceId, provinces.id))
       .where(where)
-      .orderBy(desc(businessProfiles.createdAt))
+      .orderBy(
+        desc(sql`COALESCE(${businessProfiles.publishedAt}, ${businessProfiles.createdAt})`),
+        desc(businessProfiles.promotionTier),
+        desc(businessProfiles.id),
+      )
       .limit(limit)
       .offset(offset);
 
@@ -241,7 +250,7 @@ export class BusinessService {
           row.name;
         const productsEntry = productsByBusiness.get(row.id);
 
-        return {
+        return enrichListingPromotion({
           id: row.id,
           ownerUserId: row.ownerUserId,
           slug: row.slug,
@@ -264,6 +273,10 @@ export class BusinessService {
           coverageNotes: row.coverageNotes,
           status: row.status,
           createdAt: row.createdAt,
+          promotionTier: row.promotionTier,
+          promotionUntil: row.promotionUntil,
+          promotionDiscountPercent: row.promotionDiscountPercent,
+          publishedAt: row.publishedAt,
           name: ownerDisplayName,
           logoPath: row.ownerAvatar || row.logoPath,
           owner: {
@@ -276,7 +289,7 @@ export class BusinessService {
           },
           products: productsEntry?.items ?? [],
           productsCount: productsEntry?.count ?? 0,
-        };
+        });
       }),
       pagination: buildPagePagination(page, limit, total),
     };
@@ -325,7 +338,7 @@ export class BusinessService {
     ]);
     const productsMeta = productsEntry.get(profile.id);
 
-    return {
+    return enrichListingPromotion({
       ...profile,
       latitude: profile.latitude != null ? Number(profile.latitude) : null,
       longitude: profile.longitude != null ? Number(profile.longitude) : null,
@@ -352,7 +365,7 @@ export class BusinessService {
       stats,
       interestTags,
       recentReviews,
-    };
+    });
   }
 
   private async fetchEquipmentOfferingsPreview(businessId: number) {
@@ -372,6 +385,10 @@ export class BusinessService {
         model: businessEquipmentOfferings.model,
         images: businessEquipmentOfferings.images,
         cityName: cities.name,
+        promotionTier: businessEquipmentOfferings.promotionTier,
+        promotionUntil: businessEquipmentOfferings.promotionUntil,
+        promotionDiscountPercent: businessEquipmentOfferings.promotionDiscountPercent,
+        publishedAt: businessEquipmentOfferings.publishedAt,
       })
       .from(businessEquipmentOfferings)
       .leftJoin(cities, eq(businessEquipmentOfferings.cityId, cities.id))
@@ -382,18 +399,22 @@ export class BusinessService {
           isNull(businessEquipmentOfferings.deletedAt),
         ),
       )
-      .orderBy(desc(businessEquipmentOfferings.createdAt))
+      .orderBy(
+        desc(sql`COALESCE(${businessEquipmentOfferings.publishedAt}, ${businessEquipmentOfferings.createdAt})`),
+        desc(businessEquipmentOfferings.promotionTier),
+        desc(businessEquipmentOfferings.id),
+      )
       .limit(20);
 
     return rows.map((row) => {
       const images = Array.isArray(row.images) ? row.images : [];
       const first = images[0] as { path?: string; url?: string } | undefined;
-      return {
+      return enrichListingPromotion({
         ...row,
         latitude: Number(row.latitude),
         longitude: Number(row.longitude),
         coverImage: first?.url ?? first?.path ?? null,
-      };
+      });
     });
   }
 

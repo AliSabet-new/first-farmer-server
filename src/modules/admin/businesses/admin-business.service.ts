@@ -1,5 +1,5 @@
 import type { AnyColumn } from "drizzle-orm";
-import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, like, or, sql } from "drizzle-orm";
 
 import {
   businessEquipmentOfferings,
@@ -12,6 +12,7 @@ import { createError, Errors } from "@/common";
 import { DBService, dbServiceInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
+import { enrichListingPromotion } from "@modules/listing-promotion/listing-promotion.utils";
 import type {
   AdminBusinessEquipmentBodyType,
   AdminBusinessListQueryType,
@@ -44,6 +45,11 @@ export class AdminBusinessService {
           contactPhone: businessProfiles.contactPhone,
           provinceId: businessProfiles.provinceId,
           cityId: businessProfiles.cityId,
+          equipmentCapabilities: businessProfiles.equipmentCapabilities,
+          promotionTier: businessProfiles.promotionTier,
+          promotionUntil: businessProfiles.promotionUntil,
+          promotionDiscountPercent: businessProfiles.promotionDiscountPercent,
+          publishedAt: businessProfiles.publishedAt,
           createdAt: businessProfiles.createdAt,
           ownerPhone: users.phone,
           ownerFirstName: users.firstName,
@@ -60,8 +66,9 @@ export class AdminBusinessService {
 
     return {
       data: data.map((row) => ({
-        ...row,
+        ...enrichListingPromotion(row),
         ownerName: [row.ownerFirstName, row.ownerLastName].filter(Boolean).join(" ") || null,
+        applicationCategory: this.resolveCategory(row.equipmentCapabilities),
       })),
       pagination: AdminUtils.buildPagination(page, limit, total),
     };
@@ -103,6 +110,10 @@ export class AdminBusinessService {
           pricingBasis: businessEquipmentOfferings.pricingBasis,
           latitude: businessEquipmentOfferings.latitude,
           longitude: businessEquipmentOfferings.longitude,
+          promotionTier: businessEquipmentOfferings.promotionTier,
+          promotionUntil: businessEquipmentOfferings.promotionUntil,
+          promotionDiscountPercent: businessEquipmentOfferings.promotionDiscountPercent,
+          publishedAt: businessEquipmentOfferings.publishedAt,
           createdAt: businessEquipmentOfferings.createdAt,
         })
         .from(businessEquipmentOfferings)
@@ -110,14 +121,15 @@ export class AdminBusinessService {
         .orderBy(desc(businessEquipmentOfferings.createdAt)),
     ]);
 
-    return {
+    return enrichListingPromotion({
       ...row.profile,
       ownerPhone: row.ownerPhone,
       ownerName: [row.ownerFirstName, row.ownerLastName].filter(Boolean).join(" ") || null,
       types,
-      equipmentOfferings,
+      equipmentOfferings: equipmentOfferings.map((item) => enrichListingPromotion(item)),
       equipmentCount: equipmentOfferings.length,
-    };
+      applicationCategory: this.resolveCategory(row.profile.equipmentCapabilities),
+    });
   }
 
   async updateStatus(id: number, data: AdminBusinessStatusBodyType) {
@@ -169,15 +181,111 @@ export class AdminBusinessService {
   }
 
   private buildFilters(query: AdminBusinessListQueryType) {
-    const { search, status } = query;
+    const { search, status, applicationCategory } = query;
 
     return and(
       isNull(businessProfiles.deletedAt),
       status ? eq(businessProfiles.status, status) : undefined,
+      applicationCategory === "DRONE"
+        ? sql`JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), '"DRONE"')`
+        : applicationCategory === "COMBINE"
+          ? sql`JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), '"COMBINE"')`
+          : applicationCategory === "SUPPLIER"
+            ? and(
+                sql`NOT JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), '"DRONE"')`,
+                sql`NOT JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), '"COMBINE"')`,
+              )
+            : undefined,
       search
         ? or(like(businessProfiles.name, `%${search}%`), like(businessProfiles.slug, `%${search}%`))
         : undefined,
     );
+  }
+
+  private resolveCategory(capabilities: unknown): "SUPPLIER" | "DRONE" | "COMBINE" {
+    const caps = Array.isArray(capabilities)
+      ? capabilities.filter((item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE")
+      : [];
+    if (caps.includes("DRONE") && caps.includes("COMBINE")) return "DRONE";
+    if (caps.includes("DRONE")) return "DRONE";
+    if (caps.includes("COMBINE")) return "COMBINE";
+    return "SUPPLIER";
+  }
+
+  async listEquipment(query: AdminBusinessListQueryType) {
+    const { page, limit, search } = query;
+    const where = and(
+      isNull(businessEquipmentOfferings.deletedAt),
+      isNull(businessProfiles.deletedAt),
+      search
+        ? or(
+            like(businessEquipmentOfferings.title, `%${search}%`),
+            like(businessProfiles.name, `%${search}%`),
+          )
+        : undefined,
+    );
+
+    const [data, [{ total }]] = await Promise.all([
+      this.db.instance
+        .select({
+          id: businessEquipmentOfferings.id,
+          businessId: businessEquipmentOfferings.businessId,
+          title: businessEquipmentOfferings.title,
+          equipmentKind: businessEquipmentOfferings.equipmentKind,
+          status: businessEquipmentOfferings.status,
+          isAvailable: businessEquipmentOfferings.isAvailable,
+          priceRate: businessEquipmentOfferings.priceRate,
+          promotionTier: businessEquipmentOfferings.promotionTier,
+          promotionUntil: businessEquipmentOfferings.promotionUntil,
+          promotionDiscountPercent: businessEquipmentOfferings.promotionDiscountPercent,
+          publishedAt: businessEquipmentOfferings.publishedAt,
+          createdAt: businessEquipmentOfferings.createdAt,
+          businessName: businessProfiles.name,
+          businessSlug: businessProfiles.slug,
+        })
+        .from(businessEquipmentOfferings)
+        .innerJoin(businessProfiles, eq(businessEquipmentOfferings.businessId, businessProfiles.id))
+        .where(where)
+        .orderBy(desc(businessEquipmentOfferings.createdAt))
+        .limit(limit)
+        .offset(page * limit),
+      this.db.instance
+        .select({ total: count() })
+        .from(businessEquipmentOfferings)
+        .innerJoin(businessProfiles, eq(businessEquipmentOfferings.businessId, businessProfiles.id))
+        .where(where),
+    ]);
+
+    return {
+      data: data.map((row) => enrichListingPromotion(row)),
+      pagination: AdminUtils.buildPagination(page, limit, total),
+    };
+  }
+
+  async updateEquipmentById(equipmentId: number, body: AdminBusinessEquipmentBodyType) {
+    const [row] = await this.db.instance
+      .select({
+        id: businessEquipmentOfferings.id,
+        businessId: businessEquipmentOfferings.businessId,
+      })
+      .from(businessEquipmentOfferings)
+      .where(and(eq(businessEquipmentOfferings.id, equipmentId), isNull(businessEquipmentOfferings.deletedAt)))
+      .limit(1);
+    if (!row) throw createError(Errors.NotFound);
+    return this.updateEquipment(row.businessId, equipmentId, body);
+  }
+
+  async deleteEquipmentById(equipmentId: number) {
+    const [row] = await this.db.instance
+      .select({
+        id: businessEquipmentOfferings.id,
+        businessId: businessEquipmentOfferings.businessId,
+      })
+      .from(businessEquipmentOfferings)
+      .where(and(eq(businessEquipmentOfferings.id, equipmentId), isNull(businessEquipmentOfferings.deletedAt)))
+      .limit(1);
+    if (!row) throw createError(Errors.NotFound);
+    return this.deleteEquipment(row.businessId, equipmentId);
   }
 
   private async assertExists(id: number) {

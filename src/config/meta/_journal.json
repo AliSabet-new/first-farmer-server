@@ -78,6 +78,20 @@
       "when": 1784507000000,
       "tag": "0010_multi_business_application_category",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "5",
+      "when": 1784508000000,
+      "tag": "0011_equipment_service_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "5",
+      "when": 1784509000000,
+      "tag": "0012_business_equipment_promotions",
+      "breakpoints": true
     }
   ]
 }

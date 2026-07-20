@@ -39,6 +39,7 @@ import {
   TRACK_EVENT_TYPES,
   EQUIPMENT_SERVICE_QUOTE_STATUSES,
   EQUIPMENT_SERVICE_REQUEST_STATUSES,
+  EQUIPMENT_SERVICE_ORDER_STATUSES,
   EQUIPMENT_TYPE_KINDS,
   EQUIPMENT_OFFERING_KINDS,
   EQUIPMENT_OFFERING_MODES,
@@ -495,6 +496,53 @@ export const equipmentServiceQuotes = mysqlTable(
       name: "fk_esq_request",
     })
       .onDelete("cascade")
+      .onUpdate("cascade"),
+  ],
+);
+
+export const equipmentServiceOrders = mysqlTable(
+  "equipment_service_orders",
+  {
+    id: bigPk(),
+    requestId: bigint("request_id", { mode: "number", unsigned: true }).notNull(),
+    quoteId: bigint("quote_id", { mode: "number", unsigned: true }).notNull(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
+    requesterUserId: bigint("requester_user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    providerUserId: bigint("provider_user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    agreedPrice: decimal("agreed_price", { precision: 15, scale: 2 }).notNull(),
+    status: mysqlEnum("status", EQUIPMENT_SERVICE_ORDER_STATUSES).notNull().default("PENDING"),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_eso_request").on(t.requestId),
+    uniqueIndex("uk_eso_quote").on(t.quoteId),
+    index("ix_eso_business").on(t.businessId, t.status),
+    index("ix_eso_requester").on(t.requesterUserId, t.status),
+    index("ix_eso_provider").on(t.providerUserId, t.status),
+    foreignKey({
+      columns: [t.requestId],
+      foreignColumns: [equipmentServiceRequests.id],
+      name: "fk_eso_request",
+    })
+      .onDelete("restrict")
+      .onUpdate("cascade"),
+    foreignKey({
+      columns: [t.quoteId],
+      foreignColumns: [equipmentServiceQuotes.id],
+      name: "fk_eso_quote",
+    })
+      .onDelete("restrict")
+      .onUpdate("cascade"),
+    foreignKey({
+      columns: [t.businessId],
+      foreignColumns: [businessProfiles.id],
+      name: "fk_eso_business",
+    })
+      .onDelete("restrict")
       .onUpdate("cascade"),
   ],
 );
@@ -1603,6 +1651,10 @@ export const businessProfiles = mysqlTable(
     coverageNotes: text("coverage_notes"),
     status: mysqlEnum("status", BUSINESS_PROFILE_STATUSES).notNull().default("ACTIVE"),
     sourceApplicationId: bigint("source_application_id", { mode: "number", unsigned: true }),
+    promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
+    promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
+    promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
+    publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
   (t) => [
@@ -1612,6 +1664,7 @@ export const businessProfiles = mysqlTable(
     index("ix_business_profiles_status").on(t.status, t.deletedAt),
     index("ix_business_profiles_city").on(t.cityId),
     index("ix_business_profiles_coords").on(t.latitude, t.longitude),
+    index("ix_business_profiles_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
     foreignKey({
       columns: [t.sourceApplicationId],
       foreignColumns: [supplierApplications.id],
@@ -1749,6 +1802,10 @@ export const businessEquipmentOfferings = mysqlTable(
       .notNull()
       .default([]),
     metadata: json("metadata"),
+    promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
+    promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
+    promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
+    publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
   (t) => [
@@ -1756,6 +1813,7 @@ export const businessEquipmentOfferings = mysqlTable(
     index("ix_beo_kind_status").on(t.equipmentKind, t.status, t.isAvailable),
     index("ix_beo_coords").on(t.latitude, t.longitude),
     index("ix_beo_city").on(t.cityId),
+    index("ix_beo_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
     foreignKey({
       columns: [t.businessId],
       foreignColumns: [businessProfiles.id],

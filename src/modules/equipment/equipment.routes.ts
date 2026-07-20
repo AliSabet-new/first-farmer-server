@@ -14,9 +14,11 @@ import {
   EquipmentFeedQuerySchema,
   EquipmentMarkersQuerySchema,
   EquipmentOfferingIdParamSchema,
+  EquipmentOrderIdParamSchema,
   EquipmentQuoteIdParamSchema,
   EquipmentRequestIdParamSchema,
   UpdateEquipmentOfferingSchema,
+  UpdateEquipmentOrderStatusSchema,
 } from "@modules/equipment/equipment.dto";
 
 const router = Router();
@@ -109,6 +111,14 @@ router.post(
   authMiddlewareInstance.authenticate,
   validate({ params: EquipmentQuoteIdParamSchema }),
   equipmentControllerInstance.withdrawQuote,
+);
+
+router.get("/orders/mine", authMiddlewareInstance.authenticate, equipmentControllerInstance.listMyOrders);
+router.patch(
+  "/orders/:id/status",
+  authMiddlewareInstance.authenticate,
+  validate({ params: EquipmentOrderIdParamSchema, body: UpdateEquipmentOrderStatusSchema }),
+  equipmentControllerInstance.updateOrderStatus,
 );
 
 router.get("/:id", validate({ params: EquipmentOfferingIdParamSchema }), equipmentControllerInstance.getPublic);
