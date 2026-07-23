@@ -68,7 +68,18 @@ export const SAVE_ENTITY_TYPES = [
   "EQUIPMENT_OFFERING",
 ] as const;
 export const REPORT_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "DISMISSED"] as const;
-export const REPORT_ENTITY_TYPES = ["LISTING", "FEED_ITEM", "ARTICLE", "MEDIA_ASSET", "REVIEW", "MESSAGE", "USER"] as const;
+/** Prefer CLASSIFIED / OWNER_PRODUCT — LISTING is legacy (ambiguous ads vs products). */
+export const REPORT_ENTITY_TYPES = [
+  "CLASSIFIED",
+  "OWNER_PRODUCT",
+  "LISTING",
+  "FEED_ITEM",
+  "ARTICLE",
+  "MEDIA_ASSET",
+  "REVIEW",
+  "MESSAGE",
+  "USER",
+] as const;
 
 export const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "WAITING_USER", "RESOLVED", "CLOSED"] as const;
 export const TICKET_PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const;
@@ -137,6 +148,8 @@ export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as 
 export const SUPPLIER_APPLICATION_STATUSES = ["PENDING", "APPROVED", "REJECTED"] as const;
 /** Independent application tracks: product supplier vs drone vs combine. */
 export const SUPPLIER_APPLICATION_CATEGORIES = ["SUPPLIER", "DRONE", "COMBINE"] as const;
+/** Active business vertical — one ACTIVE profile per (user, kind). */
+export const BUSINESS_KINDS = ["SUPPLIER", "DRONE", "COMBINE"] as const;
 export const PRODUCT_OFFER_STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export const MARKETPLACE_REQUEST_KINDS = ["PRODUCT"] as const;
 export const MARKETPLACE_REQUEST_VISIBILITIES = ["OPEN_BID", "DIRECT"] as const;
@@ -152,6 +165,9 @@ export const OWNER_PRODUCT_PROCESS_STATUSES = [
   "HARVESTING",
   "HARVESTED",
 ] as const;
+
+/** Quantity unit selected when registering an owner product. */
+export const OWNER_PRODUCT_WEIGHT_UNITS = ["KG", "TON", "GRAM", "PACK", "COUNT"] as const;
 
 /** @deprecated Use TRACKABLE_ENTITY_TYPES */
 export const ENTITY_VIEW_TYPES = TRACKABLE_ENTITY_TYPES;

@@ -7,6 +7,7 @@ export * from "@/common/utils/coerce-id";
 export { patchPayload, toDecimalString } from "@/common/utils/patch-payload";
 export { formBoolean } from "@/common/utils/form-boolean";
 export { assertFound } from "@/common/utils/assert-found.utils";
+export { parseJsonArray, parseStringArray } from "@/common/utils/parse-json-array";
 export {
   buildPagePagination,
   PaginationQuerySchema,

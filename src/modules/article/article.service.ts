@@ -77,7 +77,13 @@ export class ArticleService {
       .orderBy(desc(articles.publishedAt), desc(articles.id))
       .limit(limit);
 
-    return rows.filter((row) => Boolean(row.title?.trim()));
+    const filtered = rows.filter((row) => Boolean(row.title?.trim()));
+    const tagMap = await tagServiceInstance.getTagsForArticles(filtered.map((row) => row.id));
+
+    return filtered.map((row) => ({
+      ...row,
+      tag: tagMap.get(row.id)?.[0] ?? null,
+    }));
   }
 
   async getPublicById(id: number) {

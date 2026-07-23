@@ -1,14 +1,17 @@
 import type { AnyColumn } from "drizzle-orm";
-import { and, asc, count, desc, eq, like, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, like, or, sql } from "drizzle-orm";
 
 import {
+  businessCombineProfiles,
+  businessDroneProfiles,
   businessProfiles,
+  businessSupplierProfiles,
   businessTypeMembers,
   businessTypes,
   supplierApplications,
   users,
 } from "@/config";
-import { createError, createErrorWithMessage, Errors } from "@/common";
+import { createError, createErrorWithMessage, Errors, parseJsonArray, parseStringArray } from "@/common";
 import { withDocumentUrls } from "@/common/utils/public-storage-path.utils";
 import { slugify } from "@/common/utils/slug";
 import type { DbOrTx } from "@/common/types/db.types";
@@ -20,14 +23,17 @@ import type {
   AdminSupplierApplicationListQueryType,
   AdminSupplierApplicationReviewBodyType,
 } from "@modules/admin/supplier-applications/admin-supplier-application.dto";
+import {
+  businessTypeSlugForKind,
+  equipmentCapabilitiesForKind,
+  type BusinessKind,
+} from "@modules/business/business-kind.utils";
 
 const SORT_MAP: Record<string, AnyColumn> = {
   createdAt: supplierApplications.createdAt,
   id: supplierApplications.id,
   status: supplierApplications.status,
 };
-
-const SUPPLIER_TYPE_SLUG = "supplier";
 
 export class AdminSupplierApplicationService {
   constructor(private readonly db: DBService) {}
@@ -93,12 +99,18 @@ export class AdminSupplierApplicationService {
 
     const application = row.application;
     const documents = withDocumentUrls(
-      (application.documents as Array<{ path?: string; originalName?: string; mimeType?: string; size?: number; url?: string }>) ??
-        [],
+      parseJsonArray<{ path?: string; originalName?: string; mimeType?: string; size?: number; url?: string }>(
+        application.documents,
+      ),
     );
 
     return {
       ...application,
+      offeredServices: parseStringArray(application.offeredServices),
+      interestTags: parseStringArray(application.interestTags),
+      equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(application.equipmentCapabilities).filter(
+        (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
+      ),
       documents,
       userPhone: row.userPhone,
       userName: [row.userFirstName, row.userLastName].filter(Boolean).join(" ") || null,
@@ -180,12 +192,37 @@ export class AdminSupplierApplicationService {
         owner?.phone ||
         application.displayName;
 
+      const kind = (application.applicationCategory ?? "SUPPLIER") as BusinessKind;
+
+      const [existingKind] = await tx
+        .select({ id: businessProfiles.id })
+        .from(businessProfiles)
+        .where(
+          and(
+            eq(businessProfiles.ownerUserId, application.userId),
+            eq(businessProfiles.kind, kind),
+            eq(businessProfiles.status, "ACTIVE"),
+            isNull(businessProfiles.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (existingKind) {
+        throw createErrorWithMessage(
+          Errors.Conflict,
+          "برای این نوع خدمت قبلاً یک کسب‌وکار فعال دارید.",
+        );
+      }
+
+      const equipmentCapabilities = equipmentCapabilitiesForKind(kind);
+
       const [insertedProfile] = await tx
         .insert(businessProfiles)
         .values({
           ownerUserId: application.userId,
           name: ownerName,
           slug,
+          kind,
           description: application.description,
           logoPath: owner?.avatar ?? null,
           contactPhone: application.contactPhone,
@@ -202,7 +239,7 @@ export class AdminSupplierApplicationService {
           yearsOfExperience: application.yearsOfExperience,
           licensesNotes: application.licensesNotes,
           insuranceNotes: application.insuranceNotes,
-          equipmentCapabilities: application.equipmentCapabilities ?? [],
+          equipmentCapabilities,
           provinceId: application.provinceId,
           cityId: application.cityId,
           capacityNotes: application.capacityNotes,
@@ -212,11 +249,41 @@ export class AdminSupplierApplicationService {
         })
         .$returningId();
 
-      const supplierTypeId = await this.getSupplierTypeId(tx);
+      if (kind === "SUPPLIER") {
+        await tx.insert(businessSupplierProfiles).values({
+          businessId: insertedProfile.id,
+          capacityNotes: application.capacityNotes ?? null,
+          coverageNotes: application.coverageNotes ?? null,
+          interestTags: application.interestTags ?? [],
+          offeredServices: application.offeredServices ?? [],
+          yearsOfExperience: application.yearsOfExperience ?? null,
+        });
+      } else if (kind === "DRONE") {
+        await tx.insert(businessDroneProfiles).values({
+          businessId: insertedProfile.id,
+          licensesNotes: application.licensesNotes ?? null,
+          insuranceNotes: application.insuranceNotes ?? null,
+          offeredServices: application.offeredServices ?? [],
+          yearsOfExperience: application.yearsOfExperience ?? null,
+          defaultServiceRadiusKm: application.serviceRadiusKm ?? null,
+        });
+      } else {
+        await tx.insert(businessCombineProfiles).values({
+          businessId: insertedProfile.id,
+          licensesNotes: application.licensesNotes ?? null,
+          insuranceNotes: application.insuranceNotes ?? null,
+          offeredServices: application.offeredServices ?? [],
+          yearsOfExperience: application.yearsOfExperience ?? null,
+          defaultServiceRadiusKm: application.serviceRadiusKm ?? null,
+          supportedCrops: [],
+        });
+      }
+
+      const typeId = await this.getBusinessTypeId(tx, businessTypeSlugForKind(kind));
 
       await tx.insert(businessTypeMembers).values({
         businessId: insertedProfile.id,
-        typeId: supplierTypeId,
+        typeId,
       });
 
       const [user] = await tx
@@ -271,15 +338,15 @@ export class AdminSupplierApplicationService {
     throw createError(Errors.Internal);
   }
 
-  private async getSupplierTypeId(tx: DbOrTx) {
+  private async getBusinessTypeId(tx: DbOrTx, slug: string) {
     const [type] = await tx
       .select({ id: businessTypes.id })
       .from(businessTypes)
-      .where(eq(businessTypes.slug, SUPPLIER_TYPE_SLUG))
+      .where(eq(businessTypes.slug, slug))
       .limit(1);
 
     if (!type) {
-      throw createErrorWithMessage(Errors.Internal, "نوع کسب‌وکار تامین‌کننده در سیستم یافت نشد.");
+      throw createErrorWithMessage(Errors.Internal, `نوع کسب‌وکار «${slug}» در سیستم یافت نشد.`);
     }
 
     return type.id;

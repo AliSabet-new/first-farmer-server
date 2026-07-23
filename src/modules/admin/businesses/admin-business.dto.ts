@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   BUSINESS_PROFILE_STATUSES,
+  EQUIPMENT_OFFERING_KINDS,
   EQUIPMENT_OFFERING_STATUSES,
   SUPPLIER_APPLICATION_CATEGORIES,
 } from "@/config/schema/enums";
@@ -16,6 +17,7 @@ export const AdminBusinessListQuery = z.object({
   search: z.string().trim().min(1).max(100).optional(),
   status: z.enum(BUSINESS_PROFILE_STATUSES).optional(),
   applicationCategory: z.enum(SUPPLIER_APPLICATION_CATEGORIES).optional(),
+  equipmentKind: z.enum(EQUIPMENT_OFFERING_KINDS).optional(),
 });
 
 export const AdminBusinessStatusBody = z.object({

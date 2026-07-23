@@ -2,7 +2,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { supplierApplications, users } from "@/config";
 import { SUPPLIER_APPLICATION_CATEGORIES } from "@/config/schema/enums";
-import { ErrorDefinitions, toDecimalString } from "@/common";
+import { ErrorDefinitions, parseJsonArray, parseStringArray, toDecimalString } from "@/common";
 import type { UploadedFileDetails } from "@/common/types/express";
 import type { DbOrTx } from "@/common/types/db.types";
 import { withDocumentUrls } from "@/common/utils/public-storage-path.utils";
@@ -114,7 +114,16 @@ export class SupplierApplicationService {
     const category = current.applicationCategory;
     await this.assertNoBlockingApplication(userId, category, current.id);
 
-    const documents = files.length ? this.mapDocuments(files) : (current.documents as DocumentEntry[]);
+    const currentDocs = parseJsonArray<DocumentEntry>(current.documents);
+    const keptPaths = new Set(
+      (data.keptDocumentPaths ?? []).map((path) => path.trim()).filter(Boolean),
+    );
+    const keptDocs =
+      data.keptDocumentPaths != null
+        ? currentDocs.filter((doc) => doc.path && keptPaths.has(doc.path))
+        : currentDocs;
+    const uploadedDocs = this.mapDocuments(files);
+    const documents = [...keptDocs, ...uploadedDocs];
 
     if (!documents.length) {
       throw new AppError("حداقل یک فایل مدارک الزامی است.", 400);
@@ -195,10 +204,20 @@ export class SupplierApplicationService {
     }));
   }
 
-  private withPublicDocuments<T extends { documents: unknown }>(row: T) {
+  private withPublicDocuments<T extends {
+    documents: unknown;
+    offeredServices?: unknown;
+    interestTags?: unknown;
+    equipmentCapabilities?: unknown;
+  }>(row: T) {
     return {
       ...row,
-      documents: withDocumentUrls((row.documents as DocumentEntry[]) ?? []),
+      documents: withDocumentUrls(parseJsonArray<DocumentEntry>(row.documents)),
+      offeredServices: parseStringArray(row.offeredServices),
+      interestTags: parseStringArray(row.interestTags),
+      equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(row.equipmentCapabilities).filter(
+        (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
+      ),
     };
   }
 

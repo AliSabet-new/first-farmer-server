@@ -8,7 +8,7 @@ CREATE TABLE `equipment_service_orders` (
 	`agreed_price` decimal(15,2) NOT NULL,
 	`status` enum('PENDING','CONFIRMED','COMPLETED','CANCELLED') NOT NULL DEFAULT 'PENDING',
 	`created_at` timestamp(3) NOT NULL DEFAULT (now()),
-	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP,
+	`updated_at` timestamp(3) NOT NULL DEFAULT (now()) ON UPDATE CURRENT_TIMESTAMP(3),
 	`deleted_at` timestamp(3),
 	CONSTRAINT `equipment_service_orders_id` PRIMARY KEY(`id`),
 	CONSTRAINT `uk_eso_request` UNIQUE(`request_id`),

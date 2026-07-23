@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { OWNER_PRODUCT_PROCESS_STATUSES } from "@/config/schema/enums";
+import { OWNER_PRODUCT_PROCESS_STATUSES, OWNER_PRODUCT_WEIGHT_UNITS } from "@/config/schema/enums";
 import { formBoolean } from "@/common/utils/form-boolean";
 import { iranPhoneSchema } from "@/common/utils/phone";
 
@@ -84,6 +84,7 @@ export const CreateOwnerProductBaseSchema = z.object({
   cityId: positiveInt("انتخاب شهر الزامی است"),
   price: z.coerce.number().nonnegative("قیمت نامعتبر است").optional().default(0),
   weight: z.coerce.number({ error: "مقدار / وزن الزامی است" }).positive("مقدار باید بیشتر از صفر باشد"),
+  weightUnit: z.enum(OWNER_PRODUCT_WEIGHT_UNITS).default("KG"),
   isFixedPrice: formBoolean.default(false),
   isNegotiable: formBoolean.default(false),
   isExchangeable: formBoolean.default(false),
@@ -124,6 +125,7 @@ export const UpdateOwnerProductSchema = CreateOwnerProductBaseSchema.partial()
       .max(5000)
       .nullish(),
     weight: z.coerce.number().positive("مقدار باید بیشتر از صفر باشد").nullish(),
+    weightUnit: z.enum(OWNER_PRODUCT_WEIGHT_UNITS).nullish(),
     processStatus: OwnerProductProcessStatusSchema.nullish(),
     phone: iranPhoneSchema.nullish(),
     keptMediaIds: keptMediaIdsField,

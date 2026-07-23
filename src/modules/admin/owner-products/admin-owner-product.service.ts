@@ -203,6 +203,7 @@ export class AdminOwnerProductService {
             ? String(data.price)
             : undefined,
       weight: data.weight != null ? String(data.weight) : undefined,
+      weightUnit: data.weightUnit,
       isFixedPrice: data.isFixedPrice,
       isNegotiable: data.isNegotiable,
       isExchangeable: data.isExchangeable,

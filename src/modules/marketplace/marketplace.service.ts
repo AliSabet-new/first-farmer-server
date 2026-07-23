@@ -439,6 +439,7 @@ export class MarketplaceService {
           eq(businessProfiles.id, businessId),
           eq(businessProfiles.status, "ACTIVE"),
           isNull(businessProfiles.deletedAt),
+          eq(businessProfiles.kind, "SUPPLIER"),
         ),
       )
       .limit(1);

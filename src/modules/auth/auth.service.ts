@@ -106,7 +106,7 @@ export class AuthService {
         }
         this.checkExist(persisted, ErrorDefinitions.Http.Internal);
 
-        this.eventEmitter.emit("sms.otp", { phone, code: otpCode });
+        // this.eventEmitter.emit("sms.otp", { phone, code: otpCode });
 
         const validIntent = resolveOtpIntent(intent);
         const safeMeta = sanitizeOtpMeta(meta);

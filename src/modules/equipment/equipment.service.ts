@@ -3,8 +3,6 @@ import { and, asc, desc, eq, exists, inArray, isNull, like, or, sql } from "driz
 import {
   businessEquipmentOfferings,
   businessProfiles,
-  businessTypeMembers,
-  businessTypes,
   cities,
   equipmentServiceOrders,
   equipmentServiceQuotes,
@@ -12,7 +10,7 @@ import {
   equipmentTypes,
   provinces,
 } from "@/config";
-import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
+import { ErrorDefinitions, parseJsonArray, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { UploadedFileDetails } from "@/common/types/express";
 import { toPublicStoragePath, withDocumentUrls } from "@/common/utils/public-storage-path.utils";
@@ -278,8 +276,8 @@ export class EquipmentService {
   }
 
   async listMine(userId: number, businessId?: number) {
-    const business = await businessServiceInstance.getActiveSupplierBusinessForOwner(userId, businessId);
-    if (!business) throw new AppError("کسب‌وکار فعال تامین‌کننده یافت نشد.", 403);
+    const business = await businessServiceInstance.getActiveEquipmentBusinessForOwner(userId, businessId);
+    if (!business) throw new AppError("کسب‌وکار فعال پهپاد / کمباین یافت نشد.", 403);
 
     const rows = await this.db.instance
       .select({
@@ -340,11 +338,17 @@ export class EquipmentService {
   }
 
   async create(userId: number, data: CreateEquipmentOfferingSchemaType, files: UploadedFileDetails[]) {
-    const business = await businessServiceInstance.getActiveSupplierBusinessForOwner(userId, data.businessId);
-    if (!business) throw new AppError("کسب‌وکار فعال تامین‌کننده یافت نشد.", 403);
+    const business = await businessServiceInstance.getActiveEquipmentBusinessForOwner(
+      userId,
+      data.businessId,
+      data.equipmentKind,
+    );
+    if (!business) throw new AppError("کسب‌وکار فعال پهپاد / کمباین یافت نشد.", 403);
 
-    const capabilities = (business.equipmentCapabilities ?? []) as Array<"DRONE" | "COMBINE">;
-    if (!capabilities.includes(data.equipmentKind)) {
+    const capabilities = parseJsonArray<"DRONE" | "COMBINE">(business.equipmentCapabilities);
+    const allowedByKind = business.kind === data.equipmentKind;
+    const allowedByCaps = capabilities.includes(data.equipmentKind);
+    if (!allowedByKind && !allowedByCaps) {
       throw new AppError("این کسب‌وکار مجوز ثبت این نوع ماشین را ندارد.", 403);
     }
 
@@ -499,8 +503,8 @@ export class EquipmentService {
     }
 
     if (data.visibility === "DIRECT") {
-      if (!targetBusinessId) throw new AppError("برای درخواست مستقیم، تامین‌کننده الزامی است.", 400);
-      await this.assertActiveSupplierBusiness(targetBusinessId);
+      if (!targetBusinessId) throw new AppError("برای درخواست مستقیم، ارائه‌دهنده الزامی است.", 400);
+      await this.assertActiveEquipmentProvider(targetBusinessId, data.equipmentKind);
       await this.assertNotOwnBusiness(userId, targetBusinessId);
     }
 
@@ -550,7 +554,7 @@ export class EquipmentService {
   }
 
   async listIncomingRequests(userId: number) {
-    const businesses = await businessServiceInstance.listActiveSupplierBusinessesForOwner(userId);
+    const businesses = await businessServiceInstance.listActiveEquipmentBusinessesForOwner(userId);
     if (!businesses.length) return [];
 
     const businessIds = businesses.map((b) => b.id);
@@ -590,10 +594,17 @@ export class EquipmentService {
       )
       .orderBy(desc(equipmentServiceRequests.createdAt));
 
-    const kindSet = new Set(offerings.map((o) => o.equipmentKind));
+    const kindSet = new Set<"DRONE" | "COMBINE">([
+      ...offerings.map((o) => o.equipmentKind),
+      ...businesses
+        .map((b) => b.kind)
+        .filter((k): k is "DRONE" | "COMBINE" => k === "DRONE" || k === "COMBINE"),
+    ]);
     const eligible = openRequests.filter((request) => {
+      if (request.visibility === "DIRECT") {
+        return Boolean(request.targetBusinessId && businessIds.includes(request.targetBusinessId));
+      }
       if (!kindSet.has(request.equipmentKind)) return false;
-      if (request.visibility === "DIRECT") return true;
       if (request.userId === userId) return false;
       if (request.latitude == null || request.longitude == null) return true;
 
@@ -648,8 +659,12 @@ export class EquipmentService {
     }
     if (request.userId === userId) throw new AppError("نمی‌توانید به درخواست خودتان پیشنهاد بدهید.", 400);
 
-    const business = await businessServiceInstance.getActiveSupplierBusinessForOwner(userId, data.businessId);
-    if (!business) throw new AppError("کسب‌وکار فعال تامین‌کننده یافت نشد.", 403);
+    const business = await businessServiceInstance.getActiveEquipmentBusinessForOwner(
+      userId,
+      data.businessId,
+      request.equipmentKind,
+    );
+    if (!business) throw new AppError("کسب‌وکار فعال پهپاد / کمباین یافت نشد.", 403);
 
     if (request.visibility === "DIRECT" && request.targetBusinessId !== business.id) {
       throw new AppError("این درخواست برای کسب‌وکار دیگری ارسال شده است.", 403);
@@ -1068,9 +1083,10 @@ export class EquipmentService {
   ) {
     if (request.visibility === "DIRECT") {
       if (!request.targetBusinessId) return false;
-      const business = await businessServiceInstance.getActiveSupplierBusinessForOwner(
+      const business = await businessServiceInstance.getActiveEquipmentBusinessForOwner(
         userId,
         request.targetBusinessId,
+        request.equipmentKind,
       );
       return Boolean(business);
     }
@@ -1084,10 +1100,14 @@ export class EquipmentService {
     requesterUserId: number,
   ) {
     const title =
-      request.visibility === "DIRECT" ? "درخواست مستقیم ماشین" : "درخواست جدید پهپاد / کمباین";
+      request.visibility === "DIRECT"
+        ? "درخواست مستقیم ماشین"
+        : request.equipmentKind === "DRONE"
+          ? "درخواست جدید پهپاد"
+          : "درخواست جدید کمباین";
     const message = `برای «${request.title}» درخواست ثبت شد. می‌توانید پیشنهاد بدهید.`;
     const actionUrl = `/equipment/requests/${request.id}`;
-    const metadata = { requestId: request.id, visibility: request.visibility };
+    const metadata = { requestId: request.id, visibility: request.visibility, equipmentKind: request.equipmentKind };
 
     if (request.visibility === "DIRECT" && request.targetBusinessId) {
       const [business] = await this.db.instance
@@ -1108,7 +1128,10 @@ export class EquipmentService {
       return;
     }
 
-    const ownerIds = await businessServiceInstance.listActiveSupplierOwnerUserIds(requesterUserId);
+    const ownerIds = await businessServiceInstance.listActiveEquipmentOwnerUserIds(
+      request.equipmentKind,
+      requesterUserId,
+    );
     await Promise.all(
       ownerIds.map((ownerId) =>
         notificationServiceInstance.createForUser(ownerId, {
@@ -1122,20 +1145,7 @@ export class EquipmentService {
     );
   }
 
-  private async assertActiveSupplierBusiness(businessId: number) {
-    const supplierFilter = exists(
-      this.db.instance
-        .select({ one: sql`1` })
-        .from(businessTypeMembers)
-        .innerJoin(businessTypes, eq(businessTypeMembers.typeId, businessTypes.id))
-        .where(
-          and(
-            eq(businessTypeMembers.businessId, businessProfiles.id),
-            eq(businessTypes.slug, "supplier"),
-          ),
-        ),
-    );
-
+  private async assertActiveEquipmentProvider(businessId: number, equipmentKind: "DRONE" | "COMBINE") {
     const [row] = await this.db.instance
       .select({ id: businessProfiles.id })
       .from(businessProfiles)
@@ -1144,11 +1154,27 @@ export class EquipmentService {
           eq(businessProfiles.id, businessId),
           eq(businessProfiles.status, "ACTIVE"),
           isNull(businessProfiles.deletedAt),
-          supplierFilter,
+          or(
+            eq(businessProfiles.kind, equipmentKind),
+            sql`JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), ${`"${equipmentKind}"`})`,
+            exists(
+              this.db.instance
+                .select({ one: sql`1` })
+                .from(businessEquipmentOfferings)
+                .where(
+                  and(
+                    eq(businessEquipmentOfferings.businessId, businessProfiles.id),
+                    eq(businessEquipmentOfferings.equipmentKind, equipmentKind),
+                    eq(businessEquipmentOfferings.status, "ACTIVE"),
+                    isNull(businessEquipmentOfferings.deletedAt),
+                  ),
+                ),
+            ),
+          ),
         ),
       )
       .limit(1);
-    if (!row) throw new AppError("تامین‌کننده یافت نشد.", 404);
+    if (!row) throw new AppError("ارائه‌دهنده ماشین یافت نشد.", 404);
   }
 
   private async assertNotOwnBusiness(userId: number, businessId: number) {

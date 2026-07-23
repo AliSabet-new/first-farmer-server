@@ -1,5 +1,5 @@
 import type { AnyColumn } from "drizzle-orm";
-import { and, asc, count, desc, eq, isNull, like, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
 
 import {
   businessEquipmentOfferings,
@@ -41,6 +41,7 @@ export class AdminBusinessService {
           ownerUserId: businessProfiles.ownerUserId,
           name: businessProfiles.name,
           slug: businessProfiles.slug,
+          kind: businessProfiles.kind,
           status: businessProfiles.status,
           contactPhone: businessProfiles.contactPhone,
           provinceId: businessProfiles.provinceId,
@@ -68,7 +69,7 @@ export class AdminBusinessService {
       data: data.map((row) => ({
         ...enrichListingPromotion(row),
         ownerName: [row.ownerFirstName, row.ownerLastName].filter(Boolean).join(" ") || null,
-        applicationCategory: this.resolveCategory(row.equipmentCapabilities),
+        applicationCategory: this.resolveCategory(row.equipmentCapabilities, row.kind),
       })),
       pagination: AdminUtils.buildPagination(page, limit, total),
     };
@@ -128,7 +129,7 @@ export class AdminBusinessService {
       types,
       equipmentOfferings: equipmentOfferings.map((item) => enrichListingPromotion(item)),
       equipmentCount: equipmentOfferings.length,
-      applicationCategory: this.resolveCategory(row.profile.equipmentCapabilities),
+      applicationCategory: this.resolveCategory(row.profile.equipmentCapabilities, row.profile.kind),
     });
   }
 
@@ -186,23 +187,17 @@ export class AdminBusinessService {
     return and(
       isNull(businessProfiles.deletedAt),
       status ? eq(businessProfiles.status, status) : undefined,
-      applicationCategory === "DRONE"
-        ? sql`JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), '"DRONE"')`
-        : applicationCategory === "COMBINE"
-          ? sql`JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), '"COMBINE"')`
-          : applicationCategory === "SUPPLIER"
-            ? and(
-                sql`NOT JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), '"DRONE"')`,
-                sql`NOT JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), '"COMBINE"')`,
-              )
-            : undefined,
+      applicationCategory === "DRONE" || applicationCategory === "COMBINE" || applicationCategory === "SUPPLIER"
+        ? eq(businessProfiles.kind, applicationCategory)
+        : undefined,
       search
         ? or(like(businessProfiles.name, `%${search}%`), like(businessProfiles.slug, `%${search}%`))
         : undefined,
     );
   }
 
-  private resolveCategory(capabilities: unknown): "SUPPLIER" | "DRONE" | "COMBINE" {
+  private resolveCategory(capabilities: unknown, kind?: unknown): "SUPPLIER" | "DRONE" | "COMBINE" {
+    if (kind === "SUPPLIER" || kind === "DRONE" || kind === "COMBINE") return kind;
     const caps = Array.isArray(capabilities)
       ? capabilities.filter((item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE")
       : [];
@@ -213,10 +208,11 @@ export class AdminBusinessService {
   }
 
   async listEquipment(query: AdminBusinessListQueryType) {
-    const { page, limit, search } = query;
+    const { page, limit, search, equipmentKind } = query;
     const where = and(
       isNull(businessEquipmentOfferings.deletedAt),
       isNull(businessProfiles.deletedAt),
+      equipmentKind ? eq(businessEquipmentOfferings.equipmentKind, equipmentKind) : undefined,
       search
         ? or(
             like(businessEquipmentOfferings.title, `%${search}%`),

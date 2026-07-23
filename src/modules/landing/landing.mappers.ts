@@ -45,10 +45,6 @@ export const slimLandingAd = (item: unknown) => {
     categoryName: pickString(row.categoryName),
     publishedAt: pickString(row.publishedAt),
     createdAt: pickString(row.createdAt),
-    promotionTier: pickNumber(row.promotionTier),
-    promotionBadgeLabel: pickString(row.promotionBadgeLabel),
-    promotionUntil: pickString(row.promotionUntil),
-    promotionIsQuickSale: Boolean(row.promotionIsQuickSale),
   };
 };
 
@@ -59,6 +55,7 @@ export const slimLandingOwnerProduct = (item: unknown) => {
     title: pickString(row.title),
     price: pickString(row.price) ?? "0",
     weight: pickString(row.weight),
+    weightUnit: pickString(row.weightUnit),
     isNegotiable: Boolean(row.isNegotiable),
     discount: pickString(row.discount),
     coverImage: pickString(row.coverImage),
@@ -67,10 +64,6 @@ export const slimLandingOwnerProduct = (item: unknown) => {
     locationLabel: pickString(row.locationLabel),
     publishedAt: pickString(row.publishedAt),
     createdAt: pickString(row.createdAt),
-    promotionTier: pickNumber(row.promotionTier),
-    promotionBadgeLabel: pickString(row.promotionBadgeLabel),
-    promotionUntil: pickString(row.promotionUntil),
-    promotionIsQuickSale: Boolean(row.promotionIsQuickSale),
     processStatus: pickString(row.processStatus),
   };
 };
@@ -110,9 +103,20 @@ export const slimLandingMarketPrice = (item: unknown) => {
 
 export const slimLandingNews = (item: unknown) => {
   const row = asRecord(item);
+  const tag = asRecord(row.tag);
+  const tagName = pickString(tag.name);
+  const tagSlug = pickString(tag.slug);
+
   return {
     id: Number(row.id),
     title: pickString(row.title) ?? "",
+    tag:
+      tagName && tagSlug
+        ? {
+            name: tagName,
+            slug: tagSlug,
+          }
+        : null,
   };
 };
 

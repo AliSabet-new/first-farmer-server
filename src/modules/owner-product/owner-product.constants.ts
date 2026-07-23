@@ -6,6 +6,7 @@ export const OWNER_PRODUCT_LIST_SELECT = {
   title: ownerProductRegistrations.title,
   price: ownerProductRegistrations.price,
   weight: ownerProductRegistrations.weight,
+  weightUnit: ownerProductRegistrations.weightUnit,
   isFixedPrice: ownerProductRegistrations.isFixedPrice,
   isNegotiable: ownerProductRegistrations.isNegotiable,
   isExchangeable: ownerProductRegistrations.isExchangeable,

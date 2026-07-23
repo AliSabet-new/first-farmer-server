@@ -11,6 +11,7 @@ import {
   PlatformSettingsService,
   platformSettingsServiceInstance,
 } from "@modules/platform-settings/platform-settings.service";
+import { deleteLandingBannerImageFile } from "@modules/admin/platform-settings/landing-banner-image.utils";
 
 import type { AdminLandingPromoBannerBodyType } from "@modules/admin/platform-settings/admin-platform-settings.dto";
 
@@ -88,10 +89,11 @@ export class AdminLandingPromoBannerService {
 
     const existing = current.items[index]!;
     const contentLines = parseContentLines(data.content) ?? existing.contentLines;
+    const nextImagePath = imagePath ?? existing.imagePath;
 
     const updated: LandingPromoBannerItem = LandingPromoBannerItemSchema.parse({
       ...existing,
-      imagePath: imagePath ?? existing.imagePath,
+      imagePath: nextImagePath,
       badgeLabel: data.badgeLabel !== undefined ? data.badgeLabel : existing.badgeLabel,
       contentLines,
       highlightText: data.highlightText !== undefined ? data.highlightText : existing.highlightText,
@@ -107,18 +109,25 @@ export class AdminLandingPromoBannerService {
     items[index] = updated;
 
     const next = LandingPromoBannersSettingsSchema.parse({ items });
-    return this.settings.replace("landing_promo_banners", next, adminUserId);
+    const saved = await this.settings.replace("landing_promo_banners", next, adminUserId);
+
+    if (imagePath && imagePath !== existing.imagePath) {
+      deleteLandingBannerImageFile(existing.imagePath);
+    }
+
+    return saved;
   }
 
   async remove(adminUserId: number, itemId: string) {
     const record = await this.settings.getRecord("landing_promo_banners");
     const current = parsePlatformSettingValue("landing_promo_banners", record.value);
+    const existing = current.items.find((item) => item.id === itemId);
+    if (!existing) throw new AppError("بنر یافت نشد.", 404);
+
     const items = current.items.filter((item) => item.id !== itemId);
-
-    if (items.length === current.items.length) throw new AppError("بنر یافت نشد.", 404);
-
     const next = LandingPromoBannersSettingsSchema.parse({ items });
     await this.settings.replace("landing_promo_banners", next, adminUserId);
+    deleteLandingBannerImageFile(existing.imagePath);
     return { itemId, deleted: true };
   }
 }

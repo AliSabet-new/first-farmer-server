@@ -3,6 +3,7 @@ import { and, asc, avg, count, desc, eq, exists, inArray, isNull, like, lte, ne,
 import {
   businessEquipmentOfferings,
   businessProfiles,
+  businessSupplierProfiles,
   businessTypeMembers,
   businessTypes,
   cities,
@@ -13,7 +14,7 @@ import {
   supplierApplications,
   users,
 } from "@/config";
-import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
+import { ErrorDefinitions, parseJsonArray, parseStringArray, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -24,8 +25,6 @@ import type {
   BusinessPublicListQuerySchemaType,
   UpdateMyBusinessSchemaType,
 } from "@modules/business/business.dto";
-
-const SUPPLIER_TYPE_SLUG = "supplier";
 
 export class BusinessService {
   constructor(private readonly db: DBService) {}
@@ -52,7 +51,12 @@ export class BusinessService {
         ]);
         return {
           ...row.profile,
-          equipmentCapabilities: row.profile.equipmentCapabilities ?? [],
+          kind: row.profile.kind ?? "SUPPLIER",
+          applicationCategory: row.profile.kind ?? "SUPPLIER",
+          offeredServices: parseStringArray(row.profile.offeredServices),
+          equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(row.profile.equipmentCapabilities).filter(
+            (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
+          ),
           cityName: row.cityName,
           provinceName: row.provinceName,
           types,
@@ -80,8 +84,10 @@ export class BusinessService {
       latitude: profile.latitude != null ? Number(profile.latitude) : null,
       longitude: profile.longitude != null ? Number(profile.longitude) : null,
       serviceRadiusKm: profile.serviceRadiusKm != null ? Number(profile.serviceRadiusKm) : null,
-      offeredServices: profile.offeredServices ?? [],
-      equipmentCapabilities: profile.equipmentCapabilities ?? [],
+      offeredServices: parseStringArray(profile.offeredServices),
+      equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(profile.equipmentCapabilities).filter(
+        (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
+      ),
       ...location,
       types,
       productCount,
@@ -132,22 +138,11 @@ export class BusinessService {
     const { page, limit, search, provinceId, cityId, equipmentKind } = query;
     const offset = page * limit;
 
-    const supplierFilter = exists(
-      this.db.instance
-        .select({ one: sql`1` })
-        .from(businessTypeMembers)
-        .innerJoin(businessTypes, eq(businessTypeMembers.typeId, businessTypes.id))
-        .where(
-          and(
-            eq(businessTypeMembers.businessId, businessProfiles.id),
-            eq(businessTypes.slug, SUPPLIER_TYPE_SLUG),
-            eq(businessTypes.isActive, true),
-          ),
-        ),
-    );
-
+    // Product-supplier marketplace (/suppliers) must not mix in drone/combine operators.
+    // Pass equipmentKind to list equipment-capable businesses instead.
     const equipmentFilter = equipmentKind
       ? or(
+          eq(businessProfiles.kind, equipmentKind),
           sql`JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), ${`"${equipmentKind}"`})`,
           exists(
             this.db.instance
@@ -163,12 +158,11 @@ export class BusinessService {
               ),
           ),
         )
-      : undefined;
+      : eq(businessProfiles.kind, "SUPPLIER");
 
     const where = and(
       eq(businessProfiles.status, "ACTIVE"),
       isNull(businessProfiles.deletedAt),
-      supplierFilter,
       equipmentFilter,
       cityId ? eq(businessProfiles.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
@@ -189,6 +183,7 @@ export class BusinessService {
         ownerUserId: businessProfiles.ownerUserId,
         name: businessProfiles.name,
         slug: businessProfiles.slug,
+        kind: businessProfiles.kind,
         description: businessProfiles.description,
         logoPath: businessProfiles.logoPath,
         contactPhone: businessProfiles.contactPhone,
@@ -205,6 +200,10 @@ export class BusinessService {
         cityId: businessProfiles.cityId,
         capacityNotes: businessProfiles.capacityNotes,
         coverageNotes: businessProfiles.coverageNotes,
+        supplierInterestTags: businessSupplierProfiles.interestTags,
+        supplierCapacityNotes: businessSupplierProfiles.capacityNotes,
+        supplierCoverageNotes: businessSupplierProfiles.coverageNotes,
+        supplierOfferedServices: businessSupplierProfiles.offeredServices,
         status: businessProfiles.status,
         createdAt: businessProfiles.createdAt,
         promotionTier: businessProfiles.promotionTier,
@@ -223,6 +222,7 @@ export class BusinessService {
       .innerJoin(users, eq(businessProfiles.ownerUserId, users.id))
       .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
       .leftJoin(provinces, eq(businessProfiles.provinceId, provinces.id))
+      .leftJoin(businessSupplierProfiles, eq(businessSupplierProfiles.businessId, businessProfiles.id))
       .where(where)
       .orderBy(
         desc(sql`COALESCE(${businessProfiles.publishedAt}, ${businessProfiles.createdAt})`),
@@ -254,6 +254,8 @@ export class BusinessService {
           id: row.id,
           ownerUserId: row.ownerUserId,
           slug: row.slug,
+          kind: row.kind ?? "SUPPLIER",
+          applicationCategory: row.kind ?? "SUPPLIER",
           description: row.description,
           contactPhone: row.contactPhone,
           contactEmail: row.contactEmail,
@@ -262,15 +264,18 @@ export class BusinessService {
           latitude: row.latitude != null ? Number(row.latitude) : null,
           longitude: row.longitude != null ? Number(row.longitude) : null,
           serviceRadiusKm: row.serviceRadiusKm != null ? Number(row.serviceRadiusKm) : null,
-          offeredServices: row.offeredServices ?? [],
+          offeredServices: parseStringArray(row.supplierOfferedServices ?? row.offeredServices),
+          interestTags: parseStringArray(row.supplierInterestTags),
           yearsOfExperience: row.yearsOfExperience,
-          equipmentCapabilities: row.equipmentCapabilities ?? [],
+          equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(row.equipmentCapabilities).filter(
+            (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
+          ),
           provinceId: row.provinceId,
           cityId: row.cityId,
           cityName: row.cityName,
           provinceName: row.provinceName,
-          capacityNotes: row.capacityNotes,
-          coverageNotes: row.coverageNotes,
+          capacityNotes: row.supplierCapacityNotes ?? row.capacityNotes,
+          coverageNotes: row.supplierCoverageNotes ?? row.coverageNotes,
           status: row.status,
           createdAt: row.createdAt,
           promotionTier: row.promotionTier,
@@ -332,7 +337,7 @@ export class BusinessService {
       this.fetchBusinessTypes(profile.id),
       this.fetchProductsPreview([profile.id], 12),
       this.fetchTrustStats(profile.id),
-      this.fetchInterestTags(profile.sourceApplicationId),
+      this.fetchInterestTags(profile.sourceApplicationId, profile.id),
       this.fetchRecentProductReviews(profile.id, 10),
       this.fetchEquipmentOfferingsPreview(profile.id),
     ]);
@@ -343,8 +348,10 @@ export class BusinessService {
       latitude: profile.latitude != null ? Number(profile.latitude) : null,
       longitude: profile.longitude != null ? Number(profile.longitude) : null,
       serviceRadiusKm: profile.serviceRadiusKm != null ? Number(profile.serviceRadiusKm) : null,
-      offeredServices: profile.offeredServices ?? [],
-      equipmentCapabilities: profile.equipmentCapabilities ?? [],
+      offeredServices: parseStringArray(profile.offeredServices),
+      equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(profile.equipmentCapabilities).filter(
+        (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
+      ),
       name: ownerDisplayName,
       logoPath: row.ownerAvatar || profile.logoPath,
       cityName: row.cityName,
@@ -482,8 +489,18 @@ export class BusinessService {
     };
   }
 
-  /** Supply-interest tags captured on the original supplier application. */
-  private async fetchInterestTags(sourceApplicationId: number | null) {
+  /** Supply-interest tags from supplier extension, falling back to the source application. */
+  private async fetchInterestTags(sourceApplicationId: number | null, businessId?: number) {
+    if (businessId) {
+      const [ext] = await this.db.instance
+        .select({ interestTags: businessSupplierProfiles.interestTags })
+        .from(businessSupplierProfiles)
+        .where(eq(businessSupplierProfiles.businessId, businessId))
+        .limit(1);
+      const fromExt = parseStringArray(ext?.interestTags);
+      if (fromExt.length > 0) return fromExt;
+    }
+
     if (!sourceApplicationId) return [] as string[];
 
     const [row] = await this.db.instance
@@ -492,9 +509,7 @@ export class BusinessService {
       .where(eq(supplierApplications.id, sourceApplicationId))
       .limit(1);
 
-    const tags = row?.interestTags;
-    if (!Array.isArray(tags)) return [] as string[];
-    return tags.filter((tag): tag is string => typeof tag === "string" && tag.trim().length > 0);
+    return parseStringArray(row?.interestTags);
   }
 
   /** Latest approved buyer reviews across this supplier's products. */
@@ -550,18 +565,64 @@ export class BusinessService {
   }
 
   async listActiveSupplierBusinessesForOwner(userId: number, tx: DbOrTx = this.db.instance) {
-    const supplierFilter = exists(
-      tx
-        .select({ one: sql`1` })
-        .from(businessTypeMembers)
-        .innerJoin(businessTypes, eq(businessTypeMembers.typeId, businessTypes.id))
-        .where(
-          and(
-            eq(businessTypeMembers.businessId, businessProfiles.id),
-            eq(businessTypes.slug, SUPPLIER_TYPE_SLUG),
-          ),
+    const rows = await tx
+      .select({ profile: businessProfiles })
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.ownerUserId, userId),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          eq(businessProfiles.kind, "SUPPLIER"),
         ),
-    );
+      )
+      .orderBy(asc(businessProfiles.createdAt));
+
+    return rows.map((row) => row.profile);
+  }
+
+  /** Distinct owner user IDs of ACTIVE product-supplier businesses (for open-bid fanout). */
+  async listActiveSupplierOwnerUserIds(excludeUserId?: number, tx: DbOrTx = this.db.instance) {
+    const rows = await tx
+      .selectDistinct({ ownerUserId: businessProfiles.ownerUserId })
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          eq(businessProfiles.kind, "SUPPLIER"),
+          excludeUserId != null ? ne(businessProfiles.ownerUserId, excludeUserId) : undefined,
+        ),
+      );
+
+    return rows.map((row) => row.ownerUserId);
+  }
+
+  async getActiveEquipmentBusinessForOwner(
+    userId: number,
+    businessId?: number,
+    equipmentKind?: "DRONE" | "COMBINE",
+    tx: DbOrTx = this.db.instance,
+  ) {
+    const rows = await this.listActiveEquipmentBusinessesForOwner(userId, equipmentKind, tx);
+    if (businessId != null) {
+      return rows.find((row) => row.id === businessId) ?? null;
+    }
+    return rows[0] ?? null;
+  }
+
+  /** ACTIVE drone/combine businesses owned by the user (optionally filtered by kind). */
+  async listActiveEquipmentBusinessesForOwner(
+    userId: number,
+    equipmentKind?: "DRONE" | "COMBINE",
+    tx: DbOrTx = this.db.instance,
+  ) {
+    const kindFilter = equipmentKind
+      ? or(
+          eq(businessProfiles.kind, equipmentKind),
+          sql`JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), ${`"${equipmentKind}"`})`,
+        )
+      : inArray(businessProfiles.kind, ["DRONE", "COMBINE"]);
 
     const rows = await tx
       .select({ profile: businessProfiles })
@@ -571,7 +632,7 @@ export class BusinessService {
           eq(businessProfiles.ownerUserId, userId),
           eq(businessProfiles.status, "ACTIVE"),
           isNull(businessProfiles.deletedAt),
-          supplierFilter,
+          kindFilter,
         ),
       )
       .orderBy(asc(businessProfiles.createdAt));
@@ -579,21 +640,12 @@ export class BusinessService {
     return rows.map((row) => row.profile);
   }
 
-  /** Distinct owner user IDs of ACTIVE supplier-type businesses (for open-bid fanout). */
-  async listActiveSupplierOwnerUserIds(excludeUserId?: number, tx: DbOrTx = this.db.instance) {
-    const supplierFilter = exists(
-      tx
-        .select({ one: sql`1` })
-        .from(businessTypeMembers)
-        .innerJoin(businessTypes, eq(businessTypeMembers.typeId, businessTypes.id))
-        .where(
-          and(
-            eq(businessTypeMembers.businessId, businessProfiles.id),
-            eq(businessTypes.slug, SUPPLIER_TYPE_SLUG),
-          ),
-        ),
-    );
-
+  /** Distinct owners of ACTIVE drone/combine businesses for open-bid fanout. */
+  async listActiveEquipmentOwnerUserIds(
+    equipmentKind: "DRONE" | "COMBINE",
+    excludeUserId?: number,
+    tx: DbOrTx = this.db.instance,
+  ) {
     const rows = await tx
       .selectDistinct({ ownerUserId: businessProfiles.ownerUserId })
       .from(businessProfiles)
@@ -601,7 +653,23 @@ export class BusinessService {
         and(
           eq(businessProfiles.status, "ACTIVE"),
           isNull(businessProfiles.deletedAt),
-          supplierFilter,
+          or(
+            eq(businessProfiles.kind, equipmentKind),
+            sql`JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), ${`"${equipmentKind}"`})`,
+            exists(
+              tx
+                .select({ one: sql`1` })
+                .from(businessEquipmentOfferings)
+                .where(
+                  and(
+                    eq(businessEquipmentOfferings.businessId, businessProfiles.id),
+                    eq(businessEquipmentOfferings.equipmentKind, equipmentKind),
+                    eq(businessEquipmentOfferings.status, "ACTIVE"),
+                    isNull(businessEquipmentOfferings.deletedAt),
+                  ),
+                ),
+            ),
+          ),
           excludeUserId != null ? ne(businessProfiles.ownerUserId, excludeUserId) : undefined,
         ),
       );

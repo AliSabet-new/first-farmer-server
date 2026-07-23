@@ -94,7 +94,23 @@ export const CreateSupplierApplicationSchema = z
 export type CreateSupplierApplicationSchemaType = z.infer<typeof CreateSupplierApplicationSchema>;
 
 export const UpdateSupplierApplicationSchema = z
-  .object(applicationFields)
+  .object({
+    ...applicationFields,
+    keptDocumentPaths: z.preprocess((value) => {
+      if (Array.isArray(value)) return value;
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (!trimmed) return [];
+        try {
+          const parsed = JSON.parse(trimmed);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      }
+      return [];
+    }, z.array(z.string().trim().min(1).max(512)).max(20).optional()),
+  })
   .partial()
   .superRefine((data, ctx) => {
     const hasLat = data.latitude !== undefined;

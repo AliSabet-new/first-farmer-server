@@ -264,35 +264,41 @@ export class OwnerProductService {
 
   async listSimilarPublic(id: number, limit = 8) {
     const source = await this.findApprovedRow(id);
-    const strategies: Array<{ categoryId?: number; cityId?: number; provinceId?: number }> = [];
-
-    if (source.categoryId != null) strategies.push({ categoryId: source.categoryId });
-    if (source.cityId != null) strategies.push({ cityId: source.cityId });
-    if (source.cityId != null) {
-      const [cityRow] = await this.db.instance
-        .select({ provinceId: cities.provinceId })
-        .from(cities)
-        .where(eq(cities.id, source.cityId))
-        .limit(1);
-      if (cityRow?.provinceId != null) strategies.push({ provinceId: cityRow.provinceId });
-    }
-    strategies.push({});
-
     const seen = new Set<number>([id]);
     const collected: Awaited<ReturnType<typeof this.fetchSimilarOwnerProductRows>> = [];
 
-    for (const strategy of strategies) {
-      if (collected.length >= limit) break;
-      const rows = await this.fetchSimilarOwnerProductRows(source.id, limit - collected.length + 3, strategy);
+    const pushRows = (
+      rows: Awaited<ReturnType<typeof this.fetchSimilarOwnerProductRows>>,
+    ) => {
       for (const row of rows) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
         collected.push(row);
         if (collected.length >= limit) break;
       }
+    };
+
+    // Prefer same category; fill remaining slots with random products.
+    if (source.categoryId != null) {
+      pushRows(
+        await this.fetchSimilarOwnerProductRows(source.id, limit, {
+          categoryId: source.categoryId,
+        }),
+      );
     }
 
-    return this.packList(collected);
+    if (collected.length < limit) {
+      pushRows(
+        await this.fetchSimilarOwnerProductRows(
+          source.id,
+          limit - collected.length + 3,
+          {},
+          { random: true },
+        ),
+      );
+    }
+
+    return this.packList(collected.slice(0, limit));
   }
 
   async listPublicReviews(productId: number) {
@@ -505,6 +511,7 @@ export class OwnerProductService {
           cityId: city.cityId,
           price: data.isNegotiable ? "0" : (toDecimalString(data.price) ?? "0"),
           weight: data.weight != null ? toDecimalString(data.weight) : null,
+          weightUnit: data.weightUnit ?? "KG",
           isFixedPrice: data.isFixedPrice,
           isNegotiable: data.isNegotiable,
           isExchangeable: data.isExchangeable,
@@ -579,6 +586,7 @@ export class OwnerProductService {
               ? (toDecimalString(data.price) ?? "0")
               : undefined,
         weight: data.weight !== undefined ? toDecimalString(data.weight) : undefined,
+        weightUnit: data.weightUnit,
         isFixedPrice: data.isFixedPrice,
         isNegotiable: data.isNegotiable,
         isExchangeable: data.isExchangeable,
@@ -741,7 +749,8 @@ export class OwnerProductService {
   private async fetchSimilarOwnerProductRows(
     excludeId: number,
     limit: number,
-    match: { categoryId?: number; cityId?: number; provinceId?: number },
+    match: { categoryId?: number } = {},
+    options: { random?: boolean } = {},
   ) {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const now = new Date();
@@ -752,8 +761,6 @@ export class OwnerProductService {
       excludeActiveSpecialSaleWhere(ownerProductRegistrations, now),
       ne(ownerProductRegistrations.id, excludeId),
       match.categoryId != null ? eq(ownerProductRegistrations.categoryId, match.categoryId) : undefined,
-      match.cityId != null ? eq(ownerProductRegistrations.cityId, match.cityId) : undefined,
-      match.provinceId != null ? eq(cities.provinceId, match.provinceId) : undefined,
     );
 
     const query = this.db.instance
@@ -761,10 +768,16 @@ export class OwnerProductService {
       .from(ownerProductRegistrations)
       .leftJoin(cities, eq(ownerProductRegistrations.cityId, cities.id))
       .where(where)
-      .orderBy(desc(ownerProductRegistrations.publishedAt), desc(ownerProductRegistrations.id))
       .limit(limit);
 
-    return query;
+    if (options.random) {
+      return query.orderBy(sql`RAND()`);
+    }
+
+    return query.orderBy(
+      desc(ownerProductRegistrations.publishedAt),
+      desc(ownerProductRegistrations.id),
+    );
   }
 
   private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null }>(rows: T[]) {

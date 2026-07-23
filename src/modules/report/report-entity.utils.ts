@@ -35,6 +35,23 @@ export async function assertReportEntityExists(
 
   const exists = await (async () => {
     switch (entityType) {
+      case "CLASSIFIED": {
+        const [row] = await tx
+          .select({ id: classifiedListings.id })
+          .from(classifiedListings)
+          .where(and(eq(classifiedListings.id, entityId), isNull(classifiedListings.deletedAt)))
+          .limit(1);
+        return !!row;
+      }
+      case "OWNER_PRODUCT": {
+        const [row] = await tx
+          .select({ id: ownerProductRegistrations.id })
+          .from(ownerProductRegistrations)
+          .where(and(eq(ownerProductRegistrations.id, entityId), isNull(ownerProductRegistrations.deletedAt)))
+          .limit(1);
+        return !!row;
+      }
+      /** @deprecated Ambiguous — kept only so legacy rows still validate. Prefer CLASSIFIED / OWNER_PRODUCT. */
       case "LISTING": {
         const [classified] = await tx
           .select({ id: classifiedListings.id })

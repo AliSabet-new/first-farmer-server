@@ -77,6 +77,7 @@ import {
   VIDEO_ENTITY_TYPES,
   VIDEO_STATUSES,
   BUSINESS_PROFILE_STATUSES,
+  BUSINESS_KINDS,
   SUPPLIER_APPLICATION_STATUSES,
   SUPPLIER_APPLICATION_CATEGORIES,
   PRODUCT_OFFER_STATUSES,
@@ -86,6 +87,7 @@ import {
   MARKETPLACE_PROPOSAL_STATUSES,
   MARKETPLACE_ORDER_STATUSES,
   OWNER_PRODUCT_PROCESS_STATUSES,
+  OWNER_PRODUCT_WEIGHT_UNITS,
 } from "@/config/schema/enums";
 import {
   bigPk,
@@ -322,6 +324,7 @@ export const ownerProductRegistrations = mysqlTable(
     businessId: bigint("business_id", { mode: "number", unsigned: true }),
     price: decimal("price", { precision: 12, scale: 2 }).notNull().default("0"),
     weight: decimal("weight", { precision: 12, scale: 3 }),
+    weightUnit: mysqlEnum("weight_unit", OWNER_PRODUCT_WEIGHT_UNITS).notNull().default("KG"),
     latitude: decimal("latitude", { precision: 10, scale: 7 }),
     longitude: decimal("longitude", { precision: 10, scale: 7 }),
     address: varchar("address", { length: 500 }),
@@ -1619,6 +1622,7 @@ export const businessProfiles = mysqlTable(
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
     name: varchar("name", { length: 200 }).notNull(),
     slug: varchar("slug", { length: 220 }).notNull(),
+    kind: mysqlEnum("kind", BUSINESS_KINDS).notNull().default("SUPPLIER"),
     description: text("description"),
     logoPath: varchar("logo_path", { length: 512 }),
     contactPhone: varchar("contact_phone", { length: 20 }),
@@ -1662,6 +1666,7 @@ export const businessProfiles = mysqlTable(
     uniqueIndex("uk_business_profiles_slug").on(t.slug),
     uniqueIndex("uk_business_profiles_source_app").on(t.sourceApplicationId),
     index("ix_business_profiles_status").on(t.status, t.deletedAt),
+    index("ix_business_profiles_kind_status").on(t.kind, t.status, t.deletedAt),
     index("ix_business_profiles_city").on(t.cityId),
     index("ix_business_profiles_coords").on(t.latitude, t.longitude),
     index("ix_business_profiles_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
@@ -1672,6 +1677,52 @@ export const businessProfiles = mysqlTable(
     }).onDelete("set null").onUpdate("cascade"),
   ],
 );
+
+/** Product-supplier–only fields (1:1 with business_profiles where kind = SUPPLIER). */
+export const businessSupplierProfiles = mysqlTable("business_supplier_profiles", {
+  businessId: bigint("business_id", { mode: "number", unsigned: true })
+    .primaryKey()
+    .notNull()
+    .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+  capacityNotes: text("capacity_notes"),
+  coverageNotes: text("coverage_notes"),
+  interestTags: json("interest_tags").$type<string[]>().notNull().default([]),
+  offeredServices: json("offered_services").$type<string[]>().notNull().default([]),
+  yearsOfExperience: int("years_of_experience", { unsigned: true }),
+  createdAt: createdAtCol(),
+  updatedAt: updatedAtCol(),
+});
+
+/** Drone-operator–only fields (1:1 where kind = DRONE). */
+export const businessDroneProfiles = mysqlTable("business_drone_profiles", {
+  businessId: bigint("business_id", { mode: "number", unsigned: true })
+    .primaryKey()
+    .notNull()
+    .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+  licensesNotes: text("licenses_notes"),
+  insuranceNotes: text("insurance_notes"),
+  offeredServices: json("offered_services").$type<string[]>().notNull().default([]),
+  yearsOfExperience: int("years_of_experience", { unsigned: true }),
+  defaultServiceRadiusKm: decimal("default_service_radius_km", { precision: 8, scale: 2 }),
+  createdAt: createdAtCol(),
+  updatedAt: updatedAtCol(),
+});
+
+/** Combine-operator–only fields (1:1 where kind = COMBINE). */
+export const businessCombineProfiles = mysqlTable("business_combine_profiles", {
+  businessId: bigint("business_id", { mode: "number", unsigned: true })
+    .primaryKey()
+    .notNull()
+    .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+  licensesNotes: text("licenses_notes"),
+  insuranceNotes: text("insurance_notes"),
+  offeredServices: json("offered_services").$type<string[]>().notNull().default([]),
+  yearsOfExperience: int("years_of_experience", { unsigned: true }),
+  defaultServiceRadiusKm: decimal("default_service_radius_km", { precision: 8, scale: 2 }),
+  supportedCrops: json("supported_crops").$type<string[]>().notNull().default([]),
+  createdAt: createdAtCol(),
+  updatedAt: updatedAtCol(),
+});
 
 export const businessTypeMembers = mysqlTable(
   "business_type_members",

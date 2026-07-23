@@ -92,6 +92,27 @@
       "when": 1784509000000,
       "tag": "0012_business_equipment_promotions",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "5",
+      "when": 1784510000000,
+      "tag": "0013_business_kind_extensions",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "5",
+      "when": 1784511000000,
+      "tag": "0014_report_entity_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "5",
+      "when": 1784512000000,
+      "tag": "0015_owner_product_weight_unit",
+      "breakpoints": true
     }
   ]
 }

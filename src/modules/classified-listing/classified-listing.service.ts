@@ -248,28 +248,41 @@ export class ClassifiedListingService {
 
   async listSimilarPublic(id: number, limit = 8) {
     const source = await this.findApprovedRow(id);
-    const strategies: Array<{ categoryId?: number; cityId?: number; provinceId?: number }> = [];
-
-    if (source.categoryId != null) strategies.push({ categoryId: source.categoryId });
-    if (source.cityId != null) strategies.push({ cityId: source.cityId });
-    if (source.provinceId != null) strategies.push({ provinceId: source.provinceId });
-    strategies.push({});
-
     const seen = new Set<number>([id]);
     const collected: Awaited<ReturnType<typeof this.fetchSimilarClassifiedRows>> = [];
 
-    for (const strategy of strategies) {
-      if (collected.length >= limit) break;
-      const rows = await this.fetchSimilarClassifiedRows(source.id, limit - collected.length + 3, strategy);
+    const pushRows = (
+      rows: Awaited<ReturnType<typeof this.fetchSimilarClassifiedRows>>,
+    ) => {
       for (const row of rows) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
         collected.push(row);
         if (collected.length >= limit) break;
       }
+    };
+
+    // Prefer same category; fill remaining slots with random listings.
+    if (source.categoryId != null) {
+      pushRows(
+        await this.fetchSimilarClassifiedRows(source.id, limit, {
+          categoryId: source.categoryId,
+        }),
+      );
     }
 
-    return this.packList(collected);
+    if (collected.length < limit) {
+      pushRows(
+        await this.fetchSimilarClassifiedRows(
+          source.id,
+          limit - collected.length + 3,
+          {},
+          { random: true },
+        ),
+      );
+    }
+
+    return this.packList(collected.slice(0, limit));
   }
 
   async listPublicReviews(listingId: number) {
@@ -699,7 +712,8 @@ export class ClassifiedListingService {
   private async fetchSimilarClassifiedRows(
     excludeId: number,
     limit: number,
-    match: { categoryId?: number; cityId?: number; provinceId?: number },
+    match: { categoryId?: number } = {},
+    options: { random?: boolean } = {},
   ) {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const now = new Date();
@@ -710,16 +724,19 @@ export class ClassifiedListingService {
       excludeActiveSpecialSaleWhere(classifiedListings, now),
       ne(classifiedListings.id, excludeId),
       match.categoryId != null ? eq(classifiedListings.categoryId, match.categoryId) : undefined,
-      match.cityId != null ? eq(classifiedListings.cityId, match.cityId) : undefined,
-      match.provinceId != null ? eq(classifiedListings.provinceId, match.provinceId) : undefined,
     );
 
-    return this.db.instance
+    const query = this.db.instance
       .select(CLASSIFIED_LIST_SELECT)
       .from(classifiedListings)
       .where(where)
-      .orderBy(desc(classifiedListings.publishedAt), desc(classifiedListings.id))
       .limit(limit);
+
+    if (options.random) {
+      return query.orderBy(sql`RAND()`);
+    }
+
+    return query.orderBy(desc(classifiedListings.publishedAt), desc(classifiedListings.id));
   }
 
   private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null }>(rows: T[]) {
