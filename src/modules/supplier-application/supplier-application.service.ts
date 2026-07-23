@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 
-import { supplierApplications, users } from "@/config";
+import { provinces, supplierApplications, users } from "@/config";
 import { SUPPLIER_APPLICATION_CATEGORIES } from "@/config/schema/enums";
 import { ErrorDefinitions, parseJsonArray, parseStringArray, toDecimalString } from "@/common";
 import type { UploadedFileDetails } from "@/common/types/express";
@@ -13,6 +13,13 @@ import {
   type CreateSupplierApplicationSchemaType,
   type UpdateSupplierApplicationSchemaType,
 } from "@modules/supplier-application/supplier-application.dto";
+import {
+  formatSupplierCapacityNotes,
+  formatSupplierCoverageNotes,
+  parseActivityScopes,
+  parseIdArray,
+  parseSupplierRoles,
+} from "@modules/supplier-application/supplier-application.utils";
 
 type DocumentEntry = {
   path: string;
@@ -53,16 +60,14 @@ export class SupplierApplicationService {
   }
 
   async create(userId: number, data: CreateSupplierApplicationSchemaType, files: UploadedFileDetails[]) {
-    if (!files.length) {
-      throw new AppError("حداقل یک فایل مدارک الزامی است.", 400);
-    }
-
     const category = data.applicationCategory ?? "SUPPLIER";
     await this.assertNoBlockingApplication(userId, category);
 
-    const displayName = await this.resolveUserDisplayName(userId, category);
+    const displayName =
+      data.displayName?.trim() || (await this.resolveUserDisplayName(userId, category));
     const documents = this.mapDocuments(files);
     const equipmentCapabilities = capabilitiesForCategory(category);
+    const derived = await this.deriveCoverageAndCapacity(data);
 
     const [inserted] = await this.db.instance
       .insert(supplierApplications)
@@ -76,6 +81,7 @@ export class SupplierApplicationService {
         websiteUrl: data.websiteUrl ?? null,
         instagramUrl: data.instagramUrl ?? null,
         telegramUrl: data.telegramUrl ?? null,
+        whatsappPhone: data.whatsappPhone ?? null,
         addressLine: data.addressLine ?? null,
         latitude: toDecimalString(data.latitude) ?? null,
         longitude: toDecimalString(data.longitude) ?? null,
@@ -88,10 +94,19 @@ export class SupplierApplicationService {
         equipmentCapabilities,
         provinceId: data.provinceId,
         cityId: data.cityId,
-        capacityNotes: data.capacityNotes ?? null,
-        coverageNotes: data.coverageNotes ?? null,
-        interestTags: data.interestTags,
+        capacityNotes: derived.capacityNotes,
+        capacityAmount: toDecimalString(data.capacityAmount) ?? null,
+        capacityUnit: data.capacityUnit ?? null,
+        capacityPeriod: data.capacityPeriod ?? null,
+        coverageNotes: derived.coverageNotes,
+        coverageProvinceIds: data.coverageProvinceIds ?? [],
+        coverageNationwide: data.coverageNationwide ?? false,
+        coverageExport: data.coverageExport ?? false,
+        interestTags: data.interestTags ?? [],
+        supplierRoles: data.supplierRoles ?? [],
+        activityScopes: data.activityScopes ?? [],
         documents,
+        termsAcceptedAt: data.termsAccepted ? new Date() : null,
         status: "PENDING",
       })
       .$returningId();
@@ -107,8 +122,8 @@ export class SupplierApplicationService {
   ) {
     const current = await this.findOwnedById(userId, applicationId);
 
-    if (current.status !== "REJECTED") {
-      throw new AppError("فقط درخواست‌های رد شده قابل ویرایش و ارسال مجدد هستند.", 400);
+    if (current.status !== "REJECTED" && current.status !== "CHANGES_REQUESTED") {
+      throw new AppError("فقط درخواست‌های ردشده یا نیازمند اصلاح قابل ویرایش هستند.", 400);
     }
 
     const category = current.applicationCategory;
@@ -125,12 +140,27 @@ export class SupplierApplicationService {
     const uploadedDocs = this.mapDocuments(files);
     const documents = [...keptDocs, ...uploadedDocs];
 
-    if (!documents.length) {
-      throw new AppError("حداقل یک فایل مدارک الزامی است.", 400);
-    }
-
-    const displayName = await this.resolveUserDisplayName(userId, category);
+    const displayName =
+      data.displayName?.trim() ||
+      current.displayName ||
+      (await this.resolveUserDisplayName(userId, category));
     const equipmentCapabilities = capabilitiesForCategory(category);
+    const mergedForDerive = {
+      capacityAmount: data.capacityAmount ?? (current.capacityAmount != null ? Number(current.capacityAmount) : undefined),
+      capacityUnit: data.capacityUnit ?? current.capacityUnit ?? undefined,
+      capacityPeriod: data.capacityPeriod ?? current.capacityPeriod ?? undefined,
+      capacityNotes: data.capacityNotes !== undefined ? data.capacityNotes : current.capacityNotes,
+      coverageProvinceIds:
+        data.coverageProvinceIds ?? parseIdArray(current.coverageProvinceIds),
+      coverageNationwide:
+        data.coverageNationwide !== undefined
+          ? data.coverageNationwide
+          : Boolean(current.coverageNationwide),
+      coverageExport:
+        data.coverageExport !== undefined ? data.coverageExport : Boolean(current.coverageExport),
+      coverageNotes: data.coverageNotes !== undefined ? data.coverageNotes : current.coverageNotes,
+    };
+    const derived = await this.deriveCoverageAndCapacity(mergedForDerive);
 
     await this.db.instance
       .update(supplierApplications)
@@ -143,6 +173,7 @@ export class SupplierApplicationService {
         websiteUrl: data.websiteUrl !== undefined ? data.websiteUrl : current.websiteUrl,
         instagramUrl: data.instagramUrl !== undefined ? data.instagramUrl : current.instagramUrl,
         telegramUrl: data.telegramUrl !== undefined ? data.telegramUrl : current.telegramUrl,
+        whatsappPhone: data.whatsappPhone !== undefined ? data.whatsappPhone : current.whatsappPhone,
         addressLine: data.addressLine !== undefined ? data.addressLine : current.addressLine,
         latitude:
           data.latitude !== undefined ? (toDecimalString(data.latitude) ?? null) : current.latitude,
@@ -161,10 +192,23 @@ export class SupplierApplicationService {
         equipmentCapabilities,
         provinceId: data.provinceId ?? current.provinceId,
         cityId: data.cityId ?? current.cityId,
-        capacityNotes: data.capacityNotes !== undefined ? data.capacityNotes : current.capacityNotes,
-        coverageNotes: data.coverageNotes !== undefined ? data.coverageNotes : current.coverageNotes,
+        capacityNotes: derived.capacityNotes,
+        capacityAmount:
+          data.capacityAmount !== undefined
+            ? (toDecimalString(data.capacityAmount) ?? null)
+            : current.capacityAmount,
+        capacityUnit: data.capacityUnit !== undefined ? data.capacityUnit : current.capacityUnit,
+        capacityPeriod: data.capacityPeriod !== undefined ? data.capacityPeriod : current.capacityPeriod,
+        coverageNotes: derived.coverageNotes,
+        coverageProvinceIds: data.coverageProvinceIds ?? current.coverageProvinceIds,
+        coverageNationwide:
+          data.coverageNationwide !== undefined ? data.coverageNationwide : current.coverageNationwide,
+        coverageExport: data.coverageExport !== undefined ? data.coverageExport : current.coverageExport,
         interestTags: data.interestTags ?? current.interestTags,
+        supplierRoles: data.supplierRoles ?? current.supplierRoles,
+        activityScopes: data.activityScopes ?? current.activityScopes,
         documents,
+        termsAcceptedAt: data.termsAccepted ? new Date() : current.termsAcceptedAt,
         status: "PENDING",
         rejectReason: null,
         reviewedBy: null,
@@ -173,6 +217,44 @@ export class SupplierApplicationService {
       .where(eq(supplierApplications.id, current.id));
 
     return this.findById(current.id);
+  }
+
+  private async deriveCoverageAndCapacity(data: {
+    capacityAmount?: number | null;
+    capacityUnit?: "KG" | "TON" | null;
+    capacityPeriod?: "DAY" | "WEEK" | "MONTH" | "YEAR" | null;
+    capacityNotes?: string | null;
+    coverageProvinceIds?: number[];
+    coverageNationwide?: boolean;
+    coverageExport?: boolean;
+    coverageNotes?: string | null;
+  }) {
+    const structuredCapacity = formatSupplierCapacityNotes({
+      amount: data.capacityAmount,
+      unit: data.capacityUnit,
+      period: data.capacityPeriod,
+    });
+
+    const provinceIds = data.coverageProvinceIds ?? [];
+    let provinceNames: string[] = [];
+    if (provinceIds.length > 0) {
+      const rows = await this.db.instance
+        .select({ id: provinces.id, name: provinces.name })
+        .from(provinces);
+      const byId = new Map(rows.map((row) => [row.id, row.name]));
+      provinceNames = provinceIds.map((id) => byId.get(id)).filter((name): name is string => Boolean(name));
+    }
+
+    const structuredCoverage = formatSupplierCoverageNotes({
+      provinceNames,
+      nationwide: data.coverageNationwide,
+      exportCapable: data.coverageExport,
+    });
+
+    return {
+      capacityNotes: structuredCapacity ?? data.capacityNotes ?? null,
+      coverageNotes: structuredCoverage ?? data.coverageNotes ?? null,
+    };
   }
 
   private async resolveUserDisplayName(userId: number, category: ApplicationCategory) {
@@ -209,12 +291,24 @@ export class SupplierApplicationService {
     offeredServices?: unknown;
     interestTags?: unknown;
     equipmentCapabilities?: unknown;
+    supplierRoles?: unknown;
+    activityScopes?: unknown;
+    coverageProvinceIds?: unknown;
+    coverageNationwide?: unknown;
+    coverageExport?: unknown;
+    capacityAmount?: unknown;
   }>(row: T) {
     return {
       ...row,
       documents: withDocumentUrls(parseJsonArray<DocumentEntry>(row.documents)),
       offeredServices: parseStringArray(row.offeredServices),
       interestTags: parseStringArray(row.interestTags),
+      supplierRoles: parseSupplierRoles(row.supplierRoles),
+      activityScopes: parseActivityScopes(row.activityScopes),
+      coverageProvinceIds: parseIdArray(row.coverageProvinceIds),
+      coverageNationwide: Boolean(row.coverageNationwide),
+      coverageExport: Boolean(row.coverageExport),
+      capacityAmount: row.capacityAmount != null ? Number(row.capacityAmount) : null,
       equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(row.equipmentCapabilities).filter(
         (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
       ),

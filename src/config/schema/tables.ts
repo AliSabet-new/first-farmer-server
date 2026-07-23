@@ -80,6 +80,10 @@ import {
   BUSINESS_KINDS,
   SUPPLIER_APPLICATION_STATUSES,
   SUPPLIER_APPLICATION_CATEGORIES,
+  SUPPLIER_ROLES,
+  SUPPLIER_ACTIVITY_SCOPES,
+  SUPPLIER_CAPACITY_UNITS,
+  SUPPLIER_CAPACITY_PERIODS,
   PRODUCT_OFFER_STATUSES,
   MARKETPLACE_REQUEST_KINDS,
   MARKETPLACE_REQUEST_VISIBILITIES,
@@ -1569,6 +1573,7 @@ export const supplierApplications = mysqlTable(
     websiteUrl: varchar("website_url", { length: 512 }),
     instagramUrl: varchar("instagram_url", { length: 512 }),
     telegramUrl: varchar("telegram_url", { length: 512 }),
+    whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
     addressLine: varchar("address_line", { length: 500 }),
     latitude: decimal("latitude", { precision: 10, scale: 7 }),
     longitude: decimal("longitude", { precision: 10, scale: 7 }),
@@ -1590,12 +1595,27 @@ export const supplierApplications = mysqlTable(
       onUpdate: "cascade",
     }),
     capacityNotes: text("capacity_notes"),
+    capacityAmount: decimal("capacity_amount", { precision: 14, scale: 2 }),
+    capacityUnit: mysqlEnum("capacity_unit", SUPPLIER_CAPACITY_UNITS),
+    capacityPeriod: mysqlEnum("capacity_period", SUPPLIER_CAPACITY_PERIODS),
     coverageNotes: text("coverage_notes"),
+    coverageProvinceIds: json("coverage_province_ids").$type<number[]>().default([]),
+    coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
+    coverageExport: boolean("coverage_export").notNull().default(false),
     interestTags: json("interest_tags").$type<string[]>().default([]),
+    supplierRoles: json("supplier_roles")
+      .$type<Array<(typeof SUPPLIER_ROLES)[number]>>()
+      .default([]),
+    activityScopes: json("activity_scopes")
+      .$type<Array<(typeof SUPPLIER_ACTIVITY_SCOPES)[number]>>()
+      .default([]),
     documents: json("documents")
       .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number }>>()
       .notNull()
       .default([]),
+    logoPath: varchar("logo_path", { length: 512 }),
+    coverPath: varchar("cover_path", { length: 512 }),
+    termsAcceptedAt: timestamp("terms_accepted_at", { fsp: 3, mode: "date" }),
     rejectReason: text("reject_reason"),
     reviewedBy: bigint("reviewed_by", { mode: "number", unsigned: true }).references(() => users.id, {
       onDelete: "set null",
@@ -1625,11 +1645,13 @@ export const businessProfiles = mysqlTable(
     kind: mysqlEnum("kind", BUSINESS_KINDS).notNull().default("SUPPLIER"),
     description: text("description"),
     logoPath: varchar("logo_path", { length: 512 }),
+    coverPath: varchar("cover_path", { length: 512 }),
     contactPhone: varchar("contact_phone", { length: 20 }),
     contactEmail: varchar("contact_email", { length: 255 }),
     websiteUrl: varchar("website_url", { length: 512 }),
     instagramUrl: varchar("instagram_url", { length: 512 }),
     telegramUrl: varchar("telegram_url", { length: 512 }),
+    whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
     addressLine: varchar("address_line", { length: 500 }),
     latitude: decimal("latitude", { precision: 10, scale: 7 }),
     longitude: decimal("longitude", { precision: 10, scale: 7 }),
@@ -1685,10 +1707,28 @@ export const businessSupplierProfiles = mysqlTable("business_supplier_profiles",
     .notNull()
     .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
   capacityNotes: text("capacity_notes"),
+  capacityAmount: decimal("capacity_amount", { precision: 14, scale: 2 }),
+  capacityUnit: mysqlEnum("capacity_unit", SUPPLIER_CAPACITY_UNITS),
+  capacityPeriod: mysqlEnum("capacity_period", SUPPLIER_CAPACITY_PERIODS),
   coverageNotes: text("coverage_notes"),
+  coverageProvinceIds: json("coverage_province_ids").$type<number[]>().default([]),
+  coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
+  coverageExport: boolean("coverage_export").notNull().default(false),
   interestTags: json("interest_tags").$type<string[]>().notNull().default([]),
   offeredServices: json("offered_services").$type<string[]>().notNull().default([]),
   yearsOfExperience: int("years_of_experience", { unsigned: true }),
+  supplierRoles: json("supplier_roles")
+    .$type<Array<(typeof SUPPLIER_ROLES)[number]>>()
+    .default([]),
+  activityScopes: json("activity_scopes")
+    .$type<Array<(typeof SUPPLIER_ACTIVITY_SCOPES)[number]>>()
+    .default([]),
+  whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
+  specialtyProfile: json("specialty_profile").$type<Record<string, unknown> | null>(),
+  specialtyDocuments: json("specialty_documents")
+    .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number; kind?: string }>>()
+    .default([]),
+  specialtyCompletedAt: timestamp("specialty_completed_at", { fsp: 3, mode: "date" }),
   createdAt: createdAtCol(),
   updatedAt: updatedAtCol(),
 });

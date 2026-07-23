@@ -53,12 +53,14 @@ const optionalUrl = z
 
 export const UpdateMyBusinessSchema = z
   .object({
+    name: z.string().trim().min(2).max(200).optional(),
     description: z.string().trim().max(5000).nullish(),
     contactPhone: iranPhoneSchema.optional(),
     contactEmail: z.string().trim().email("ایمیل نامعتبر است").max(255).nullish(),
     websiteUrl: optionalUrl,
     instagramUrl: optionalUrl,
     telegramUrl: optionalUrl,
+    whatsappPhone: z.string().trim().max(20).nullish(),
     addressLine: z.string().trim().max(500).nullish(),
     latitude: z.coerce.number().min(-90).max(90).optional(),
     longitude: z.coerce.number().min(-180).max(180).optional(),
@@ -73,6 +75,8 @@ export const UpdateMyBusinessSchema = z
     cityId: positiveInt("شناسه شهر نامعتبر است").optional(),
     capacityNotes: z.string().trim().max(2000).nullish(),
     coverageNotes: z.string().trim().max(2000).nullish(),
+    specialtyProfile: z.record(z.string(), z.unknown()).nullish(),
+    markSpecialtyComplete: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     const hasLat = data.latitude !== undefined;

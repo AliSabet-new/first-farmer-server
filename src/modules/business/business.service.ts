@@ -72,11 +72,12 @@ export class BusinessService {
 
   async getMineById(userId: number, businessId: number) {
     const profile = await this.findOwnedProfileById(userId, businessId, { required: true });
-    const [[types, productCount], location, products, equipmentOfferings] = await Promise.all([
+    const [[types, productCount], location, products, equipmentOfferings, supplierExt] = await Promise.all([
       Promise.all([this.fetchBusinessTypes(profile.id), this.countBusinessProducts(profile.id, true)]),
       this.fetchLocationNames(profile.provinceId, profile.cityId),
       this.fetchOwnedProducts(profile.id),
       this.fetchEquipmentOfferingsPreview(profile.id),
+      this.fetchSupplierExtension(profile.id),
     ]);
 
     return enrichListingPromotion({
@@ -84,10 +85,22 @@ export class BusinessService {
       latitude: profile.latitude != null ? Number(profile.latitude) : null,
       longitude: profile.longitude != null ? Number(profile.longitude) : null,
       serviceRadiusKm: profile.serviceRadiusKm != null ? Number(profile.serviceRadiusKm) : null,
-      offeredServices: parseStringArray(profile.offeredServices),
+      offeredServices: parseStringArray(supplierExt?.offeredServices ?? profile.offeredServices),
       equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(profile.equipmentCapabilities).filter(
         (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
       ),
+      interestTags: parseStringArray(supplierExt?.interestTags),
+      capacityNotes: supplierExt?.capacityNotes ?? profile.capacityNotes,
+      coverageNotes: supplierExt?.coverageNotes ?? profile.coverageNotes,
+      supplierRoles: parseStringArray(supplierExt?.supplierRoles),
+      activityScopes: parseStringArray(supplierExt?.activityScopes),
+      specialtyProfile: supplierExt?.specialtyProfile ?? null,
+      specialtyCompletedAt: supplierExt?.specialtyCompletedAt ?? null,
+      profileCompletionPercent: this.computeProfileCompletion({
+        profile,
+        supplierExt,
+        productCount,
+      }),
       ...location,
       types,
       productCount,
@@ -105,12 +118,14 @@ export class BusinessService {
     }
 
     const payload = patchPayload({
+      name: data.name,
       description: data.description,
       contactPhone: data.contactPhone,
       contactEmail: data.contactEmail,
       websiteUrl: data.websiteUrl,
       instagramUrl: data.instagramUrl,
       telegramUrl: data.telegramUrl,
+      whatsappPhone: data.whatsappPhone,
       addressLine: data.addressLine,
       operatingHours: data.operatingHours,
       offeredServices: data.offeredServices,
@@ -129,6 +144,31 @@ export class BusinessService {
 
     if (Object.keys(payload).length > 0) {
       await this.db.instance.update(businessProfiles).set(payload).where(eq(businessProfiles.id, profile.id));
+    }
+
+    if (
+      profile.kind === "SUPPLIER" &&
+      (data.specialtyProfile !== undefined ||
+        data.markSpecialtyComplete !== undefined ||
+        data.offeredServices !== undefined ||
+        data.capacityNotes !== undefined ||
+        data.coverageNotes !== undefined ||
+        data.whatsappPhone !== undefined)
+    ) {
+      const supplierPatch = patchPayload({
+        specialtyProfile: data.specialtyProfile === null ? null : data.specialtyProfile,
+        specialtyCompletedAt: data.markSpecialtyComplete ? new Date() : undefined,
+        offeredServices: data.offeredServices,
+        capacityNotes: data.capacityNotes,
+        coverageNotes: data.coverageNotes,
+        whatsappPhone: data.whatsappPhone,
+      });
+      if (Object.keys(supplierPatch).length > 0) {
+        await this.db.instance
+          .update(businessSupplierProfiles)
+          .set(supplierPatch)
+          .where(eq(businessSupplierProfiles.businessId, profile.id));
+      }
     }
 
     return this.getMineById(userId, businessId);
@@ -851,6 +891,34 @@ export class BusinessService {
       return null;
     }
     return row;
+  }
+
+  private async fetchSupplierExtension(businessId: number) {
+    const [row] = await this.db.instance
+      .select()
+      .from(businessSupplierProfiles)
+      .where(eq(businessSupplierProfiles.businessId, businessId))
+      .limit(1);
+    return row ?? null;
+  }
+
+  private computeProfileCompletion(input: {
+    profile: typeof businessProfiles.$inferSelect;
+    supplierExt: typeof businessSupplierProfiles.$inferSelect | null;
+    productCount: number;
+  }) {
+    const checks = [
+      Boolean(input.profile.description?.trim()),
+      Boolean(input.profile.logoPath),
+      Boolean(input.profile.contactPhone),
+      Boolean(input.profile.instagramUrl || input.profile.telegramUrl || input.profile.websiteUrl),
+      Boolean(input.supplierExt?.specialtyProfile),
+      Boolean(input.supplierExt?.specialtyCompletedAt),
+      input.productCount > 0,
+      Boolean(input.profile.capacityNotes || input.supplierExt?.capacityNotes),
+    ];
+    const done = checks.filter(Boolean).length;
+    return Math.round((done / checks.length) * 100);
   }
 
   private async fetchBusinessTypes(businessId: number) {

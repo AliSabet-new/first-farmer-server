@@ -28,6 +28,11 @@ import {
   equipmentCapabilitiesForKind,
   type BusinessKind,
 } from "@modules/business/business-kind.utils";
+import {
+  parseActivityScopes,
+  parseIdArray,
+  parseSupplierRoles,
+} from "@modules/supplier-application/supplier-application.utils";
 
 const SORT_MAP: Record<string, AnyColumn> = {
   createdAt: supplierApplications.createdAt,
@@ -108,6 +113,12 @@ export class AdminSupplierApplicationService {
       ...application,
       offeredServices: parseStringArray(application.offeredServices),
       interestTags: parseStringArray(application.interestTags),
+      supplierRoles: parseSupplierRoles(application.supplierRoles),
+      activityScopes: parseActivityScopes(application.activityScopes),
+      coverageProvinceIds: parseIdArray(application.coverageProvinceIds),
+      coverageNationwide: Boolean(application.coverageNationwide),
+      coverageExport: Boolean(application.coverageExport),
+      capacityAmount: application.capacityAmount != null ? Number(application.capacityAmount) : null,
       equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(application.equipmentCapabilities).filter(
         (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
       ),
@@ -124,11 +135,11 @@ export class AdminSupplierApplicationService {
       throw createErrorWithMessage(Errors.BadRequest, "فقط درخواست‌های در انتظار بررسی قابل تغییر وضعیت هستند.");
     }
 
-    if (data.status === "REJECTED") {
+    if (data.status === "REJECTED" || data.status === "CHANGES_REQUESTED") {
       await this.db.instance
         .update(supplierApplications)
         .set({
-          status: "REJECTED",
+          status: data.status,
           rejectReason: data.rejectReason!.trim(),
           reviewedBy: reviewerId,
           reviewedAt: new Date(),
@@ -137,8 +148,14 @@ export class AdminSupplierApplicationService {
 
       void notificationServiceInstance.createForUser(application.userId, {
         type: "BUSINESS_APPROVAL",
-        title: "درخواست تامین‌کننده رد شد",
-        message: `درخواست «${application.displayName}» تایید نشد.\nدلیل: ${data.rejectReason!.trim()}`,
+        title:
+          data.status === "CHANGES_REQUESTED"
+            ? "درخواست تأمین‌کننده نیاز به اصلاح دارد"
+            : "درخواست تامین‌کننده رد شد",
+        message:
+          data.status === "CHANGES_REQUESTED"
+            ? `درخواست «${application.displayName}» نیاز به اصلاح دارد.\nتوضیح: ${data.rejectReason!.trim()}`
+            : `درخواست «${application.displayName}» تایید نشد.\nدلیل: ${data.rejectReason!.trim()}`,
         actionUrl: "/profile/business",
       });
 
@@ -220,16 +237,18 @@ export class AdminSupplierApplicationService {
         .insert(businessProfiles)
         .values({
           ownerUserId: application.userId,
-          name: ownerName,
+          name: application.displayName || ownerName,
           slug,
           kind,
           description: application.description,
-          logoPath: owner?.avatar ?? null,
+          logoPath: application.logoPath ?? owner?.avatar ?? null,
+          coverPath: application.coverPath ?? null,
           contactPhone: application.contactPhone,
           contactEmail: application.contactEmail,
           websiteUrl: application.websiteUrl,
           instagramUrl: application.instagramUrl,
           telegramUrl: application.telegramUrl,
+          whatsappPhone: application.whatsappPhone ?? null,
           addressLine: application.addressLine,
           latitude: application.latitude,
           longitude: application.longitude,
@@ -253,10 +272,21 @@ export class AdminSupplierApplicationService {
         await tx.insert(businessSupplierProfiles).values({
           businessId: insertedProfile.id,
           capacityNotes: application.capacityNotes ?? null,
+          capacityAmount: application.capacityAmount != null ? String(application.capacityAmount) : null,
+          capacityUnit: application.capacityUnit ?? null,
+          capacityPeriod: application.capacityPeriod ?? null,
           coverageNotes: application.coverageNotes ?? null,
+          coverageProvinceIds: application.coverageProvinceIds ?? [],
+          coverageNationwide: Boolean(application.coverageNationwide),
+          coverageExport: Boolean(application.coverageExport),
           interestTags: application.interestTags ?? [],
           offeredServices: application.offeredServices ?? [],
           yearsOfExperience: application.yearsOfExperience ?? null,
+          supplierRoles: application.supplierRoles ?? [],
+          activityScopes: application.activityScopes ?? [],
+          whatsappPhone: application.whatsappPhone ?? null,
+          specialtyProfile: null,
+          specialtyDocuments: [],
         });
       } else if (kind === "DRONE") {
         await tx.insert(businessDroneProfiles).values({
@@ -310,7 +340,7 @@ export class AdminSupplierApplicationService {
       void notificationServiceInstance.createForUser(application.userId, {
         type: "BUSINESS_APPROVAL",
         title: "درخواست کسب‌وکار تایید شد",
-        message: `درخواست «${application.displayName}» تایید شد. کسب‌وکار شما فعال است.`,
+        message: `درخواست «${application.displayName}» تایید شد. اکنون می‌توانید پروفایل تخصصی کسب‌وکار را تکمیل کنید.`,
         actionUrl: `/profile/business/${insertedProfile.id}`,
         metadata: { businessProfileId: insertedProfile.id },
       });

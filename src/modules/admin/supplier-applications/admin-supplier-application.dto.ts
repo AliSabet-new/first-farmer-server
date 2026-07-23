@@ -21,14 +21,17 @@ export const AdminSupplierApplicationListQuery = z.object({
 
 export const AdminSupplierApplicationReviewBody = z
   .object({
-    status: z.enum(["APPROVED", "REJECTED"]),
+    status: z.enum(["APPROVED", "REJECTED", "CHANGES_REQUESTED"]),
     rejectReason: z.string().trim().max(2000).optional(),
   })
   .superRefine((data, ctx) => {
-    if (data.status === "REJECTED" && !data.rejectReason?.trim()) {
+    if (
+      (data.status === "REJECTED" || data.status === "CHANGES_REQUESTED") &&
+      !data.rejectReason?.trim()
+    ) {
       ctx.addIssue({
         code: "custom",
-        message: "دلیل رد درخواست الزامی است.",
+        message: data.status === "CHANGES_REQUESTED" ? "توضیح اصلاحات الزامی است." : "دلیل رد درخواست الزامی است.",
         path: ["rejectReason"],
       });
     }

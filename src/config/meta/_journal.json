@@ -113,6 +113,13 @@
       "when": 1784512000000,
       "tag": "0015_owner_product_weight_unit",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "5",
+      "when": 1784513000000,
+      "tag": "0016_supplier_apply_redesign",
+      "breakpoints": true
     }
   ]
 }

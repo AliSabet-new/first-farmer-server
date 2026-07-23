@@ -145,11 +145,42 @@ export const TRACKABLE_ENTITY_TYPES = [
 
 /** Business marketplace (supplier vertical + future services). */
 export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
-export const SUPPLIER_APPLICATION_STATUSES = ["PENDING", "APPROVED", "REJECTED"] as const;
+export const SUPPLIER_APPLICATION_STATUSES = [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "CHANGES_REQUESTED",
+] as const;
 /** Independent application tracks: product supplier vs drone vs combine. */
 export const SUPPLIER_APPLICATION_CATEGORIES = ["SUPPLIER", "DRONE", "COMBINE"] as const;
 /** Active business vertical — one ACTIVE profile per (user, kind). */
 export const BUSINESS_KINDS = ["SUPPLIER", "DRONE", "COMBINE"] as const;
+
+/** Product-supplier roles selected at apply / specialty profile. */
+export const SUPPLIER_ROLES = [
+  "FARMER",
+  "TRADER",
+  "WHOLESALE",
+  "TRADING_COMPANY",
+  "COLD_STORAGE",
+  "SORTING",
+  "MARKET_STALL",
+  "EXPORTER",
+  "BROKER",
+  "PROCESSING_PLANT",
+  "OTHER",
+] as const;
+
+export const SUPPLIER_ACTIVITY_SCOPES = [
+  "BUY",
+  "SELL",
+  "BUY_SELL",
+  "EXPORT",
+  "IMPORT",
+] as const;
+
+export const SUPPLIER_CAPACITY_UNITS = ["KG", "TON"] as const;
+export const SUPPLIER_CAPACITY_PERIODS = ["DAY", "WEEK", "MONTH", "YEAR"] as const;
 export const PRODUCT_OFFER_STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export const MARKETPLACE_REQUEST_KINDS = ["PRODUCT"] as const;
 export const MARKETPLACE_REQUEST_VISIBILITIES = ["OPEN_BID", "DIRECT"] as const;

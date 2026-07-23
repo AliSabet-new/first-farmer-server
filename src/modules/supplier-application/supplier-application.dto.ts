@@ -3,7 +3,11 @@ import { z } from "zod";
 import { iranPhoneSchema } from "@/common/utils/phone";
 import {
   EQUIPMENT_OFFERING_KINDS,
+  SUPPLIER_ACTIVITY_SCOPES,
   SUPPLIER_APPLICATION_CATEGORIES,
+  SUPPLIER_CAPACITY_PERIODS,
+  SUPPLIER_CAPACITY_UNITS,
+  SUPPLIER_ROLES,
 } from "@/config/schema/enums";
 
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
@@ -25,6 +29,47 @@ const jsonStringArray = z.preprocess((value) => {
   }
   return value;
 }, z.array(z.string().trim().min(1).max(100)).max(20).default([]));
+
+const jsonEnumArray = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.preprocess((value) => {
+    if (Array.isArray(value)) return value;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) return [];
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return trimmed
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+      }
+    }
+    return value ?? [];
+  }, z.array(z.enum(values)).max(20).default([]));
+
+const jsonNumberArray = z.preprocess((value) => {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return [];
+    try {
+      const parsed = JSON.parse(trimmed);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return value ?? [];
+}, z.array(z.coerce.number().int().positive()).max(40).default([]));
+
+const boolish = z.preprocess((value) => {
+  if (value === true || value === false) return value;
+  if (value === "true" || value === "1" || value === 1) return true;
+  if (value === "false" || value === "0" || value === 0 || value === "" || value == null) return false;
+  return value;
+}, z.boolean().default(false));
 
 const equipmentCapabilitiesSchema = z.preprocess((value) => {
   if (Array.isArray(value)) return value;
@@ -53,14 +98,24 @@ const optionalUrl = z
     message: "آدرس وارد شده معتبر نیست",
   });
 
+const optionalPhone = z
+  .string()
+  .trim()
+  .max(20)
+  .nullish()
+  .or(z.literal(""))
+  .transform((value) => (value ? value : null));
+
 const applicationFields = {
   applicationCategory: z.enum(SUPPLIER_APPLICATION_CATEGORIES).default("SUPPLIER"),
+  displayName: z.string().trim().min(2, "نام کسب‌وکار الزامی است").max(200).optional(),
   description: z.string().trim().max(5000).nullish(),
   contactPhone: iranPhoneSchema,
   contactEmail: z.string().trim().email("ایمیل نامعتبر است").max(255).nullish(),
   websiteUrl: optionalUrl,
   instagramUrl: optionalUrl,
   telegramUrl: optionalUrl,
+  whatsappPhone: optionalPhone,
   addressLine: z.string().trim().max(500).nullish(),
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
@@ -74,8 +129,17 @@ const applicationFields = {
   provinceId: positiveInt("انتخاب استان الزامی است"),
   cityId: positiveInt("انتخاب شهر الزامی است"),
   capacityNotes: z.string().trim().max(2000).nullish(),
+  capacityAmount: z.coerce.number().positive().max(1_000_000_000).optional(),
+  capacityUnit: z.enum(SUPPLIER_CAPACITY_UNITS).optional(),
+  capacityPeriod: z.enum(SUPPLIER_CAPACITY_PERIODS).optional(),
   coverageNotes: z.string().trim().max(2000).nullish(),
+  coverageProvinceIds: jsonNumberArray,
+  coverageNationwide: boolish,
+  coverageExport: boolish,
   interestTags: jsonStringArray,
+  supplierRoles: jsonEnumArray(SUPPLIER_ROLES),
+  activityScopes: jsonEnumArray(SUPPLIER_ACTIVITY_SCOPES),
+  termsAccepted: boolish,
 };
 
 export const CreateSupplierApplicationSchema = z
@@ -89,6 +153,62 @@ export const CreateSupplierApplicationSchema = z
         message: "عرض و طول جغرافیایی باید با هم ارسال شوند.",
         path: ["latitude"],
       });
+    }
+
+    if (data.applicationCategory === "SUPPLIER") {
+      if (!data.displayName?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message: "نام کسب‌وکار الزامی است",
+          path: ["displayName"],
+        });
+      }
+      if (!data.supplierRoles?.length) {
+        ctx.addIssue({
+          code: "custom",
+          message: "حداقل یک نوع تأمین‌کننده را انتخاب کنید",
+          path: ["supplierRoles"],
+        });
+      }
+      if (!data.activityScopes?.length) {
+        ctx.addIssue({
+          code: "custom",
+          message: "حداقل یک حوزه فعالیت را انتخاب کنید",
+          path: ["activityScopes"],
+        });
+      }
+      if (!data.interestTags?.length) {
+        ctx.addIssue({
+          code: "custom",
+          message: "حداقل یک محصول قابل تأمین را انتخاب کنید",
+          path: ["interestTags"],
+        });
+      }
+      if (
+        !data.coverageNationwide &&
+        !data.coverageExport &&
+        !(data.coverageProvinceIds?.length > 0)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "حداقل یک منطقه تحت پوشش را انتخاب کنید",
+          path: ["coverageProvinceIds"],
+        });
+      }
+      if (data.capacityAmount != null && (!data.capacityUnit || !data.capacityPeriod)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "واحد و بازه زمانی ظرفیت را مشخص کنید",
+          path: ["capacityUnit"],
+        });
+      }
+      if (!data.termsAccepted) {
+        ctx.addIssue({
+          code: "custom",
+          message: "پذیرش قوانین الزامی است",
+          path: ["termsAccepted"],
+        });
+      }
     }
   });
 export type CreateSupplierApplicationSchemaType = z.infer<typeof CreateSupplierApplicationSchema>;
