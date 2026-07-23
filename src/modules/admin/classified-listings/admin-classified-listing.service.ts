@@ -188,11 +188,26 @@ export class AdminClassifiedListingService {
   async update(id: number, data: AdminClassifiedUpdateBodyType, actorUserId?: number) {
     await this.assertExists(id);
 
+    const [before] = await this.db.instance
+      .select({
+        publishedAt: classifiedListings.publishedAt,
+        approvalStatus: classifiedListings.approvalStatus,
+      })
+      .from(classifiedListings)
+      .where(eq(classifiedListings.id, id))
+      .limit(1);
+
     const rejectReasonPatch = resolveApprovalRejectReasonPatch(
       data.approvalStatus,
       data.approvalRejectReason,
     );
     const statusPatch = resolveApprovalStatusPatch(data.approvalStatus, data.status);
+
+    const shouldStampPublishedAt =
+      data.approvalStatus === "APPROVED" &&
+      data.publishedAt === undefined &&
+      before != null &&
+      (before.approvalStatus !== "APPROVED" || !before.publishedAt);
 
     const payload = patchPayload({
       title: data.title,
@@ -227,25 +242,11 @@ export class AdminClassifiedListingService {
       approvalStatus: data.approvalStatus,
       approvalRejectReason: rejectReasonPatch,
       status: statusPatch,
-      publishedAt: data.publishedAt,
+      publishedAt: shouldStampPublishedAt ? new Date() : data.publishedAt,
     });
 
     if (Object.keys(payload).length > 0) {
       await this.db.instance.update(classifiedListings).set(payload).where(eq(classifiedListings.id, id));
-    }
-
-    if (data.approvalStatus === "APPROVED" && payload.publishedAt === undefined) {
-      const [current] = await this.db.instance
-        .select({ publishedAt: classifiedListings.publishedAt })
-        .from(classifiedListings)
-        .where(eq(classifiedListings.id, id))
-        .limit(1);
-      if (current && !current.publishedAt) {
-        await this.db.instance
-          .update(classifiedListings)
-          .set({ publishedAt: new Date(), updatedAt: new Date() })
-          .where(eq(classifiedListings.id, id));
-      }
     }
 
     if (data.videoPublicId) {

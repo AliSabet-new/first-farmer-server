@@ -471,6 +471,68 @@ export class VideoService {
     };
   }
 
+  /**
+   * Public article/blog embed: ready library videos (general channel), including
+   * unpublished drafts. Does not require publishedAt and does not bump viewCount.
+   */
+  async getEmbedByPublicId(publicId: string) {
+    const generalChannelId = resolveArvanVodChannelId("general");
+
+    const [row] = await this.db.instance
+      .select()
+      .from(videos)
+      .where(
+        and(
+          eq(videos.publicId, publicId),
+          eq(videos.status, "ready"),
+          eq(videos.entityType, "NONE"),
+          isNull(videos.deletedAt),
+          generalChannelId ? eq(videos.arvanChannelId, generalChannelId) : undefined,
+        ),
+      )
+      .limit(1);
+
+    if (!row) throw new AppError("ویدیو یافت نشد.", 404);
+
+    const reconciled = await this.ensurePlaybackUrls(await this.reconcile(row));
+    const tagMap = await tagServiceInstance.getTagsForVideos([reconciled.id]);
+    return toPublicVideo(reconciled, tagMap.get(reconciled.id) ?? []);
+  }
+
+  async getEmbedByPublicIds(publicIds: string[]) {
+    const unique = [...new Set(publicIds)].slice(0, 20);
+    if (unique.length === 0) return [] as PublicVideo[];
+
+    const generalChannelId = resolveArvanVodChannelId("general");
+
+    const rows = await this.db.instance
+      .select()
+      .from(videos)
+      .where(
+        and(
+          inArray(videos.publicId, unique),
+          eq(videos.status, "ready"),
+          eq(videos.entityType, "NONE"),
+          isNull(videos.deletedAt),
+          generalChannelId ? eq(videos.arvanChannelId, generalChannelId) : undefined,
+        ),
+      );
+
+    if (rows.length === 0) return [] as PublicVideo[];
+
+    const reconciled = await Promise.all(
+      rows.map(async (row) => this.ensurePlaybackUrls(await this.reconcile(row))),
+    );
+    const tagMap = await tagServiceInstance.getTagsForVideos(reconciled.map((row) => row.id));
+
+    const byPublicId = new Map(
+      reconciled.map((row) => [row.publicId, toPublicVideo(row, tagMap.get(row.id) ?? [])]),
+    );
+
+    // Preserve request order; skip missing ids quietly (caller hydrates per-marker).
+    return unique.map((id) => byPublicId.get(id)).filter((item): item is PublicVideo => Boolean(item));
+  }
+
   async updateMetadata(publicId: string, data: UpdateVideoMetadataSchemaType, opts: { userId: number; isAdmin: boolean }) {
     const row = await this.requireOwnedOrAdmin(publicId, opts);
 

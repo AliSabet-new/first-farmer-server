@@ -8,6 +8,7 @@ import {
   FinalizeVideoUploadSchema,
   InitVideoUploadSchema,
   ListVideosQuerySchema,
+  VideoEmbedIdsQuerySchema,
   VideoPublicIdParamSchema,
 } from "@modules/video/video.dto";
 
@@ -27,6 +28,14 @@ router.post("/webhook", videoControllerInstance.webhook);
 // ─── Public feed (ready videos for the /videos page) ─────────────────────────
 router.get("/feed", validate({ query: ListVideosQuerySchema }), videoControllerInstance.listFeed);
 router.get("/feed/:publicId", validate({ params: VideoPublicIdParamSchema }), videoControllerInstance.getFeedVideo);
+
+// ─── Public article/blog embeds (ready library videos, including unpublished) ─
+router.get("/embed", validate({ query: VideoEmbedIdsQuerySchema }), videoControllerInstance.listEmbedVideos);
+router.get(
+  "/embed/:publicId",
+  validate({ params: VideoPublicIdParamSchema }),
+  videoControllerInstance.getEmbedVideo,
+);
 
 // ─── Authenticated management API ────────────────────────────────────────────
 router.use(authMiddlewareInstance.authenticate);

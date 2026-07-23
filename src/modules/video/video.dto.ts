@@ -27,6 +27,36 @@ export const VideoPublicIdParamSchema = z.object({
 });
 export type VideoPublicIdParamSchemaType = z.infer<typeof VideoPublicIdParamSchema>;
 
+/** Bulk embed lookup: comma-separated UUIDs, max 20. */
+export const VideoEmbedIdsQuerySchema = z.object({
+  ids: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((value, ctx) => {
+      const raw = [...new Set(value.split(",").map((item) => item.trim()).filter(Boolean))];
+      if (raw.length === 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "حداقل یک شناسه ویدیو لازم است." });
+        return z.NEVER;
+      }
+      if (raw.length > 20) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "حداکثر ۲۰ ویدیو در هر درخواست." });
+        return z.NEVER;
+      }
+      const uuids: string[] = [];
+      for (const id of raw) {
+        const parsed = z.string().uuid().safeParse(id);
+        if (!parsed.success) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `شناسه نامعتبر: ${id}` });
+          return z.NEVER;
+        }
+        uuids.push(parsed.data);
+      }
+      return uuids;
+    }),
+});
+export type VideoEmbedIdsQuerySchemaType = z.infer<typeof VideoEmbedIdsQuerySchema>;
+
 export const BulkDeleteVideosSchema = z.object({
   publicIds: z.array(z.string().trim().uuid()).min(1).max(100),
 });

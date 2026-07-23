@@ -70,6 +70,17 @@ export class VideoController {
     res.json(ApiResponse.success(data));
   });
 
+  getEmbedVideo = catchAsync(async (req, res) => {
+    const data = await this.service.getEmbedByPublicId(req.params.publicId);
+    res.json(ApiResponse.success(data));
+  });
+
+  listEmbedVideos = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as { ids: string[] };
+    const data = await this.service.getEmbedByPublicIds(query.ids);
+    res.json(ApiResponse.success(data));
+  });
+
   listMine = catchAsync(async (req, res) => {
     const query = (req.validatedQuery as ListVideosQuerySchemaType | undefined) ?? { page: 0, limit: 20 };
     const result = await this.service.listMine(req.userId!, query);

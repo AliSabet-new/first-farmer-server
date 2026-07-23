@@ -531,7 +531,7 @@ export class OwnerProductService {
           processStatus: data.processStatus ?? null,
           status: "INACTIVE",
           approvalStatus: "PENDING",
-          publishedAt: data.publishedAt ?? new Date(),
+          publishedAt: null,
         })
         .$returningId();
 
@@ -609,6 +609,7 @@ export class OwnerProductService {
         processStatus: data.processStatus,
         approvalStatus: "PENDING" as const,
         approvalRejectReason: null,
+        publishedAt: null,
       });
 
       if (Object.keys(payload).length > 0) {
