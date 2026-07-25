@@ -120,6 +120,20 @@
       "when": 1784513000000,
       "tag": "0016_supplier_apply_redesign",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "5",
+      "when": 1784514000000,
+      "tag": "0017_supplier_trust_levels",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "5",
+      "when": 1784515000000,
+      "tag": "0018_supplier_trust_photo_national_id",
+      "breakpoints": true
     }
   ]
 }

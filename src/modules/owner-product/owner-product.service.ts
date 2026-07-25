@@ -49,20 +49,8 @@ export class OwnerProductService {
   ) {}
 
   async listFeed(query: OwnerProductFeedQuerySchemaType) {
-    const {
-      page,
-      limit,
-      sort,
-      search,
-      categoryId,
-      provinceId,
-      cityId,
-      publishedWithin,
-      promotion,
-      ids,
-      hasLocation,
-      userId,
-    } = query;
+    const { page, limit, sort, search, categoryId, provinceId, cityId, publishedWithin, promotion, ids, hasLocation, userId } =
+      query;
     const offset = page * limit;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const now = new Date();
@@ -78,10 +66,7 @@ export class OwnerProductService {
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
       publishedWithinWhere(ownerProductRegistrations.publishedAt, publishedWithin),
       hasLocation
-        ? and(
-            isNotNull(ownerProductRegistrations.latitude),
-            isNotNull(ownerProductRegistrations.longitude),
-          )
+        ? and(isNotNull(ownerProductRegistrations.latitude), isNotNull(ownerProductRegistrations.longitude))
         : undefined,
       promotion === "quick_sale"
         ? quickSaleWhere(ownerProductRegistrations)
@@ -267,9 +252,7 @@ export class OwnerProductService {
     const seen = new Set<number>([id]);
     const collected: Awaited<ReturnType<typeof this.fetchSimilarOwnerProductRows>> = [];
 
-    const pushRows = (
-      rows: Awaited<ReturnType<typeof this.fetchSimilarOwnerProductRows>>,
-    ) => {
+    const pushRows = (rows: Awaited<ReturnType<typeof this.fetchSimilarOwnerProductRows>>) => {
       for (const row of rows) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
@@ -288,14 +271,7 @@ export class OwnerProductService {
     }
 
     if (collected.length < limit) {
-      pushRows(
-        await this.fetchSimilarOwnerProductRows(
-          source.id,
-          limit - collected.length + 3,
-          {},
-          { random: true },
-        ),
-      );
+      pushRows(await this.fetchSimilarOwnerProductRows(source.id, limit - collected.length + 3, {}, { random: true }));
     }
 
     return this.packList(collected.slice(0, limit));
@@ -487,11 +463,7 @@ export class OwnerProductService {
 
       let businessId: number | null = null;
       if (data.businessId != null) {
-        const business = await businessServiceInstance.getActiveSupplierBusinessForOwner(
-          userId,
-          data.businessId,
-          tx,
-        );
+        const business = await businessServiceInstance.getActiveSupplierBusinessForOwner(userId, data.businessId, tx);
         if (!business) {
           throw new AppError("کسب‌وکار انتخاب‌شده معتبر نیست یا متعلق به شما نیست.", 400);
         }
@@ -515,19 +487,13 @@ export class OwnerProductService {
           isFixedPrice: data.isFixedPrice,
           isNegotiable: data.isNegotiable,
           isExchangeable: data.isExchangeable,
-          discount: data.isNegotiable
-            ? null
-            : data.discount != null
-              ? toDecimalString(data.discount)
-              : null,
+          discount: data.isNegotiable ? null : data.discount != null ? toDecimalString(data.discount) : null,
           latitude: data.latitude != null ? toDecimalString(data.latitude) : null,
           longitude: data.longitude != null ? toDecimalString(data.longitude) : null,
           address: data.address,
           district: data.district,
           plantedAt: data.plantedAt,
-          harvestedAt: shouldClearHarvestedAtForProcessStatus(data.processStatus)
-            ? null
-            : data.harvestedAt,
+          harvestedAt: shouldClearHarvestedAtForProcessStatus(data.processStatus) ? null : data.harvestedAt,
           processStatus: data.processStatus ?? null,
           status: "INACTIVE",
           approvalStatus: "PENDING",
@@ -579,31 +545,20 @@ export class OwnerProductService {
         phone: data.phone,
         categoryId: data.categoryId,
         cityId,
-        price:
-          data.isNegotiable === true
-            ? "0"
-            : data.price !== undefined
-              ? (toDecimalString(data.price) ?? "0")
-              : undefined,
+        price: data.isNegotiable === true ? "0" : data.price !== undefined ? (toDecimalString(data.price) ?? "0") : undefined,
         weight: data.weight !== undefined ? toDecimalString(data.weight) : undefined,
         weightUnit: data.weightUnit,
         isFixedPrice: data.isFixedPrice,
         isNegotiable: data.isNegotiable,
         isExchangeable: data.isExchangeable,
-        discount:
-          data.isNegotiable === true
-            ? null
-            : data.discount !== undefined
-              ? toDecimalString(data.discount)
-              : undefined,
+        discount: data.isNegotiable === true ? null : data.discount !== undefined ? toDecimalString(data.discount) : undefined,
         latitude: data.latitude !== undefined ? toDecimalString(data.latitude) : undefined,
         longitude: data.longitude !== undefined ? toDecimalString(data.longitude) : undefined,
         address: data.address,
         district: data.district,
         plantedAt: data.plantedAt,
         harvestedAt:
-          data.processStatus !== undefined &&
-          shouldClearHarvestedAtForProcessStatus(data.processStatus)
+          data.processStatus !== undefined && shouldClearHarvestedAtForProcessStatus(data.processStatus)
             ? null
             : data.harvestedAt,
         processStatus: data.processStatus,
@@ -775,10 +730,7 @@ export class OwnerProductService {
       return query.orderBy(sql`RAND()`);
     }
 
-    return query.orderBy(
-      desc(ownerProductRegistrations.publishedAt),
-      desc(ownerProductRegistrations.id),
-    );
+    return query.orderBy(desc(ownerProductRegistrations.publishedAt), desc(ownerProductRegistrations.id));
   }
 
   private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null }>(rows: T[]) {
@@ -835,13 +787,7 @@ export class OwnerProductService {
       sellerResponseStatus?: string | null;
     };
 
-    const {
-      ownerFirstName,
-      ownerLastName,
-      ownerAvatar,
-      ownerIsVerified,
-      ...rest
-    } = ownerRow;
+    const { ownerFirstName, ownerLastName, ownerAvatar, ownerIsVerified, ...rest } = ownerRow;
 
     return {
       ...rest,

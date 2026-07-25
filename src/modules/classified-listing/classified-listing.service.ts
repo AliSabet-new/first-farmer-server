@@ -47,20 +47,8 @@ export class ClassifiedListingService {
   ) {}
 
   async listFeed(query: ClassifiedFeedQuerySchemaType) {
-    const {
-      page,
-      limit,
-      sort,
-      search,
-      categoryId,
-      provinceId,
-      cityId,
-      listingType,
-      publishedWithin,
-      promotion,
-      ids,
-      userId,
-    } = query;
+    const { page, limit, sort, search, categoryId, provinceId, cityId, listingType, publishedWithin, promotion, ids, userId } =
+      query;
     const offset = page * limit;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const now = new Date();
@@ -251,9 +239,7 @@ export class ClassifiedListingService {
     const seen = new Set<number>([id]);
     const collected: Awaited<ReturnType<typeof this.fetchSimilarClassifiedRows>> = [];
 
-    const pushRows = (
-      rows: Awaited<ReturnType<typeof this.fetchSimilarClassifiedRows>>,
-    ) => {
+    const pushRows = (rows: Awaited<ReturnType<typeof this.fetchSimilarClassifiedRows>>) => {
       for (const row of rows) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
@@ -272,14 +258,7 @@ export class ClassifiedListingService {
     }
 
     if (collected.length < limit) {
-      pushRows(
-        await this.fetchSimilarClassifiedRows(
-          source.id,
-          limit - collected.length + 3,
-          {},
-          { random: true },
-        ),
-      );
+      pushRows(await this.fetchSimilarClassifiedRows(source.id, limit - collected.length + 3, {}, { random: true }));
     }
 
     return this.packList(collected.slice(0, limit));
@@ -335,9 +314,7 @@ export class ClassifiedListingService {
     }
 
     const averageScore =
-      scored.length > 0
-        ? Math.round((scored.reduce((sum, r) => sum + (r.score ?? 0), 0) / scored.length) * 10) / 10
-        : null;
+      scored.length > 0 ? Math.round((scored.reduce((sum, r) => sum + (r.score ?? 0), 0) / scored.length) * 10) / 10 : null;
 
     return {
       reviews,
@@ -478,19 +455,11 @@ export class ClassifiedListingService {
           title: data.title,
           description: data.description,
           listingType: data.listingType,
-          price: data.isNegotiable
-            ? null
-            : data.price != null
-              ? toDecimalString(data.price)
-              : null,
+          price: data.isNegotiable ? null : data.price != null ? toDecimalString(data.price) : null,
           isFixedPrice: data.isFixedPrice,
           isNegotiable: data.isNegotiable,
           isExchangeable: data.isExchangeable,
-          discount: data.isNegotiable
-            ? null
-            : data.discount != null
-              ? toDecimalString(data.discount)
-              : null,
+          discount: data.isNegotiable ? null : data.discount != null ? toDecimalString(data.discount) : null,
           provinceId: city.provinceId,
           cityId: city.cityId,
           categoryId: data.categoryId,
@@ -507,13 +476,7 @@ export class ClassifiedListingService {
 
       assertFound(inserted, ErrorDefinitions.Http.Internal);
       await replaceClassifiedMedia(tx, inserted.id, mediaPaths);
-      await videoServiceInstance.linkToEntity(
-        tx,
-        videoUploaderUserId ?? userId,
-        data.videoPublicId,
-        "CLASSIFIED",
-        inserted.id,
-      );
+      await videoServiceInstance.linkToEntity(tx, videoUploaderUserId ?? userId, data.videoPublicId, "CLASSIFIED", inserted.id);
 
       const row = await this.findRowById(tx, inserted.id);
       assertFound(row);
@@ -554,21 +517,11 @@ export class ClassifiedListingService {
         title: data.title,
         description: data.description,
         listingType: data.listingType,
-        price:
-          data.isNegotiable === true
-            ? null
-            : data.price != null
-              ? toDecimalString(data.price)
-              : undefined,
+        price: data.isNegotiable === true ? null : data.price != null ? toDecimalString(data.price) : undefined,
         isFixedPrice: data.isFixedPrice,
         isNegotiable: data.isNegotiable,
         isExchangeable: data.isExchangeable,
-        discount:
-          data.isNegotiable === true
-            ? null
-            : data.discount != null
-              ? toDecimalString(data.discount)
-              : undefined,
+        discount: data.isNegotiable === true ? null : data.discount != null ? toDecimalString(data.discount) : undefined,
         categoryId: data.categoryId,
         latitude: data.latitude != null ? toDecimalString(data.latitude) : undefined,
         longitude: data.longitude != null ? toDecimalString(data.longitude) : undefined,
@@ -727,11 +680,7 @@ export class ClassifiedListingService {
       match.categoryId != null ? eq(classifiedListings.categoryId, match.categoryId) : undefined,
     );
 
-    const query = this.db.instance
-      .select(CLASSIFIED_LIST_SELECT)
-      .from(classifiedListings)
-      .where(where)
-      .limit(limit);
+    const query = this.db.instance.select(CLASSIFIED_LIST_SELECT).from(classifiedListings).where(where).limit(limit);
 
     if (options.random) {
       return query.orderBy(sql`RAND()`);
@@ -795,13 +744,7 @@ export class ClassifiedListingService {
       sellerResponseStatus?: string | null;
     };
 
-    const {
-      ownerFirstName,
-      ownerLastName,
-      ownerAvatar,
-      ownerIsVerified,
-      ...rest
-    } = ownerRow;
+    const { ownerFirstName, ownerLastName, ownerAvatar, ownerIsVerified, ...rest } = ownerRow;
 
     return {
       ...rest,

@@ -5,17 +5,8 @@ import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import { ErrorDefinitions } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 
-import {
-  FOLLOW_ACTIVE_STATUS,
-  FOLLOW_PEER_SELECT,
-  FOLLOW_ROW_SELECT,
-  followPeer,
-} from "@modules/follow/follow.constants";
-import type {
-  FollowCheckQuerySchemaType,
-  FollowListQuerySchemaType,
-  FollowUserBodySchemaType,
-} from "@modules/follow/follow.dto";
+import { FOLLOW_ACTIVE_STATUS, FOLLOW_PEER_SELECT, FOLLOW_ROW_SELECT, followPeer } from "@modules/follow/follow.constants";
+import type { FollowCheckQuerySchemaType, FollowListQuerySchemaType, FollowUserBodySchemaType } from "@modules/follow/follow.dto";
 
 export class FollowService {
   constructor(private readonly db: DBService) {}
@@ -46,9 +37,7 @@ export class FollowService {
     const [existing] = await this.db.instance
       .select(FOLLOW_ROW_SELECT)
       .from(follows)
-      .where(
-        and(eq(follows.followerId, followerId), eq(follows.followingId, data.followingId)),
-      )
+      .where(and(eq(follows.followerId, followerId), eq(follows.followingId, data.followingId)))
       .limit(1);
 
     if (existing) {
@@ -56,10 +45,7 @@ export class FollowService {
         return { following: true as const, status: existing.status, item: existing };
       }
 
-      await this.db.instance
-        .update(follows)
-        .set({ status: FOLLOW_ACTIVE_STATUS })
-        .where(eq(follows.id, existing.id));
+      await this.db.instance.update(follows).set({ status: FOLLOW_ACTIVE_STATUS }).where(eq(follows.id, existing.id));
 
       const [updated] = await this.db.instance
         .select(FOLLOW_ROW_SELECT)
@@ -80,11 +66,7 @@ export class FollowService {
       })
       .$returningId();
 
-    const [row] = await this.db.instance
-      .select(FOLLOW_ROW_SELECT)
-      .from(follows)
-      .where(eq(follows.id, inserted.id))
-      .limit(1);
+    const [row] = await this.db.instance.select(FOLLOW_ROW_SELECT).from(follows).where(eq(follows.id, inserted.id)).limit(1);
 
     if (!row) throw new AppError(...ErrorDefinitions.Http.Internal);
     return { following: true as const, status: row.status, item: row };
@@ -114,11 +96,7 @@ export class FollowService {
       .select({ followingId: follows.followingId, status: follows.status })
       .from(follows)
       .where(
-        and(
-          eq(follows.followerId, followerId),
-          eq(follows.status, FOLLOW_ACTIVE_STATUS),
-          inArray(follows.followingId, userIds),
-        ),
+        and(eq(follows.followerId, followerId), eq(follows.status, FOLLOW_ACTIVE_STATUS), inArray(follows.followingId, userIds)),
       );
 
     const followingSet = new Set(rows.map((row) => row.followingId));
@@ -266,11 +244,7 @@ export class FollowService {
       .select({ id: follows.id })
       .from(follows)
       .where(
-        and(
-          eq(follows.followerId, followerId),
-          eq(follows.followingId, followingId),
-          eq(follows.status, FOLLOW_ACTIVE_STATUS),
-        ),
+        and(eq(follows.followerId, followerId), eq(follows.followingId, followingId), eq(follows.status, FOLLOW_ACTIVE_STATUS)),
       )
       .limit(1);
 

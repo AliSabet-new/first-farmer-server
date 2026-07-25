@@ -1,12 +1,4 @@
-export const ROLES = [
-  "SUPER_ADMIN",
-  "ADMIN",
-  "SELLER",
-  "CUSTOMER",
-  "VERIFIED_CUSTOMER",
-  "SERVICE_PROVIDER",
-] as const;
-
+export const ROLES = ["SUPER_ADMIN", "ADMIN", "SELLER", "CUSTOMER", "VERIFIED_CUSTOMER", "SERVICE_PROVIDER"] as const;
 
 export const STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export const USER_RESPONSE_STATUSES = ["AVAILABLE", "BUSY"] as const;
@@ -15,12 +7,7 @@ export const CATEGORY_DOMAINS = ["CLASSIFIED", "OWNER_PRODUCT", "EVENT"] as cons
 
 export const LISTING_TYPES = ["SALE", "RENTAL", "WANTED", "SERVICE"] as const;
 export const LISTING_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT"] as const;
-export const PROMOTABLE_ENTITY_TYPES = [
-  "CLASSIFIED",
-  "OWNER_PRODUCT",
-  "BUSINESS",
-  "EQUIPMENT_OFFERING",
-] as const;
+export const PROMOTABLE_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT", "BUSINESS", "EQUIPMENT_OFFERING"] as const;
 export type PromotableEntityType = (typeof PROMOTABLE_ENTITY_TYPES)[number];
 export const LISTING_PROMOTION_TIERS = [0, 1, 2, 3, 4] as const;
 export const LISTING_PROMOTION_TYPES = ["UPGRADE", "DISCOUNT", "QUICK_SALE", "SPECIAL_SALE"] as const;
@@ -145,12 +132,7 @@ export const TRACKABLE_ENTITY_TYPES = [
 
 /** Business marketplace (supplier vertical + future services). */
 export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
-export const SUPPLIER_APPLICATION_STATUSES = [
-  "PENDING",
-  "APPROVED",
-  "REJECTED",
-  "CHANGES_REQUESTED",
-] as const;
+export const SUPPLIER_APPLICATION_STATUSES = ["PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
 /** Independent application tracks: product supplier vs drone vs combine. */
 export const SUPPLIER_APPLICATION_CATEGORIES = ["SUPPLIER", "DRONE", "COMBINE"] as const;
 /** Active business vertical — one ACTIVE profile per (user, kind). */
@@ -171,16 +153,18 @@ export const SUPPLIER_ROLES = [
   "OTHER",
 ] as const;
 
-export const SUPPLIER_ACTIVITY_SCOPES = [
-  "BUY",
-  "SELL",
-  "BUY_SELL",
-  "EXPORT",
-  "IMPORT",
-] as const;
+export const SUPPLIER_ACTIVITY_SCOPES = ["BUY", "SELL", "BUY_SELL", "EXPORT", "IMPORT"] as const;
 
 export const SUPPLIER_CAPACITY_UNITS = ["KG", "TON"] as const;
 export const SUPPLIER_CAPACITY_PERIODS = ["DAY", "WEEK", "MONTH", "YEAR"] as const;
+
+export const SUPPLIER_TRUST_LEVELS = [1, 2, 3] as const;
+export const SUPPLIER_TRUST_VERIFICATION_STATUSES = [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "CHANGES_REQUESTED",
+] as const;
 export const PRODUCT_OFFER_STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export const MARKETPLACE_REQUEST_KINDS = ["PRODUCT"] as const;
 export const MARKETPLACE_REQUEST_VISIBILITIES = ["OPEN_BID", "DIRECT"] as const;

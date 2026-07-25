@@ -1,13 +1,6 @@
 import { and, count, eq, isNull } from "drizzle-orm";
 
-import {
-  classifiedListings,
-  ownerProductRegistrations,
-  userSavedItems,
-  users,
-  vendors,
-  wallets,
-} from "@/config";
+import { classifiedListings, ownerProductRegistrations, userSavedItems, users, vendors, wallets } from "@/config";
 import { ErrorDefinitions, patchPayload, type AnyErrorDefinition } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { walletServiceInstance } from "@modules/wallet/wallet.service";
@@ -55,13 +48,7 @@ export class UserService {
     const [{ total }] = await this.db.instance
       .select({ total: count() })
       .from(users)
-      .where(
-        and(
-          eq(users.status, "ACTIVE"),
-          eq(users.isBanned, false),
-          isNull(users.deletedAt),
-        ),
-      );
+      .where(and(eq(users.status, "ACTIVE"), eq(users.isBanned, false), isNull(users.deletedAt)));
 
     return Number(total ?? 0);
   }
@@ -163,10 +150,7 @@ export class UserService {
     ]);
 
     const isOwnProfile = viewerId != null && viewerId === userId;
-    const isFollowing =
-      viewerId != null && !isOwnProfile
-        ? await followServiceInstance.isFollowing(viewerId, userId)
-        : false;
+    const isFollowing = viewerId != null && !isOwnProfile ? await followServiceInstance.isFollowing(viewerId, userId) : false;
 
     return {
       ...row,

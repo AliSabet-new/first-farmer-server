@@ -2,13 +2,17 @@ import { Router } from "express";
 
 import { authMiddlewareInstance, validate } from "@/core";
 
-import { businessControllerInstance } from "@modules/business/business.controller";
+import {
+  businessControllerInstance,
+  supplierTrustUpload,
+} from "@modules/business/business.controller";
 import {
   BusinessIdParamSchema,
   BusinessPublicListQuerySchema,
   BusinessSlugParamSchema,
   UpdateMyBusinessSchema,
 } from "@modules/business/business.dto";
+import { CreateSupplierTrustVerificationSchema } from "@modules/business/supplier-trust.dto";
 
 const router = Router();
 
@@ -24,6 +28,20 @@ router.patch(
   authMiddlewareInstance.authenticate,
   validate({ params: BusinessIdParamSchema, body: UpdateMyBusinessSchema }),
   businessControllerInstance.updateMineById,
+);
+router.get(
+  "/me/:id/trust-verification",
+  authMiddlewareInstance.authenticate,
+  validate({ params: BusinessIdParamSchema }),
+  businessControllerInstance.getTrustVerification,
+);
+router.post(
+  "/me/:id/trust-verification",
+  authMiddlewareInstance.authenticate,
+  validate({ params: BusinessIdParamSchema }),
+  supplierTrustUpload,
+  validate({ body: CreateSupplierTrustVerificationSchema }),
+  businessControllerInstance.createTrustVerification,
 );
 
 router.get("/", validate({ query: BusinessPublicListQuerySchema }), businessControllerInstance.listPublic);

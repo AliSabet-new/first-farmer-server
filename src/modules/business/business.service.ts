@@ -21,10 +21,7 @@ import { AppError, DBService, dbServiceInstance } from "@/core";
 import { fetchOwnerProductCoverMap } from "@modules/listing/listing-media.utils";
 import { enrichListingPromotion } from "@modules/listing-promotion/listing-promotion.utils";
 
-import type {
-  BusinessPublicListQuerySchemaType,
-  UpdateMyBusinessSchemaType,
-} from "@modules/business/business.dto";
+import type { BusinessPublicListQuerySchemaType, UpdateMyBusinessSchemaType } from "@modules/business/business.dto";
 
 export class BusinessService {
   constructor(private readonly db: DBService) {}
@@ -245,6 +242,7 @@ export class BusinessService {
         supplierCoverageNotes: businessSupplierProfiles.coverageNotes,
         supplierOfferedServices: businessSupplierProfiles.offeredServices,
         status: businessProfiles.status,
+        trustLevel: businessProfiles.trustLevel,
         createdAt: businessProfiles.createdAt,
         promotionTier: businessProfiles.promotionTier,
         promotionUntil: businessProfiles.promotionUntil,
@@ -284,10 +282,7 @@ export class BusinessService {
 
     return {
       data: rows.map((row) => {
-        const ownerDisplayName =
-          `${row.ownerFirstName ?? ""} ${row.ownerLastName ?? ""}`.trim() ||
-          row.ownerPhone ||
-          row.name;
+        const ownerDisplayName = `${row.ownerFirstName ?? ""} ${row.ownerLastName ?? ""}`.trim() || row.ownerPhone || row.name;
         const productsEntry = productsByBusiness.get(row.id);
 
         return enrichListingPromotion({
@@ -317,6 +312,7 @@ export class BusinessService {
           capacityNotes: row.supplierCapacityNotes ?? row.capacityNotes,
           coverageNotes: row.supplierCoverageNotes ?? row.coverageNotes,
           status: row.status,
+          trustLevel: row.trustLevel ?? 1,
           createdAt: row.createdAt,
           promotionTier: row.promotionTier,
           promotionUntil: row.promotionUntil,
@@ -356,22 +352,13 @@ export class BusinessService {
       .innerJoin(users, eq(businessProfiles.ownerUserId, users.id))
       .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
       .leftJoin(provinces, eq(businessProfiles.provinceId, provinces.id))
-      .where(
-        and(
-          eq(businessProfiles.slug, slug),
-          eq(businessProfiles.status, "ACTIVE"),
-          isNull(businessProfiles.deletedAt),
-        ),
-      )
+      .where(and(eq(businessProfiles.slug, slug), eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt)))
       .limit(1);
 
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
     const profile = row.profile;
-    const ownerDisplayName =
-      `${row.ownerFirstName ?? ""} ${row.ownerLastName ?? ""}`.trim() ||
-      row.ownerPhone ||
-      profile.name;
+    const ownerDisplayName = `${row.ownerFirstName ?? ""} ${row.ownerLastName ?? ""}`.trim() || row.ownerPhone || profile.name;
 
     const [types, productsEntry, stats, interestTags, recentReviews, equipmentOfferings] = await Promise.all([
       this.fetchBusinessTypes(profile.id),
@@ -480,10 +467,7 @@ export class BusinessService {
         averageScore: avg(listingReviews.score),
       })
       .from(listingReviews)
-      .innerJoin(
-        ownerProductRegistrations,
-        eq(listingReviews.entityId, ownerProductRegistrations.id),
-      )
+      .innerJoin(ownerProductRegistrations, eq(listingReviews.entityId, ownerProductRegistrations.id))
       .where(
         and(
           eq(listingReviews.entityType, "OWNER_PRODUCT"),
@@ -498,32 +482,20 @@ export class BusinessService {
     const ordersQuery = this.db.instance
       .select({ completedOrders: count() })
       .from(marketplaceOrders)
-      .where(
-        and(
-          eq(marketplaceOrders.businessId, businessId),
-          inArray(marketplaceOrders.status, ["CONFIRMED", "COMPLETED"]),
-        ),
-      );
+      .where(and(eq(marketplaceOrders.businessId, businessId), inArray(marketplaceOrders.status, ["CONFIRMED", "COMPLETED"])));
 
     const viewsQuery = this.db.instance
       .select({ totalViews: sql<number>`COALESCE(SUM(${ownerProductRegistrations.viewCount}), 0)` })
       .from(ownerProductRegistrations)
       .where(activeProductFilter);
 
-    const [[reviewRow], [orderRow], [viewsRow]] = await Promise.all([
-      reviewsQuery,
-      ordersQuery,
-      viewsQuery,
-    ]);
+    const [[reviewRow], [orderRow], [viewsRow]] = await Promise.all([reviewsQuery, ordersQuery, viewsQuery]);
 
     const averageScoreRaw = reviewRow?.averageScore != null ? Number(reviewRow.averageScore) : null;
 
     return {
       reviewsCount: reviewRow?.reviewsCount ?? 0,
-      averageScore:
-        averageScoreRaw != null && Number.isFinite(averageScoreRaw)
-          ? Math.round(averageScoreRaw * 10) / 10
-          : null,
+      averageScore: averageScoreRaw != null && Number.isFinite(averageScoreRaw) ? Math.round(averageScoreRaw * 10) / 10 : null,
       completedOrders: orderRow?.completedOrders ?? 0,
       totalViews: Number(viewsRow?.totalViews ?? 0),
     };
@@ -566,10 +538,7 @@ export class BusinessService {
         reviewerLastName: users.lastName,
       })
       .from(listingReviews)
-      .innerJoin(
-        ownerProductRegistrations,
-        eq(listingReviews.entityId, ownerProductRegistrations.id),
-      )
+      .innerJoin(ownerProductRegistrations, eq(listingReviews.entityId, ownerProductRegistrations.id))
       .innerJoin(users, eq(users.id, listingReviews.userId))
       .where(
         and(
@@ -591,8 +560,7 @@ export class BusinessService {
       createdAt: row.createdAt,
       productId: row.productId,
       productTitle: row.productTitle,
-      reviewerName:
-        `${row.reviewerFirstName ?? ""} ${row.reviewerLastName ?? ""}`.trim() || "کاربر میدان",
+      reviewerName: `${row.reviewerFirstName ?? ""} ${row.reviewerLastName ?? ""}`.trim() || "کاربر میدان",
     }));
   }
 
@@ -727,10 +695,7 @@ export class BusinessService {
           isNull(ownerProductRegistrations.deletedAt),
           includePending
             ? undefined
-            : and(
-                eq(ownerProductRegistrations.status, "ACTIVE"),
-                eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
-              ),
+            : and(eq(ownerProductRegistrations.status, "ACTIVE"), eq(ownerProductRegistrations.approvalStatus, "APPROVED")),
         ),
       );
 
@@ -750,9 +715,7 @@ export class BusinessService {
       })
       .from(ownerProductRegistrations)
       .leftJoin(cities, eq(ownerProductRegistrations.cityId, cities.id))
-      .where(
-        and(eq(ownerProductRegistrations.businessId, businessId), isNull(ownerProductRegistrations.deletedAt)),
-      )
+      .where(and(eq(ownerProductRegistrations.businessId, businessId), isNull(ownerProductRegistrations.deletedAt)))
       .orderBy(desc(ownerProductRegistrations.createdAt))
       .limit(50);
 
@@ -776,18 +739,10 @@ export class BusinessService {
   private async fetchLocationNames(provinceId: number | null, cityId: number | null) {
     const [[city], [province]] = await Promise.all([
       cityId
-        ? this.db.instance
-            .select({ name: cities.name })
-            .from(cities)
-            .where(eq(cities.id, cityId))
-            .limit(1)
+        ? this.db.instance.select({ name: cities.name }).from(cities).where(eq(cities.id, cityId)).limit(1)
         : Promise.resolve([] as Array<{ name: string }>),
       provinceId
-        ? this.db.instance
-            .select({ name: provinces.name })
-            .from(provinces)
-            .where(eq(provinces.id, provinceId))
-            .limit(1)
+        ? this.db.instance.select({ name: provinces.name }).from(provinces).where(eq(provinces.id, provinceId)).limit(1)
         : Promise.resolve([] as Array<{ name: string }>),
     ]);
 
@@ -830,10 +785,7 @@ export class BusinessService {
           eq(ownerProductRegistrations.status, "ACTIVE"),
           eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
           isNull(ownerProductRegistrations.deletedAt),
-          or(
-            isNull(ownerProductRegistrations.publishedAt),
-            lte(ownerProductRegistrations.publishedAt, new Date()),
-          ),
+          or(isNull(ownerProductRegistrations.publishedAt), lte(ownerProductRegistrations.publishedAt, new Date())),
         ),
       )
       .orderBy(desc(ownerProductRegistrations.publishedAt));
@@ -878,11 +830,7 @@ export class BusinessService {
       .select()
       .from(businessProfiles)
       .where(
-        and(
-          eq(businessProfiles.id, businessId),
-          eq(businessProfiles.ownerUserId, userId),
-          isNull(businessProfiles.deletedAt),
-        ),
+        and(eq(businessProfiles.id, businessId), eq(businessProfiles.ownerUserId, userId), isNull(businessProfiles.deletedAt)),
       )
       .limit(1);
 

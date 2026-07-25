@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 
 import { articleTags, articles, tags, videoTags, videos } from "@/config";
 import type { DbOrTx } from "@/common/types/db.types";
@@ -12,7 +12,7 @@ export class TagService {
   constructor(private readonly db: DBService) {}
 
   async listContentTags(search?: string) {
-    return this.db.instance
+    const baseTags = await this.db.instance
       .select({ id: tags.id, name: tags.name, slug: tags.slug })
       .from(tags)
       .where(
@@ -25,6 +25,46 @@ export class TagService {
       )
       .orderBy(asc(tags.name))
       .limit(100);
+
+    if (baseTags.length === 0) return [];
+
+    const tagIds = baseTags.map((tag) => tag.id);
+    const linked = await this.db.instance
+      .select({
+        tagId: articleTags.tagId,
+        coverImagePath: articles.coverImagePath,
+        publishedAt: articles.publishedAt,
+        createdAt: articles.createdAt,
+      })
+      .from(articleTags)
+      .innerJoin(articles, eq(articles.id, articleTags.articleId))
+      .where(
+        and(
+          inArray(articleTags.tagId, tagIds),
+          eq(articles.status, "PUBLISHED"),
+          eq(articles.approvalStatus, "APPROVED"),
+          isNull(articles.deletedAt),
+        ),
+      )
+      .orderBy(sql`COALESCE(${articles.publishedAt}, ${articles.createdAt}) DESC`);
+
+    const coverByTag = new Map<number, string>();
+    const countByTag = new Map<number, number>();
+    for (const row of linked) {
+      countByTag.set(row.tagId, (countByTag.get(row.tagId) ?? 0) + 1);
+      const cover = row.coverImagePath?.trim();
+      if (cover && !coverByTag.has(row.tagId)) {
+        coverByTag.set(row.tagId, cover);
+      }
+    }
+
+    return baseTags.map((tag) => ({
+      id: tag.id,
+      name: tag.name,
+      slug: tag.slug,
+      postCount: countByTag.get(tag.id) ?? 0,
+      coverImagePath: coverByTag.get(tag.id) ?? null,
+    }));
   }
 
   async createContentTag(name: string, slug?: string) {

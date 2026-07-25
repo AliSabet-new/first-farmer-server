@@ -23,16 +23,8 @@ import type {
   AdminSupplierApplicationListQueryType,
   AdminSupplierApplicationReviewBodyType,
 } from "@modules/admin/supplier-applications/admin-supplier-application.dto";
-import {
-  businessTypeSlugForKind,
-  equipmentCapabilitiesForKind,
-  type BusinessKind,
-} from "@modules/business/business-kind.utils";
-import {
-  parseActivityScopes,
-  parseIdArray,
-  parseSupplierRoles,
-} from "@modules/supplier-application/supplier-application.utils";
+import { businessTypeSlugForKind, equipmentCapabilitiesForKind, type BusinessKind } from "@modules/business/business-kind.utils";
+import { parseActivityScopes, parseIdArray, parseSupplierRoles } from "@modules/supplier-application/supplier-application.utils";
 
 const SORT_MAP: Record<string, AnyColumn> = {
   createdAt: supplierApplications.createdAt,
@@ -148,10 +140,7 @@ export class AdminSupplierApplicationService {
 
       void notificationServiceInstance.createForUser(application.userId, {
         type: "BUSINESS_APPROVAL",
-        title:
-          data.status === "CHANGES_REQUESTED"
-            ? "درخواست تأمین‌کننده نیاز به اصلاح دارد"
-            : "درخواست تامین‌کننده رد شد",
+        title: data.status === "CHANGES_REQUESTED" ? "درخواست تأمین‌کننده نیاز به اصلاح دارد" : "درخواست تامین‌کننده رد شد",
         message:
           data.status === "CHANGES_REQUESTED"
             ? `درخواست «${application.displayName}» نیاز به اصلاح دارد.\nتوضیح: ${data.rejectReason!.trim()}`
@@ -204,10 +193,7 @@ export class AdminSupplierApplicationService {
         .where(eq(users.id, application.userId))
         .limit(1);
 
-      const ownerName =
-        `${owner?.firstName ?? ""} ${owner?.lastName ?? ""}`.trim() ||
-        owner?.phone ||
-        application.displayName;
+      const ownerName = `${owner?.firstName ?? ""} ${owner?.lastName ?? ""}`.trim() || owner?.phone || application.displayName;
 
       const kind = (application.applicationCategory ?? "SUPPLIER") as BusinessKind;
 
@@ -225,10 +211,7 @@ export class AdminSupplierApplicationService {
         .limit(1);
 
       if (existingKind) {
-        throw createErrorWithMessage(
-          Errors.Conflict,
-          "برای این نوع خدمت قبلاً یک کسب‌وکار فعال دارید.",
-        );
+        throw createErrorWithMessage(Errors.Conflict, "برای این نوع خدمت قبلاً یک کسب‌وکار فعال دارید.");
       }
 
       const equipmentCapabilities = equipmentCapabilitiesForKind(kind);
@@ -264,6 +247,7 @@ export class AdminSupplierApplicationService {
           capacityNotes: application.capacityNotes,
           coverageNotes: application.coverageNotes,
           status: "ACTIVE",
+          trustLevel: 1,
           sourceApplicationId: id,
         })
         .$returningId();
@@ -316,11 +300,7 @@ export class AdminSupplierApplicationService {
         typeId,
       });
 
-      const [user] = await tx
-        .select({ role: users.role })
-        .from(users)
-        .where(eq(users.id, application.userId))
-        .limit(1);
+      const [user] = await tx.select({ role: users.role }).from(users).where(eq(users.id, application.userId)).limit(1);
 
       if (user && user.role !== "ADMIN" && user.role !== "SUPER_ADMIN") {
         await tx.update(users).set({ role: "SERVICE_PROVIDER" }).where(eq(users.id, application.userId));
@@ -369,11 +349,7 @@ export class AdminSupplierApplicationService {
   }
 
   private async getBusinessTypeId(tx: DbOrTx, slug: string) {
-    const [type] = await tx
-      .select({ id: businessTypes.id })
-      .from(businessTypes)
-      .where(eq(businessTypes.slug, slug))
-      .limit(1);
+    const [type] = await tx.select({ id: businessTypes.id }).from(businessTypes).where(eq(businessTypes.slug, slug)).limit(1);
 
     if (!type) {
       throw createErrorWithMessage(Errors.Internal, `نوع کسب‌وکار «${slug}» در سیستم یافت نشد.`);
@@ -387,17 +363,12 @@ export class AdminSupplierApplicationService {
 
     return and(
       status ? eq(supplierApplications.status, status) : undefined,
-      applicationCategory
-        ? eq(supplierApplications.applicationCategory, applicationCategory)
-        : undefined,
+      applicationCategory ? eq(supplierApplications.applicationCategory, applicationCategory) : undefined,
       equipmentKind
         ? sql`JSON_CONTAINS(COALESCE(${supplierApplications.equipmentCapabilities}, JSON_ARRAY()), ${`"${equipmentKind}"`})`
         : undefined,
       search
-        ? or(
-            like(supplierApplications.displayName, `%${search}%`),
-            like(supplierApplications.contactPhone, `%${search}%`),
-          )
+        ? or(like(supplierApplications.displayName, `%${search}%`), like(supplierApplications.contactPhone, `%${search}%`))
         : undefined,
     );
   }

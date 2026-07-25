@@ -1,5 +1,5 @@
 /**
- * Idempotent demo seed for /blog magazine: tags + published articles.
+ * Idempotent demo seed for /blog explore: tags + published articles.
  * Run from server/: bun scripts/seed-blog-sample.ts
  */
 import { and, eq, inArray, like } from "drizzle-orm";
@@ -29,6 +29,12 @@ const sampleTags = [
   { name: "تجربه", slug: "tajrobe" },
   { name: "تحلیل بازار", slug: "tahlil-bazar" },
   { name: "رویداد", slug: "rooydad" },
+  { name: "باغداری", slug: "baghdari" },
+  { name: "زراعت", slug: "zeraat" },
+  { name: "دام و طیور", slug: "dam-toyur" },
+  { name: "نهاده‌ها", slug: "nehadeh" },
+  { name: "تجهیزات", slug: "tajhizats" },
+  { name: "هواشناسی", slug: "havashenasi" },
 ] as const;
 
 type SampleTagSlug = (typeof sampleTags)[number]["slug"];
@@ -50,7 +56,7 @@ const samplePosts: Array<{
     views: 640,
     blogPriority: 2,
     kind: "NEWS",
-    tagSlugs: ["khabar"],
+    tagSlugs: ["khabar", "havashenasi"],
     excerpt: "سامانه بارشی جدید طی ۴۸ ساعت آینده وارد استان‌های جنوبی می‌شود.",
   },
   {
@@ -60,7 +66,7 @@ const samplePosts: Array<{
     views: 410,
     blogPriority: 1,
     kind: "ARTICLE",
-    tagSlugs: ["amoozeshi"],
+    tagSlugs: ["amoozeshi", "baghdari"],
     excerpt: "گام‌به‌گام هرس زمستانه برای افزایش باردهی باغ پسته.",
   },
   {
@@ -70,7 +76,7 @@ const samplePosts: Array<{
     views: 890,
     blogPriority: 1,
     kind: "ARTICLE",
-    tagSlugs: ["video", "amoozeshi"],
+    tagSlugs: ["video", "tajhizats", "amoozeshi"],
     excerpt: "نمایش عملی سم‌پاشی مزارع وسیع با پهپادهای کشاورزی.",
   },
   {
@@ -80,7 +86,7 @@ const samplePosts: Array<{
     views: 305,
     blogPriority: 1,
     kind: "ARTICLE",
-    tagSlugs: ["tajrobe"],
+    tagSlugs: ["tajrobe", "zeraat"],
     excerpt: "نتایج یک فصل کشت خیار گلخانه‌ای در استان اصفهان.",
   },
   {
@@ -100,7 +106,7 @@ const samplePosts: Array<{
     views: 275,
     blogPriority: null,
     kind: "ARTICLE",
-    tagSlugs: ["amoozeshi"],
+    tagSlugs: ["amoozeshi", "zeraat"],
     excerpt: "نکات اجرایی برای کاهش مصرف آب و افزایش راندمان.",
   },
   {
@@ -110,7 +116,7 @@ const samplePosts: Array<{
     views: 198,
     blogPriority: null,
     kind: "NEWS",
-    tagSlugs: ["rooydad", "khabar"],
+    tagSlugs: ["rooydad", "tajhizats"],
     excerpt: "زمان‌بندی و غرفه‌های ویژه رویداد ماشین‌آلات کشاورزی.",
   },
   {
@@ -120,7 +126,7 @@ const samplePosts: Array<{
     views: 710,
     blogPriority: null,
     kind: "ARTICLE",
-    tagSlugs: ["video"],
+    tagSlugs: ["video", "zeraat"],
     excerpt: "مقایسه روش‌های سنتی و مکانیزه در برداشت گندم.",
   },
   {
@@ -130,7 +136,7 @@ const samplePosts: Array<{
     views: 233,
     blogPriority: null,
     kind: "ARTICLE",
-    tagSlugs: ["tahlil-bazar"],
+    tagSlugs: ["tahlil-bazar", "baghdari"],
     excerpt: "عوامل مؤثر بر قیمت توافقی پسته در بازار صادراتی.",
   },
   {
@@ -140,8 +146,48 @@ const samplePosts: Array<{
     views: 156,
     blogPriority: null,
     kind: "ARTICLE",
-    tagSlugs: ["tajrobe", "amoozeshi"],
+    tagSlugs: ["tajrobe", "nehadeh", "baghdari"],
     excerpt: "نتیجه آزمایش کودهای آلی در افزایش کیفیت میوه.",
+  },
+  {
+    title: `${SAMPLE_TITLE_PREFIX} راهنمای انتخاب خوراک دام`,
+    slug: "seed-blog-livestock-feed",
+    cover: "https://picsum.photos/seed/blog-livestock/800/490",
+    views: 188,
+    blogPriority: null,
+    kind: "ARTICLE",
+    tagSlugs: ["dam-toyur", "nehadeh", "amoozeshi"],
+    excerpt: "ترکیب مناسب خوراک برای افزایش بهره‌وری گله.",
+  },
+  {
+    title: `${SAMPLE_TITLE_PREFIX} پیش‌بینی بارش هفته آینده`,
+    slug: "seed-blog-rain-forecast",
+    cover: "https://picsum.photos/seed/blog-rain/900/560",
+    views: 420,
+    blogPriority: null,
+    kind: "NEWS",
+    tagSlugs: ["havashenasi", "khabar"],
+    excerpt: "نقشه بارش و توصیه‌های زراعی برای هفته پیش رو.",
+  },
+  {
+    title: `${SAMPLE_TITLE_PREFIX} معرفی بذرهای مقاوم به خشکی`,
+    slug: "seed-blog-drought-seeds",
+    cover: "https://picsum.photos/seed/blog-seeds/800/490",
+    views: 260,
+    blogPriority: null,
+    kind: "ARTICLE",
+    tagSlugs: ["nehadeh", "zeraat"],
+    excerpt: "گزینه‌های بذر مناسب اقلیم‌های کم‌آب.",
+  },
+  {
+    title: `${SAMPLE_TITLE_PREFIX} نگهداری کمباین قبل از فصل`,
+    slug: "seed-blog-combine-care",
+    cover: "https://picsum.photos/seed/blog-combine/800/490",
+    views: 145,
+    blogPriority: null,
+    kind: "ARTICLE",
+    tagSlugs: ["tajhizats", "amoozeshi"],
+    excerpt: "چک‌لیست سرویس دوره‌ای کمباین برای شروع فصل.",
   },
 ];
 
