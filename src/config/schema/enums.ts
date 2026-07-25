@@ -158,8 +158,23 @@ export const SUPPLIER_ACTIVITY_SCOPES = ["BUY", "SELL", "BUY_SELL", "EXPORT", "I
 export const SUPPLIER_CAPACITY_UNITS = ["KG", "TON"] as const;
 export const SUPPLIER_CAPACITY_PERIODS = ["DAY", "WEEK", "MONTH", "YEAR"] as const;
 
-export const SUPPLIER_TRUST_LEVELS = [1, 2, 3] as const;
+/**
+ * Supplier trust ladder (product suppliers only):
+ * 1 = base supplier after apply approval (no badge)
+ * 2 = specialty + docs approved (green)
+ * 3 = advanced identity KYC (blue)
+ * 4 = curated featured / منتخب (gold)
+ */
+export const SUPPLIER_TRUST_LEVELS = [1, 2, 3, 4] as const;
+export const SUPPLIER_TRUST_VERIFICATION_KINDS = ["SPECIALTY", "IDENTITY", "FEATURED"] as const;
 export const SUPPLIER_TRUST_VERIFICATION_STATUSES = [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "CHANGES_REQUESTED",
+] as const;
+export const SUPPLIER_SPECIALTY_REVIEW_STATUSES = [
+  "NONE",
   "PENDING",
   "APPROVED",
   "REJECTED",

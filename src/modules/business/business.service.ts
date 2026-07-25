@@ -263,6 +263,7 @@ export class BusinessService {
       .leftJoin(businessSupplierProfiles, eq(businessSupplierProfiles.businessId, businessProfiles.id))
       .where(where)
       .orderBy(
+        desc(businessProfiles.trustLevel),
         desc(sql`COALESCE(${businessProfiles.publishedAt}, ${businessProfiles.createdAt})`),
         desc(businessProfiles.promotionTier),
         desc(businessProfiles.id),

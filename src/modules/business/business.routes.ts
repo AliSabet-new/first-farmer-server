@@ -12,7 +12,11 @@ import {
   BusinessSlugParamSchema,
   UpdateMyBusinessSchema,
 } from "@modules/business/business.dto";
-import { CreateSupplierTrustVerificationSchema } from "@modules/business/supplier-trust.dto";
+import {
+  CreateFeaturedTrustRequestSchema,
+  CreateIdentityTrustVerificationSchema,
+  CreateSpecialtyTrustVerificationSchema,
+} from "@modules/business/supplier-trust.dto";
 
 const router = Router();
 
@@ -29,6 +33,13 @@ router.patch(
   validate({ params: BusinessIdParamSchema, body: UpdateMyBusinessSchema }),
   businessControllerInstance.updateMineById,
 );
+
+router.get(
+  "/me/:id/trust",
+  authMiddlewareInstance.authenticate,
+  validate({ params: BusinessIdParamSchema }),
+  businessControllerInstance.getTrustSummary,
+);
 router.get(
   "/me/:id/trust-verification",
   authMiddlewareInstance.authenticate,
@@ -36,12 +47,26 @@ router.get(
   businessControllerInstance.getTrustVerification,
 );
 router.post(
+  "/me/:id/specialty-verification",
+  authMiddlewareInstance.authenticate,
+  validate({ params: BusinessIdParamSchema }),
+  supplierTrustUpload,
+  validate({ body: CreateSpecialtyTrustVerificationSchema }),
+  businessControllerInstance.createSpecialtyVerification,
+);
+router.post(
   "/me/:id/trust-verification",
   authMiddlewareInstance.authenticate,
   validate({ params: BusinessIdParamSchema }),
   supplierTrustUpload,
-  validate({ body: CreateSupplierTrustVerificationSchema }),
+  validate({ body: CreateIdentityTrustVerificationSchema }),
   businessControllerInstance.createTrustVerification,
+);
+router.post(
+  "/me/:id/featured-request",
+  authMiddlewareInstance.authenticate,
+  validate({ params: BusinessIdParamSchema, body: CreateFeaturedTrustRequestSchema }),
+  businessControllerInstance.createFeaturedRequest,
 );
 
 router.get("/", validate({ query: BusinessPublicListQuerySchema }), businessControllerInstance.listPublic);

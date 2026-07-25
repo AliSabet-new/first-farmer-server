@@ -5,6 +5,7 @@ import { validate } from "@/core";
 import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
 import { adminSupplierTrustController } from "@modules/admin/supplier-trust/admin-supplier-trust.controller";
 import {
+  AdminSetBusinessTrustLevelBody,
   AdminSupplierTrustListQuery,
   AdminSupplierTrustReviewBody,
 } from "@modules/business/supplier-trust.dto";
@@ -17,6 +18,11 @@ router.patch(
   "/:id",
   validate({ params: AdminIntIdParamSchema, body: AdminSupplierTrustReviewBody }),
   adminSupplierTrustController.review,
+);
+router.patch(
+  "/business/:id/level",
+  validate({ params: AdminIntIdParamSchema, body: AdminSetBusinessTrustLevelBody }),
+  adminSupplierTrustController.setBusinessLevel,
 );
 
 export { router as adminSupplierTrustRoutes };

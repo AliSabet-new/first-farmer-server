@@ -134,6 +134,13 @@
       "when": 1784515000000,
       "tag": "0018_supplier_trust_photo_national_id",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "5",
+      "when": 1784516000000,
+      "tag": "0019_supplier_trust_lifecycle",
+      "breakpoints": true
     }
   ]
 }

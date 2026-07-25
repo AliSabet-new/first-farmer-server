@@ -85,6 +85,8 @@ import {
   SUPPLIER_CAPACITY_UNITS,
   SUPPLIER_CAPACITY_PERIODS,
   SUPPLIER_TRUST_VERIFICATION_STATUSES,
+  SUPPLIER_TRUST_VERIFICATION_KINDS,
+  SUPPLIER_SPECIALTY_REVIEW_STATUSES,
   PRODUCT_OFFER_STATUSES,
   MARKETPLACE_REQUEST_KINDS,
   MARKETPLACE_REQUEST_VISIBILITIES,
@@ -1716,11 +1718,18 @@ export const businessSupplierProfiles = mysqlTable("business_supplier_profiles",
     .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number; kind?: string }>>()
     .default([]),
   specialtyCompletedAt: timestamp("specialty_completed_at", { fsp: 3, mode: "date" }),
+  specialtyReviewStatus: mysqlEnum("specialty_review_status", SUPPLIER_SPECIALTY_REVIEW_STATUSES)
+    .notNull()
+    .default("NONE"),
+  specialtyRejectReason: text("specialty_reject_reason"),
   createdAt: createdAtCol(),
   updatedAt: updatedAtCol(),
 });
 
-/** Optional Level-2+ identity verification for approved product suppliers. */
+/**
+ * Trust upgrade requests:
+ * SPECIALTY → target 2 (green), IDENTITY → target 3 (blue), FEATURED → target 4 (gold nomination)
+ */
 export const supplierTrustVerifications = mysqlTable(
   "supplier_trust_verifications",
   {
@@ -1732,10 +1741,12 @@ export const supplierTrustVerifications = mysqlTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
     status: mysqlEnum("status", SUPPLIER_TRUST_VERIFICATION_STATUSES).notNull().default("PENDING"),
-    targetLevel: tinyint("target_level", { unsigned: true }).notNull().default(2),
+    kind: mysqlEnum("kind", SUPPLIER_TRUST_VERIFICATION_KINDS).notNull().default("IDENTITY"),
+    targetLevel: tinyint("target_level", { unsigned: true }).notNull().default(3),
     nationalId: varchar("national_id", { length: 10 }),
+    payload: json("payload").$type<Record<string, unknown> | null>(),
     documents: json("documents")
-      .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number }>>()
+      .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number; kind?: string }>>()
       .notNull()
       .default([]),
     videoPath: varchar("video_path", { length: 512 }),
@@ -1752,6 +1763,7 @@ export const supplierTrustVerifications = mysqlTable(
     index("ix_stv_business").on(t.businessId),
     index("ix_stv_user_status").on(t.userId, t.status),
     index("ix_stv_status_created").on(t.status, t.createdAt),
+    index("ix_stv_kind_status").on(t.kind, t.status),
   ],
 );
 

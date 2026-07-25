@@ -3,6 +3,7 @@ import type { AnyColumn } from "drizzle-orm";
 
 import {
   businessProfiles,
+  businessSupplierProfiles,
   supplierTrustVerifications,
   users,
 } from "@/config";
@@ -13,17 +14,20 @@ import { AppError, DBService, dbServiceInstance } from "@/core";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { AdminUtils } from "@modules/admin/admin.utils";
 
+import {
+  TRUST_LEVEL,
+  TRUST_LEVEL_LABELS,
+  toDocEntries,
+  type DocEntry,
+  type TrustLevel,
+} from "@modules/business/supplier-trust.constants";
 import type {
+  AdminSetBusinessTrustLevelBodyType,
   AdminSupplierTrustListQueryType,
   AdminSupplierTrustReviewBodyType,
+  CreateFeaturedTrustRequestSchemaType,
+  CreateSpecialtyTrustVerificationSchemaType,
 } from "@modules/business/supplier-trust.dto";
-
-type DocEntry = {
-  path: string;
-  originalName?: string;
-  mimeType?: string;
-  size?: number;
-};
 
 const SORT_MAP: Record<string, AnyColumn> = {
   createdAt: supplierTrustVerifications.createdAt,
@@ -31,13 +35,14 @@ const SORT_MAP: Record<string, AnyColumn> = {
   status: supplierTrustVerifications.status,
 };
 
+type VerificationKind = "SPECIALTY" | "IDENTITY" | "FEATURED";
+
 export class SupplierTrustService {
   constructor(private readonly db: DBService) {}
 
-  async getMineForBusiness(userId: number, businessId: number) {
-    await this.assertOwnedSupplierBusiness(userId, businessId);
-
-    const [row] = await this.db.instance
+  async getMineSummary(userId: number, businessId: number) {
+    const business = await this.assertOwnedSupplierBusiness(userId, businessId);
+    const rows = await this.db.instance
       .select()
       .from(supplierTrustVerifications)
       .where(
@@ -46,54 +51,146 @@ export class SupplierTrustService {
           eq(supplierTrustVerifications.userId, userId),
         ),
       )
-      .orderBy(desc(supplierTrustVerifications.createdAt))
+      .orderBy(desc(supplierTrustVerifications.createdAt));
+
+    const latestByKind = (kind: VerificationKind) => {
+      const row = rows.find((item) => item.kind === kind);
+      return row ? this.serialize(row) : null;
+    };
+
+    const [supplierExt] = await this.db.instance
+      .select()
+      .from(businessSupplierProfiles)
+      .where(eq(businessSupplierProfiles.businessId, businessId))
       .limit(1);
 
-    if (!row) return null;
-    return this.serialize(row);
+    const level = (business.trustLevel ?? TRUST_LEVEL.BASE) as TrustLevel;
+
+    return {
+      trustLevel: level,
+      trustLabel: TRUST_LEVEL_LABELS[level] ?? TRUST_LEVEL_LABELS[1],
+      specialtyReviewStatus: supplierExt?.specialtyReviewStatus ?? "NONE",
+      specialtyRejectReason: supplierExt?.specialtyRejectReason ?? null,
+      specialtyCompletedAt: supplierExt?.specialtyCompletedAt ?? null,
+      specialty: latestByKind("SPECIALTY"),
+      identity: latestByKind("IDENTITY"),
+      featured: latestByKind("FEATURED"),
+      nextStep: this.resolveNextStep(level, {
+        specialty: latestByKind("SPECIALTY"),
+        identity: latestByKind("IDENTITY"),
+        featured: latestByKind("FEATURED"),
+      }),
+    };
   }
 
-  async createForBusiness(
+  /** @deprecated prefer getMineSummary — returns latest identity/specialty for compat */
+  async getMineForBusiness(userId: number, businessId: number) {
+    const summary = await this.getMineSummary(userId, businessId);
+    return summary.identity ?? summary.specialty ?? null;
+  }
+
+  async createSpecialty(
+    userId: number,
+    businessId: number,
+    body: CreateSpecialtyTrustVerificationSchemaType,
+    documentFiles: UploadedFileDetails[] = [],
+  ) {
+    const business = await this.assertOwnedSupplierBusiness(userId, businessId);
+    if (business.status !== "ACTIVE") {
+      throw new AppError("فقط کسب‌وکار فعال می‌تواند اطلاعات تخصصی ارسال کند.", 400);
+    }
+    const level = business.trustLevel ?? TRUST_LEVEL.BASE;
+    if (level >= TRUST_LEVEL.VERIFIED) {
+      throw new AppError("این کسب‌وکار قبلاً نشان تأیید سبز را دریافت کرده است.", 409);
+    }
+
+    await this.assertNoBlockingRequest(businessId, "SPECIALTY");
+
+    const documents = toDocEntries(documentFiles, body.documentKinds);
+    const payload = {
+      specialtyProfile: body.specialtyProfile ?? {},
+      offeredServices: body.offeredServices ?? [],
+      social: body.social ?? {},
+    };
+
+    const [inserted] = await this.db.instance.transaction(async (tx) => {
+      await tx
+        .update(businessSupplierProfiles)
+        .set({
+          specialtyProfile: payload.specialtyProfile,
+          offeredServices: payload.offeredServices,
+          specialtyDocuments: documents,
+          specialtyReviewStatus: "PENDING",
+          specialtyRejectReason: null,
+        })
+        .where(eq(businessSupplierProfiles.businessId, businessId));
+
+      return tx
+        .insert(supplierTrustVerifications)
+        .values({
+          businessId,
+          userId,
+          status: "PENDING",
+          kind: "SPECIALTY",
+          targetLevel: TRUST_LEVEL.VERIFIED,
+          payload,
+          documents,
+          nationalId: null,
+          videoPath: null,
+        })
+        .$returningId();
+    });
+
+    return this.findById(inserted.id);
+  }
+
+  async createIdentity(
     userId: number,
     businessId: number,
     nationalId: string,
-    photoFile?: UploadedFileDetails | null,
+    files: {
+      idCard?: UploadedFileDetails | null;
+      selfie?: UploadedFileDetails | null;
+      /** @deprecated single photo fallback */
+      photo?: UploadedFileDetails | null;
+      extraDocs?: UploadedFileDetails[];
+      extraKinds?: string[];
+    },
   ) {
     const business = await this.assertOwnedSupplierBusiness(userId, businessId);
-
     if (business.status !== "ACTIVE") {
-      throw new AppError("فقط کسب‌وکار فعال می‌تواند درخواست ارتقا اعتماد بدهد.", 400);
+      throw new AppError("فقط کسب‌وکار فعال می‌تواند درخواست احراز هویت بدهد.", 400);
     }
-    if ((business.trustLevel ?? 1) >= 2) {
-      throw new AppError("این کسب‌وکار قبلاً به سطح ۲ رسیده است.", 409);
+    const level = business.trustLevel ?? TRUST_LEVEL.BASE;
+    if (level < TRUST_LEVEL.VERIFIED) {
+      throw new AppError("ابتدا باید پروفایل تخصصی تأیید شود (نشان سبز).", 400);
     }
-
-    const [blocking] = await this.db.instance
-      .select({ id: supplierTrustVerifications.id })
-      .from(supplierTrustVerifications)
-      .where(
-        and(
-          eq(supplierTrustVerifications.businessId, businessId),
-          inArray(supplierTrustVerifications.status, ["PENDING", "APPROVED"]),
-        ),
-      )
-      .limit(1);
-
-    if (blocking) {
-      throw new AppError("یک درخواست احراز هویت در جریان یا تأیید شده دارید.", 409);
+    if (level >= TRUST_LEVEL.ACTIVE) {
+      throw new AppError("این کسب‌وکار قبلاً به سطح تأمین‌کننده فعال رسیده است.", 409);
     }
 
-    if (!photoFile) {
-      throw new AppError("عکس کارت ملی یا چهره الزامی است.", 400);
+    await this.assertNoBlockingRequest(businessId, "IDENTITY");
+
+    const idCard = files.idCard ?? files.photo ?? null;
+    const selfie = files.selfie ?? null;
+    if (!idCard) {
+      throw new AppError("تصویر کارت ملی الزامی است.", 400);
+    }
+    if (!selfie && !files.photo) {
+      // Legacy clients may send only one photo; require selfie for new flow.
+      throw new AppError("تصویر سلفی الزامی است.", 400);
+    }
+
+    const coreFiles: UploadedFileDetails[] = [idCard];
+    const coreKinds: string[] = ["ID_CARD"];
+    if (selfie) {
+      coreFiles.push(selfie);
+      coreKinds.push("SELFIE");
     }
 
     const documents = [
-      {
-        path: photoFile.path,
-        originalName: photoFile.originalname,
-        mimeType: photoFile.mimetype,
-        size: photoFile.size,
-      },
+      ...toDocEntries(coreFiles, coreKinds),
+      ...toDocEntries(files.extraDocs ?? [], files.extraKinds),
     ];
 
     const [inserted] = await this.db.instance
@@ -102,9 +199,58 @@ export class SupplierTrustService {
         businessId,
         userId,
         status: "PENDING",
-        targetLevel: 2,
+        kind: "IDENTITY",
+        targetLevel: TRUST_LEVEL.ACTIVE,
         nationalId,
         documents,
+        payload: null,
+        videoPath: null,
+      })
+      .$returningId();
+
+    return this.findById(inserted.id);
+  }
+
+  /** @deprecated alias */
+  async createForBusiness(
+    userId: number,
+    businessId: number,
+    nationalId: string,
+    photoFile?: UploadedFileDetails | null,
+  ) {
+    return this.createIdentity(userId, businessId, nationalId, { photo: photoFile });
+  }
+
+  async createFeaturedRequest(
+    userId: number,
+    businessId: number,
+    body: CreateFeaturedTrustRequestSchemaType,
+  ) {
+    const business = await this.assertOwnedSupplierBusiness(userId, businessId);
+    if (business.status !== "ACTIVE") {
+      throw new AppError("فقط کسب‌وکار فعال می‌تواند درخواست منتخب بدهد.", 400);
+    }
+    const level = business.trustLevel ?? TRUST_LEVEL.BASE;
+    if (level < TRUST_LEVEL.ACTIVE) {
+      throw new AppError("ابتدا باید احراز هویت پیشرفته (نشان آبی) تکمیل شود.", 400);
+    }
+    if (level >= TRUST_LEVEL.FEATURED) {
+      throw new AppError("این کسب‌وکار هم‌اکنون منتخب اول کشاورز است.", 409);
+    }
+
+    await this.assertNoBlockingRequest(businessId, "FEATURED");
+
+    const [inserted] = await this.db.instance
+      .insert(supplierTrustVerifications)
+      .values({
+        businessId,
+        userId,
+        status: "PENDING",
+        kind: "FEATURED",
+        targetLevel: TRUST_LEVEL.FEATURED,
+        payload: { note: body.note ?? null },
+        documents: [],
+        nationalId: null,
         videoPath: null,
       })
       .$returningId();
@@ -113,9 +259,10 @@ export class SupplierTrustService {
   }
 
   async adminFind(query: AdminSupplierTrustListQueryType) {
-    const { page, limit, sort, order, status, search } = query;
+    const { page, limit, sort, order, status, kind, search } = query;
     const where = and(
       status ? eq(supplierTrustVerifications.status, status) : undefined,
+      kind ? eq(supplierTrustVerifications.kind, kind) : undefined,
       search
         ? or(
             like(businessProfiles.name, `%${search}%`),
@@ -134,6 +281,7 @@ export class SupplierTrustService {
           businessId: supplierTrustVerifications.businessId,
           userId: supplierTrustVerifications.userId,
           status: supplierTrustVerifications.status,
+          kind: supplierTrustVerifications.kind,
           targetLevel: supplierTrustVerifications.targetLevel,
           nationalId: supplierTrustVerifications.nationalId,
           rejectReason: supplierTrustVerifications.rejectReason,
@@ -164,6 +312,7 @@ export class SupplierTrustService {
       data: data.map((row) => ({
         ...row,
         userName: [row.userFirstName, row.userLastName].filter(Boolean).join(" ") || null,
+        targetLabel: TRUST_LEVEL_LABELS[(row.targetLevel as TrustLevel) ?? 2] ?? null,
       })),
       pagination: AdminUtils.buildPagination(page, limit, total),
     };
@@ -192,43 +341,179 @@ export class SupplierTrustService {
           })
           .where(eq(supplierTrustVerifications.id, id));
 
+        const nextLevel = (current.targetLevel || TRUST_LEVEL.VERIFIED) as number;
         await tx
           .update(businessProfiles)
-          .set({ trustLevel: current.targetLevel || 2 })
+          .set({ trustLevel: nextLevel })
           .where(eq(businessProfiles.id, current.businessId));
+
+        if (current.kind === "SPECIALTY") {
+          const payload = (current.payload ?? {}) as {
+            specialtyProfile?: Record<string, unknown>;
+            offeredServices?: string[];
+          };
+          await tx
+            .update(businessSupplierProfiles)
+            .set({
+              specialtyProfile: payload.specialtyProfile ?? (current.payload as Record<string, unknown>),
+              ...(Array.isArray(payload.offeredServices)
+                ? { offeredServices: payload.offeredServices }
+                : {}),
+              specialtyDocuments: parseJsonArray<DocEntry>(current.documents),
+              specialtyCompletedAt: new Date(),
+              specialtyReviewStatus: "APPROVED",
+              specialtyRejectReason: null,
+            })
+            .where(eq(businessSupplierProfiles.businessId, current.businessId));
+        }
       });
+
+      const label =
+        TRUST_LEVEL_LABELS[(current.targetLevel as TrustLevel) ?? 2] ??
+        `سطح ${current.targetLevel}`;
 
       void notificationServiceInstance.createForUser(current.userId, {
         type: "BUSINESS_APPROVAL",
-        title: "احراز هویت تأیید شد",
-        message: `پروفایل تأمین‌کننده «${current.businessName ?? ""}» به سطح ${current.targetLevel} ارتقا یافت.`,
+        title: "ارتقای اعتبار تأیید شد",
+        message: `پروفایل تأمین‌کننده «${current.businessName ?? ""}» اکنون «${label}» است.`,
         actionUrl: `/profile/business/${current.businessId}`,
       });
 
       return this.findById(id, true);
     }
 
-    await this.db.instance
-      .update(supplierTrustVerifications)
-      .set({
-        status: data.status,
-        rejectReason: data.rejectReason!.trim(),
-        reviewedBy: reviewerId,
-        reviewedAt: new Date(),
-      })
-      .where(eq(supplierTrustVerifications.id, id));
+    await this.db.instance.transaction(async (tx) => {
+      await tx
+        .update(supplierTrustVerifications)
+        .set({
+          status: data.status,
+          rejectReason: data.rejectReason!.trim(),
+          reviewedBy: reviewerId,
+          reviewedAt: new Date(),
+        })
+        .where(eq(supplierTrustVerifications.id, id));
+
+      if (current.kind === "SPECIALTY") {
+        await tx
+          .update(businessSupplierProfiles)
+          .set({
+            specialtyReviewStatus: data.status === "CHANGES_REQUESTED" ? "CHANGES_REQUESTED" : "REJECTED",
+            specialtyRejectReason: data.rejectReason!.trim(),
+          })
+          .where(eq(businessSupplierProfiles.businessId, current.businessId));
+      }
+    });
 
     void notificationServiceInstance.createForUser(current.userId, {
       type: "BUSINESS_APPROVAL",
       title:
         data.status === "CHANGES_REQUESTED"
-          ? "احراز هویت نیاز به اصلاح دارد"
-          : "درخواست احراز هویت رد شد",
+          ? "درخواست اعتبار نیاز به اصلاح دارد"
+          : "درخواست اعتبار رد شد",
       message: data.rejectReason!.trim(),
       actionUrl: `/profile/business/${current.businessId}`,
     });
 
     return this.findById(id, true);
+  }
+
+  async adminSetTrustLevel(
+    businessId: number,
+    reviewerId: number,
+    data: AdminSetBusinessTrustLevelBodyType,
+  ) {
+    const [business] = await this.db.instance
+      .select()
+      .from(businessProfiles)
+      .where(and(eq(businessProfiles.id, businessId), isNull(businessProfiles.deletedAt)))
+      .limit(1);
+
+    if (!business) throw createError(Errors.NotFound);
+    if (business.kind !== "SUPPLIER") {
+      throw new AppError("فقط برای تأمین‌کننده محصول قابل تنظیم است.", 400);
+    }
+
+    await this.db.instance
+      .update(businessProfiles)
+      .set({ trustLevel: data.trustLevel })
+      .where(eq(businessProfiles.id, businessId));
+
+    if (data.trustLevel === TRUST_LEVEL.FEATURED) {
+      void notificationServiceInstance.createForUser(business.ownerUserId, {
+        type: "BUSINESS_APPROVAL",
+        title: "شما منتخب اول کشاورز شدید",
+        message:
+          data.note?.trim() ||
+          `تبریک! پروفایل «${business.name}» نشان طلایی منتخب اول کشاورز را دریافت کرد.`,
+        actionUrl: `/profile/business/${businessId}`,
+      });
+    }
+
+    return {
+      id: businessId,
+      trustLevel: data.trustLevel,
+      trustLabel: TRUST_LEVEL_LABELS[data.trustLevel as TrustLevel],
+      reviewedBy: reviewerId,
+    };
+  }
+
+  private resolveNextStep(
+    level: number,
+    latest: {
+      specialty: { status: string } | null;
+      identity: { status: string } | null;
+      featured: { status: string } | null;
+    },
+  ) {
+    if (level < TRUST_LEVEL.VERIFIED) {
+      if (latest.specialty?.status === "PENDING") {
+        return { kind: "SPECIALTY" as const, action: "WAIT" as const, label: "در انتظار بررسی اطلاعات تخصصی" };
+      }
+      return {
+        kind: "SPECIALTY" as const,
+        action: "SUBMIT" as const,
+        label: "تکمیل اطلاعات کسب‌وکار برای دریافت نشان سبز",
+      };
+    }
+    if (level < TRUST_LEVEL.ACTIVE) {
+      if (latest.identity?.status === "PENDING") {
+        return { kind: "IDENTITY" as const, action: "WAIT" as const, label: "در انتظار احراز هویت پیشرفته" };
+      }
+      return {
+        kind: "IDENTITY" as const,
+        action: "SUBMIT" as const,
+        label: "شروع احراز هویت پیشرفته برای نشان آبی",
+      };
+    }
+    if (level < TRUST_LEVEL.FEATURED) {
+      if (latest.featured?.status === "PENDING") {
+        return { kind: "FEATURED" as const, action: "WAIT" as const, label: "در انتظار ارزیابی منتخب" };
+      }
+      return {
+        kind: "FEATURED" as const,
+        action: "SUBMIT" as const,
+        label: "درخواست بررسی برای نشان منتخب اول کشاورز",
+      };
+    }
+    return { kind: null, action: "DONE" as const, label: "بالاترین سطح اعتبار فعال است" };
+  }
+
+  private async assertNoBlockingRequest(businessId: number, kind: VerificationKind) {
+    const [blocking] = await this.db.instance
+      .select({ id: supplierTrustVerifications.id })
+      .from(supplierTrustVerifications)
+      .where(
+        and(
+          eq(supplierTrustVerifications.businessId, businessId),
+          eq(supplierTrustVerifications.kind, kind),
+          inArray(supplierTrustVerifications.status, ["PENDING", "APPROVED"]),
+        ),
+      )
+      .limit(1);
+
+    if (blocking) {
+      throw new AppError("یک درخواست هم‌نوع در جریان یا تأیید شده دارید.", 409);
+    }
   }
 
   private async assertOwnedSupplierBusiness(userId: number, businessId: number) {
@@ -246,7 +531,7 @@ export class SupplierTrustService {
 
     if (!business) throw new AppError("پروفایل کسب‌وکار یافت نشد.", 404);
     if (business.kind !== "SUPPLIER") {
-      throw new AppError("احراز هویت سطح ۲ فقط برای تأمین‌کننده محصول است.", 400);
+      throw new AppError("این مسیر فقط برای تأمین‌کننده محصول است.", 400);
     }
     return business;
   }
@@ -285,6 +570,7 @@ export class SupplierTrustService {
       ...row,
       documents,
       videoUrl: row.videoPath ? toPublicStoragePath(row.videoPath) : null,
+      targetLabel: TRUST_LEVEL_LABELS[(row.targetLevel as TrustLevel) ?? 2] ?? null,
     };
   }
 }

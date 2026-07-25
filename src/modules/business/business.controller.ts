@@ -11,6 +11,11 @@ import {
   supplierTrustServiceInstance,
   SupplierTrustService,
 } from "@modules/business/supplier-trust.service";
+import type {
+  CreateFeaturedTrustRequestSchemaType,
+  CreateIdentityTrustVerificationSchemaType,
+  CreateSpecialtyTrustVerificationSchemaType,
+} from "@modules/business/supplier-trust.dto";
 
 export class BusinessController {
   constructor(
@@ -34,23 +39,78 @@ export class BusinessController {
     res.json(ApiResponse.success(data, "کسب‌وکار به‌روزرسانی شد"));
   });
 
+  getTrustSummary = catchAsync(async (req, res) => {
+    const data = await this.trustService.getMineSummary(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
   getTrustVerification = catchAsync(async (req, res) => {
     const data = await this.trustService.getMineForBusiness(req.userId!, Number(req.params.id));
     res.json(ApiResponse.success(data));
   });
 
+  createSpecialtyVerification = catchAsync(async (req, res) => {
+    const docs = [
+      ...this.files.getFilesByField(req, "documents"),
+      ...this.files.getFilesByField(req, "specialtyDocuments"),
+    ];
+    const raw = req.body as Record<string, unknown>;
+    const specialtyProfile =
+      typeof raw.specialtyProfile === "string"
+        ? (JSON.parse(raw.specialtyProfile) as Record<string, unknown>)
+        : ((raw.specialtyProfile as Record<string, unknown>) ?? {});
+    const offeredServices =
+      typeof raw.offeredServices === "string"
+        ? (JSON.parse(raw.offeredServices) as string[])
+        : ((raw.offeredServices as string[]) ?? []);
+    const social =
+      typeof raw.social === "string"
+        ? (JSON.parse(raw.social) as CreateSpecialtyTrustVerificationSchemaType["social"])
+        : (raw.social as CreateSpecialtyTrustVerificationSchemaType["social"]);
+    const documentKinds =
+      typeof raw.documentKinds === "string"
+        ? (JSON.parse(raw.documentKinds) as string[])
+        : ((raw.documentKinds as string[]) ?? undefined);
+
+    const data = await this.trustService.createSpecialty(
+      req.userId!,
+      Number(req.params.id),
+      { specialtyProfile, offeredServices, social, documentKinds },
+      docs,
+    );
+    res.status(201).json(ApiResponse.success(data, "اطلاعات تخصصی برای بررسی ارسال شد"));
+  });
+
   createTrustVerification = catchAsync(async (req, res) => {
-    const photos = this.files.getFilesByField(req, "photo");
-    const legacyDocs = this.files.getFilesByField(req, "documents");
-    const photo = photos[0] ?? legacyDocs[0] ?? null;
-    const body = req.body as { nationalId: string };
-    const data = await this.trustService.createForBusiness(
+    const idCard =
+      this.files.getFilesByField(req, "idCard")[0] ??
+      this.files.getFilesByField(req, "photo")[0] ??
+      null;
+    const selfie = this.files.getFilesByField(req, "selfie")[0] ?? null;
+    const extraDocs = this.files.getFilesByField(req, "documents");
+    const body = req.body as CreateIdentityTrustVerificationSchemaType;
+    const data = await this.trustService.createIdentity(
       req.userId!,
       Number(req.params.id),
       body.nationalId,
-      photo,
+      {
+        idCard,
+        selfie,
+        photo: this.files.getFilesByField(req, "photo")[0] ?? null,
+        extraDocs,
+        extraKinds: body.documentKinds,
+      },
     );
-    res.status(201).json(ApiResponse.success(data, "درخواست احراز هویت ثبت شد"));
+    res.status(201).json(ApiResponse.success(data, "درخواست احراز هویت پیشرفته ثبت شد"));
+  });
+
+  createFeaturedRequest = catchAsync(async (req, res) => {
+    const data = await this.trustService.createFeaturedRequest(
+      req.userId!,
+      Number(req.params.id),
+      req.body as CreateFeaturedTrustRequestSchemaType,
+    );
+    res.status(201).json(ApiResponse.success(data, "درخواست ارزیابی منتخب ثبت شد"));
   });
 
   listPublic = catchAsync(async (req, res) => {
@@ -74,12 +134,24 @@ export const businessControllerInstance = new BusinessController(
 export const supplierTrustUpload = uploadMiddleware.fields(
   [
     { name: "photo", maxCount: 1 },
-    { name: "documents", maxCount: 1 },
+    { name: "idCard", maxCount: 1 },
+    { name: "selfie", maxCount: 1 },
+    { name: "documents", maxCount: 10 },
+    { name: "specialtyDocuments", maxCount: 10 },
   ],
   {
     destination: "./public/uploads/supplier-trust",
     maxFileSize: 10 * 1024 * 1024,
-    allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
-    allowedMimeTypes: ["image/jpeg", "image/png", "image/gif", "image/webp"],
+    allowedExtensions: [
+      ...uploadMiddleware.getExtensionPreset("images"),
+      ".pdf",
+    ],
+    allowedMimeTypes: [
+      "image/jpeg",
+      "image/png",
+      "image/gif",
+      "image/webp",
+      "application/pdf",
+    ],
   },
 );

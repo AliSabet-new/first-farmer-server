@@ -1,7 +1,11 @@
 import { z } from "zod";
 
 import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
-import { SUPPLIER_TRUST_VERIFICATION_STATUSES } from "@/config/schema/enums";
+import {
+  SUPPLIER_TRUST_LEVELS,
+  SUPPLIER_TRUST_VERIFICATION_KINDS,
+  SUPPLIER_TRUST_VERIFICATION_STATUSES,
+} from "@/config/schema/enums";
 
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
 
@@ -15,19 +19,91 @@ export const isValidIranianNationalId = (code: string): boolean => {
   return remainder < 2 ? check === remainder : check === 11 - remainder;
 };
 
-export const CreateSupplierTrustVerificationSchema = z.object({
+const jsonRecord = z.preprocess((value) => {
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}, z.record(z.string(), z.unknown()).default({}));
+
+const jsonStringArray = z.preprocess((value) => {
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}, z.array(z.string().trim().min(1).max(80)).max(20).optional());
+
+const jsonSocial = z.preprocess((value) => {
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}, z
+  .object({
+    instagram: z.string().trim().max(120).optional(),
+    telegram: z.string().trim().max(120).optional(),
+    whatsapp: z.string().trim().max(30).optional(),
+    website: z.string().trim().max(200).optional(),
+  })
+  .optional());
+
+const jsonKindArray = z.preprocess((value) => {
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}, z.array(z.string().trim().min(1).max(40)).max(20).optional());
+
+export const CreateSpecialtyTrustVerificationSchema = z.object({
+  specialtyProfile: jsonRecord,
+  offeredServices: jsonStringArray,
+  social: jsonSocial,
+  documentKinds: jsonKindArray,
+});
+export type CreateSpecialtyTrustVerificationSchemaType = z.infer<
+  typeof CreateSpecialtyTrustVerificationSchema
+>;
+
+export const CreateFeaturedTrustRequestSchema = z.object({
+  note: z.string().trim().max(1000).optional(),
+});
+export type CreateFeaturedTrustRequestSchemaType = z.infer<typeof CreateFeaturedTrustRequestSchema>;
+
+export const CreateIdentityTrustVerificationSchema = z.object({
   nationalId: z
     .string({ error: "کد ملی الزامی است." })
     .trim()
     .regex(/^\d{10}$/, "کد ملی باید ۱۰ رقم باشد.")
     .refine(isValidIranianNationalId, "کد ملی نامعتبر است."),
+  documentKinds: jsonKindArray,
 });
-export type CreateSupplierTrustVerificationSchemaType = z.infer<
-  typeof CreateSupplierTrustVerificationSchema
+export type CreateIdentityTrustVerificationSchemaType = z.infer<
+  typeof CreateIdentityTrustVerificationSchema
 >;
+
+/** @deprecated alias — prefer CreateIdentityTrustVerificationSchema */
+export const CreateSupplierTrustVerificationSchema = CreateIdentityTrustVerificationSchema;
+export type CreateSupplierTrustVerificationSchemaType = CreateIdentityTrustVerificationSchemaType;
 
 export const AdminSupplierTrustListQuery = PaginationQuerySchema.extend({
   status: z.enum(SUPPLIER_TRUST_VERIFICATION_STATUSES).optional(),
+  kind: z.enum(SUPPLIER_TRUST_VERIFICATION_KINDS).optional(),
   search: z.string().trim().min(1).max(100).optional(),
   sort: z.enum(["createdAt", "id", "status"]).default("createdAt"),
   order: z.enum(["asc", "desc"]).default("desc"),
@@ -55,6 +131,17 @@ export const AdminSupplierTrustReviewBody = z
     }
   });
 export type AdminSupplierTrustReviewBodyType = z.infer<typeof AdminSupplierTrustReviewBody>;
+
+export const AdminSetBusinessTrustLevelBody = z.object({
+  trustLevel: z.coerce
+    .number()
+    .int()
+    .refine((value): value is (typeof SUPPLIER_TRUST_LEVELS)[number] =>
+      (SUPPLIER_TRUST_LEVELS as readonly number[]).includes(value),
+    ),
+  note: z.string().trim().max(1000).optional(),
+});
+export type AdminSetBusinessTrustLevelBodyType = z.infer<typeof AdminSetBusinessTrustLevelBody>;
 
 export const BusinessTrustParamSchema = z.object({
   id: positiveInt("شناسه کسب‌وکار نامعتبر است"),
