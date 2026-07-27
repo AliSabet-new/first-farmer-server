@@ -17,9 +17,14 @@ import {
 import { ErrorDefinitions, parseJsonArray, parseStringArray, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
+import type { UploadedFileDetails } from "@/common/types/express";
+import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { fetchOwnerProductCoverMap } from "@modules/listing/listing-media.utils";
 import { enrichListingPromotion } from "@modules/listing-promotion/listing-promotion.utils";
+import { parseActivityScopes, parseSupplierRoles } from "@modules/supplier-application/supplier-application.utils";
+import { videoServiceInstance } from "@modules/video/video.service";
+import { buildBusinessMedia } from "@modules/business/business-media.utils";
 
 import type { BusinessPublicListQuerySchemaType, UpdateMyBusinessSchemaType } from "@modules/business/business.dto";
 
@@ -41,11 +46,18 @@ export class BusinessService {
 
     const businesses = await Promise.all(
       profiles.map(async (row) => {
-        const [types, productCount, equipmentOfferings] = await Promise.all([
+        const [types, productCount, equipmentOfferings, video] = await Promise.all([
           this.fetchBusinessTypes(row.profile.id),
           this.countBusinessProducts(row.profile.id, true),
           this.fetchEquipmentOfferingsPreview(row.profile.id),
+          videoServiceInstance.getForEntity("BUSINESS", row.profile.id),
         ]);
+        const media = buildBusinessMedia({
+          logoPath: row.profile.logoPath,
+          coverPath: row.profile.coverPath,
+          galleryPaths: row.profile.galleryPaths,
+          video,
+        });
         return {
           ...row.profile,
           kind: row.profile.kind ?? "SUPPLIER",
@@ -54,6 +66,13 @@ export class BusinessService {
           equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(row.profile.equipmentCapabilities).filter(
             (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
           ),
+          media,
+          logoPath: media.logoUrl,
+          coverPath: media.coverUrl,
+          galleryPaths: media.galleryUrls,
+          video: media.video,
+          videoPublicId: media.videoPublicId,
+          hasVideo: media.hasVideo,
           cityName: row.cityName,
           provinceName: row.provinceName,
           types,
@@ -69,13 +88,22 @@ export class BusinessService {
 
   async getMineById(userId: number, businessId: number) {
     const profile = await this.findOwnedProfileById(userId, businessId, { required: true });
-    const [[types, productCount], location, products, equipmentOfferings, supplierExt] = await Promise.all([
-      Promise.all([this.fetchBusinessTypes(profile.id), this.countBusinessProducts(profile.id, true)]),
-      this.fetchLocationNames(profile.provinceId, profile.cityId),
-      this.fetchOwnedProducts(profile.id),
-      this.fetchEquipmentOfferingsPreview(profile.id),
-      this.fetchSupplierExtension(profile.id),
-    ]);
+    const [[types, productCount], location, products, equipmentOfferings, supplierExt, video] =
+      await Promise.all([
+        Promise.all([this.fetchBusinessTypes(profile.id), this.countBusinessProducts(profile.id, true)]),
+        this.fetchLocationNames(profile.provinceId, profile.cityId),
+        this.fetchOwnedProducts(profile.id),
+        this.fetchEquipmentOfferingsPreview(profile.id),
+        this.fetchSupplierExtension(profile.id),
+        videoServiceInstance.getForEntity("BUSINESS", profile.id),
+      ]);
+
+    const media = buildBusinessMedia({
+      logoPath: profile.logoPath,
+      coverPath: profile.coverPath,
+      galleryPaths: profile.galleryPaths,
+      video,
+    });
 
     return enrichListingPromotion({
       ...profile,
@@ -89,10 +117,16 @@ export class BusinessService {
       interestTags: parseStringArray(supplierExt?.interestTags),
       capacityNotes: supplierExt?.capacityNotes ?? profile.capacityNotes,
       coverageNotes: supplierExt?.coverageNotes ?? profile.coverageNotes,
-      supplierRoles: parseStringArray(supplierExt?.supplierRoles),
-      activityScopes: parseStringArray(supplierExt?.activityScopes),
+      supplierRoles: parseSupplierRoles(supplierExt?.supplierRoles),
+      activityScopes: parseActivityScopes(supplierExt?.activityScopes),
       specialtyProfile: supplierExt?.specialtyProfile ?? null,
       specialtyCompletedAt: supplierExt?.specialtyCompletedAt ?? null,
+      media,
+      logoPath: media.logoUrl,
+      coverPath: media.coverUrl,
+      galleryPaths: media.galleryUrls,
+      video: media.video,
+      videoPublicId: media.videoPublicId,
       profileCompletionPercent: this.computeProfileCompletion({
         profile,
         supplierExt,
@@ -107,12 +141,44 @@ export class BusinessService {
     });
   }
 
-  async updateMineById(userId: number, businessId: number, data: UpdateMyBusinessSchemaType) {
+  async updateMineById(
+    userId: number,
+    businessId: number,
+    data: UpdateMyBusinessSchemaType,
+    media?: {
+      gallery?: UploadedFileDetails[];
+      logo?: UploadedFileDetails | null;
+      cover?: UploadedFileDetails | null;
+    },
+  ) {
     const profile = await this.findOwnedProfileById(userId, businessId, { required: true });
 
     if (profile.status !== "ACTIVE") {
       throw new AppError("فقط کسب‌وکارهای فعال قابل ویرایش هستند.", 400);
     }
+
+    const galleryFiles = media?.gallery ?? [];
+    const currentGallery = parseStringArray(profile.galleryPaths);
+    const keptSet = new Set(
+      (data.keptGalleryPaths ?? []).map((path) => path.trim()).filter(Boolean),
+    );
+    const retainedGallery =
+      data.keptGalleryPaths != null
+        ? currentGallery.filter((path) => {
+            const publicPath = toPublicStoragePath(path) ?? path;
+            return keptSet.has(path) || keptSet.has(publicPath);
+          })
+        : currentGallery;
+    const nextGallery = [
+      ...retainedGallery,
+      ...galleryFiles.map((file) => file.path),
+    ].slice(0, 12);
+
+    const hasMediaChange =
+      galleryFiles.length > 0 ||
+      data.keptGalleryPaths != null ||
+      Boolean(media?.logo) ||
+      Boolean(media?.cover);
 
     const payload = patchPayload({
       name: data.name,
@@ -137,36 +203,48 @@ export class BusinessService {
       latitude: toDecimalString(data.latitude),
       longitude: toDecimalString(data.longitude),
       serviceRadiusKm: toDecimalString(data.serviceRadiusKm),
+      logoPath: media?.logo?.path,
+      coverPath: media?.cover?.path,
+      galleryPaths: hasMediaChange ? nextGallery : undefined,
     });
 
-    if (Object.keys(payload).length > 0) {
-      await this.db.instance.update(businessProfiles).set(payload).where(eq(businessProfiles.id, profile.id));
-    }
-
-    if (
-      profile.kind === "SUPPLIER" &&
-      (data.specialtyProfile !== undefined ||
-        data.markSpecialtyComplete !== undefined ||
-        data.offeredServices !== undefined ||
-        data.capacityNotes !== undefined ||
-        data.coverageNotes !== undefined ||
-        data.whatsappPhone !== undefined)
-    ) {
-      const supplierPatch = patchPayload({
-        specialtyProfile: data.specialtyProfile === null ? null : data.specialtyProfile,
-        specialtyCompletedAt: data.markSpecialtyComplete ? new Date() : undefined,
-        offeredServices: data.offeredServices,
-        capacityNotes: data.capacityNotes,
-        coverageNotes: data.coverageNotes,
-        whatsappPhone: data.whatsappPhone,
-      });
-      if (Object.keys(supplierPatch).length > 0) {
-        await this.db.instance
-          .update(businessSupplierProfiles)
-          .set(supplierPatch)
-          .where(eq(businessSupplierProfiles.businessId, profile.id));
+    await this.db.instance.transaction(async (tx) => {
+      if (Object.keys(payload).length > 0) {
+        await tx.update(businessProfiles).set(payload).where(eq(businessProfiles.id, profile.id));
       }
-    }
+
+      if (
+        profile.kind === "SUPPLIER" &&
+        (data.specialtyProfile !== undefined ||
+          data.markSpecialtyComplete !== undefined ||
+          data.offeredServices !== undefined ||
+          data.capacityNotes !== undefined ||
+          data.coverageNotes !== undefined ||
+          data.whatsappPhone !== undefined)
+      ) {
+        const supplierPatch = patchPayload({
+          specialtyProfile: data.specialtyProfile === null ? null : data.specialtyProfile,
+          specialtyCompletedAt: data.markSpecialtyComplete ? new Date() : undefined,
+          offeredServices: data.offeredServices,
+          capacityNotes: data.capacityNotes,
+          coverageNotes: data.coverageNotes,
+          whatsappPhone: data.whatsappPhone,
+        });
+        if (Object.keys(supplierPatch).length > 0) {
+          await tx
+            .update(businessSupplierProfiles)
+            .set(supplierPatch)
+            .where(eq(businessSupplierProfiles.businessId, profile.id));
+        }
+      }
+
+      if (data.clearVideo) {
+        await videoServiceInstance.unlinkFromEntity(tx, "BUSINESS", profile.id);
+      } else if (data.videoPublicId) {
+        await videoServiceInstance.unlinkFromEntity(tx, "BUSINESS", profile.id);
+        await videoServiceInstance.linkToEntity(tx, userId, data.videoPublicId, "BUSINESS", profile.id);
+      }
+    });
 
     return this.getMineById(userId, businessId);
   }
@@ -241,6 +319,9 @@ export class BusinessService {
         supplierCapacityNotes: businessSupplierProfiles.capacityNotes,
         supplierCoverageNotes: businessSupplierProfiles.coverageNotes,
         supplierOfferedServices: businessSupplierProfiles.offeredServices,
+        supplierRoles: businessSupplierProfiles.supplierRoles,
+        coverPath: businessProfiles.coverPath,
+        galleryPaths: businessProfiles.galleryPaths,
         status: businessProfiles.status,
         trustLevel: businessProfiles.trustLevel,
         createdAt: businessProfiles.createdAt,
@@ -279,12 +360,23 @@ export class BusinessService {
       .where(where);
 
     const [rows, [{ total }]] = await Promise.all([baseQuery, countQuery]);
-    const productsByBusiness = await this.fetchProductsPreview(rows.map((row) => row.id));
+    const businessIds = rows.map((row) => row.id);
+    const [productsByBusiness, videoByBusiness] = await Promise.all([
+      this.fetchProductsPreview(businessIds),
+      this.fetchBusinessVideos(businessIds),
+    ]);
 
     return {
       data: rows.map((row) => {
         const ownerDisplayName = `${row.ownerFirstName ?? ""} ${row.ownerLastName ?? ""}`.trim() || row.ownerPhone || row.name;
         const productsEntry = productsByBusiness.get(row.id);
+        const media = buildBusinessMedia({
+          logoPath: row.logoPath,
+          coverPath: row.coverPath,
+          galleryPaths: row.galleryPaths,
+          ownerAvatar: row.ownerAvatar,
+          video: videoByBusiness.get(row.id) ?? null,
+        });
 
         return enrichListingPromotion({
           id: row.id,
@@ -302,6 +394,7 @@ export class BusinessService {
           serviceRadiusKm: row.serviceRadiusKm != null ? Number(row.serviceRadiusKm) : null,
           offeredServices: parseStringArray(row.supplierOfferedServices ?? row.offeredServices),
           interestTags: parseStringArray(row.supplierInterestTags),
+          supplierRoles: parseSupplierRoles(row.supplierRoles),
           yearsOfExperience: row.yearsOfExperience,
           equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(row.equipmentCapabilities).filter(
             (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
@@ -320,7 +413,13 @@ export class BusinessService {
           promotionDiscountPercent: row.promotionDiscountPercent,
           publishedAt: row.publishedAt,
           name: ownerDisplayName,
-          logoPath: row.ownerAvatar || row.logoPath,
+          media,
+          logoPath: media.displayLogoUrl,
+          coverPath: media.coverUrl,
+          galleryPaths: media.galleryUrls,
+          video: media.video,
+          videoPublicId: media.videoPublicId,
+          hasVideo: media.hasVideo,
           owner: {
             id: row.ownerUserId,
             firstName: row.ownerFirstName,
@@ -361,27 +460,48 @@ export class BusinessService {
     const profile = row.profile;
     const ownerDisplayName = `${row.ownerFirstName ?? ""} ${row.ownerLastName ?? ""}`.trim() || row.ownerPhone || profile.name;
 
-    const [types, productsEntry, stats, interestTags, recentReviews, equipmentOfferings] = await Promise.all([
-      this.fetchBusinessTypes(profile.id),
-      this.fetchProductsPreview([profile.id], 12),
-      this.fetchTrustStats(profile.id),
-      this.fetchInterestTags(profile.sourceApplicationId, profile.id),
-      this.fetchRecentProductReviews(profile.id, 10),
-      this.fetchEquipmentOfferingsPreview(profile.id),
-    ]);
+    const [types, productsEntry, stats, interestTags, recentReviews, equipmentOfferings, supplierExt, video] =
+      await Promise.all([
+        this.fetchBusinessTypes(profile.id),
+        this.fetchProductsPreview([profile.id], 12),
+        this.fetchTrustStats(profile.id),
+        this.fetchInterestTags(profile.sourceApplicationId, profile.id),
+        this.fetchRecentProductReviews(profile.id, 10),
+        this.fetchEquipmentOfferingsPreview(profile.id),
+        this.fetchSupplierExtension(profile.id),
+        videoServiceInstance.getForEntity("BUSINESS", profile.id),
+      ]);
     const productsMeta = productsEntry.get(profile.id);
+    const media = buildBusinessMedia({
+      logoPath: profile.logoPath,
+      coverPath: profile.coverPath,
+      galleryPaths: profile.galleryPaths,
+      ownerAvatar: row.ownerAvatar,
+      video,
+    });
 
     return enrichListingPromotion({
       ...profile,
       latitude: profile.latitude != null ? Number(profile.latitude) : null,
       longitude: profile.longitude != null ? Number(profile.longitude) : null,
       serviceRadiusKm: profile.serviceRadiusKm != null ? Number(profile.serviceRadiusKm) : null,
-      offeredServices: parseStringArray(profile.offeredServices),
+      offeredServices: parseStringArray(supplierExt?.offeredServices ?? profile.offeredServices),
       equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(profile.equipmentCapabilities).filter(
         (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
       ),
       name: ownerDisplayName,
-      logoPath: row.ownerAvatar || profile.logoPath,
+      media,
+      logoPath: media.logoUrl || media.ownerAvatarUrl,
+      coverPath: media.coverUrl,
+      galleryPaths: media.galleryUrls,
+      video: media.video,
+      videoPublicId: media.videoPublicId,
+      hasVideo: media.hasVideo,
+      supplierRoles: parseSupplierRoles(supplierExt?.supplierRoles),
+      activityScopes: parseActivityScopes(supplierExt?.activityScopes),
+      specialtyProfile: supplierExt?.specialtyProfile ?? null,
+      capacityNotes: supplierExt?.capacityNotes ?? profile.capacityNotes,
+      coverageNotes: supplierExt?.coverageNotes ?? profile.coverageNotes,
       cityName: row.cityName,
       provinceName: row.provinceName,
       owner: {
@@ -840,6 +960,10 @@ export class BusinessService {
       return null;
     }
     return row;
+  }
+
+  private async fetchBusinessVideos(businessIds: number[]) {
+    return videoServiceInstance.getForEntities("BUSINESS", businessIds);
   }
 
   private async fetchSupplierExtension(businessId: number) {

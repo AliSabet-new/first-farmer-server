@@ -115,6 +115,43 @@ async function main() {
     console.log(`inserted demo business #${business.id}`);
   }
 
+  // Ensure public profile has sample gallery images (reuse any existing uploaded asset)
+  const [sampleMedia] = await db
+    .select({ filePath: ownerProductRegistrationMedia.filePath })
+    .from(ownerProductRegistrationMedia)
+    .where(isNull(ownerProductRegistrationMedia.deletedAt))
+    .limit(1);
+  const sampleImage =
+    sampleMedia?.filePath ??
+    "public/owner-products/upload-whatsapp-image-2026-07-15-at-12.08.50-1784110286315-m8xe92.webp";
+
+  const [bizRow] = await db
+    .select({
+      id: businessProfiles.id,
+      galleryPaths: businessProfiles.galleryPaths,
+      coverPath: businessProfiles.coverPath,
+      logoPath: businessProfiles.logoPath,
+    })
+    .from(businessProfiles)
+    .where(eq(businessProfiles.id, business.id))
+    .limit(1);
+
+  const existingGallery = Array.isArray(bizRow?.galleryPaths) ? (bizRow.galleryPaths as string[]) : [];
+  if (existingGallery.length === 0 || !bizRow?.coverPath) {
+    await db
+      .update(businessProfiles)
+      .set({
+        logoPath: bizRow?.logoPath || sampleImage,
+        coverPath: bizRow?.coverPath || sampleImage,
+        galleryPaths:
+          existingGallery.length > 0
+            ? existingGallery
+            : [sampleImage, sampleImage, sampleImage],
+      })
+      .where(eq(businessProfiles.id, business.id));
+    console.log(`updated demo business media (gallery/cover) #${business.id}`);
+  }
+
   await db
     .update(supplierApplications)
     .set({ businessProfileId: business.id })
@@ -156,14 +193,7 @@ async function main() {
   const cornCategoryId = await resolveCategoryId("seed-cls-corn");
   const fertilizerCategoryId = await resolveCategoryId("seed-cls-fertilizer");
 
-  // Reuse an existing uploaded image so /products (client) and landing don't filter them out
-  const [sampleMedia] = await db
-    .select({ filePath: ownerProductRegistrationMedia.filePath })
-    .from(ownerProductRegistrationMedia)
-    .where(isNull(ownerProductRegistrationMedia.deletedAt))
-    .limit(1);
-  const coverPath =
-    sampleMedia?.filePath ?? "public/owner-products/upload-whatsapp-image-2026-07-15-at-12.08.50-1784110286315-m8xe92.webp";
+  const coverPath = sampleImage;
 
   // 4. Demo products
   const demoProducts = [

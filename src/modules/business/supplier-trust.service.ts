@@ -7,12 +7,13 @@ import {
   supplierTrustVerifications,
   users,
 } from "@/config";
-import { createError, createErrorWithMessage, Errors, parseJsonArray } from "@/common";
+import { createError, createErrorWithMessage, Errors, parseJsonArray, parseStringArray } from "@/common";
 import type { UploadedFileDetails } from "@/common/types/express";
 import { withDocumentUrls, toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { AdminUtils } from "@modules/admin/admin.utils";
+import { buildBusinessMedia } from "@modules/business/business-media.utils";
 
 import {
   TRUST_LEVEL,
@@ -28,6 +29,13 @@ import type {
   CreateFeaturedTrustRequestSchemaType,
   CreateSpecialtyTrustVerificationSchemaType,
 } from "@modules/business/supplier-trust.dto";
+import {
+  buildSpecialtyFormBlueprint,
+  buildSpecialtyPrefill,
+  parseAndValidateSpecialtyProfile,
+} from "@modules/business/supplier-specialty-form";
+import { parseSupplierRoles } from "@modules/supplier-application/supplier-application.utils";
+import { videoServiceInstance } from "@modules/video/video.service";
 
 const SORT_MAP: Record<string, AnyColumn> = {
   createdAt: supplierTrustVerifications.createdAt,
@@ -65,6 +73,17 @@ export class SupplierTrustService {
       .limit(1);
 
     const level = (business.trustLevel ?? TRUST_LEVEL.BASE) as TrustLevel;
+    const supplierRoles = parseSupplierRoles(supplierExt?.supplierRoles);
+    const video = await videoServiceInstance.getForEntity("BUSINESS", businessId);
+    const prefill = buildSpecialtyPrefill({
+      description: business.description,
+      interestTags: supplierExt?.interestTags,
+      yearsOfExperience: supplierExt?.yearsOfExperience ?? business.yearsOfExperience,
+      capacityNotes: supplierExt?.capacityNotes ?? business.capacityNotes,
+      coverageNotes: supplierExt?.coverageNotes ?? business.coverageNotes,
+      specialtyProfile: supplierExt?.specialtyProfile,
+      supplierRoles,
+    });
 
     return {
       trustLevel: level,
@@ -72,6 +91,15 @@ export class SupplierTrustService {
       specialtyReviewStatus: supplierExt?.specialtyReviewStatus ?? "NONE",
       specialtyRejectReason: supplierExt?.specialtyRejectReason ?? null,
       specialtyCompletedAt: supplierExt?.specialtyCompletedAt ?? null,
+      supplierRoles,
+      specialtyForm: buildSpecialtyFormBlueprint(supplierRoles),
+      prefill,
+      media: buildBusinessMedia({
+        logoPath: business.logoPath,
+        coverPath: business.coverPath,
+        galleryPaths: business.galleryPaths,
+        video,
+      }),
       specialty: latestByKind("SPECIALTY"),
       identity: latestByKind("IDENTITY"),
       featured: latestByKind("FEATURED"),
@@ -93,7 +121,12 @@ export class SupplierTrustService {
     userId: number,
     businessId: number,
     body: CreateSpecialtyTrustVerificationSchemaType,
-    documentFiles: UploadedFileDetails[] = [],
+    media: {
+      documents?: UploadedFileDetails[];
+      gallery?: UploadedFileDetails[];
+      logo?: UploadedFileDetails | null;
+      cover?: UploadedFileDetails | null;
+    } = {},
   ) {
     const business = await this.assertOwnedSupplierBusiness(userId, businessId);
     if (business.status !== "ACTIVE") {
@@ -106,24 +139,69 @@ export class SupplierTrustService {
 
     await this.assertNoBlockingRequest(businessId, "SPECIALTY");
 
-    const documents = toDocEntries(documentFiles, body.documentKinds);
+    const [supplierExt] = await this.db.instance
+      .select()
+      .from(businessSupplierProfiles)
+      .where(eq(businessSupplierProfiles.businessId, businessId))
+      .limit(1);
+
+    const supplierRoles = parseSupplierRoles(supplierExt?.supplierRoles);
+    let specialtyProfile;
+    try {
+      specialtyProfile = parseAndValidateSpecialtyProfile(body.specialtyProfile ?? {}, supplierRoles);
+    } catch (err) {
+      throw new AppError(err instanceof Error ? err.message : "اطلاعات تخصصی نامعتبر است", 400);
+    }
+
+    const documents = toDocEntries(media.documents ?? [], body.documentKinds);
     const payload = {
-      specialtyProfile: body.specialtyProfile ?? {},
+      specialtyProfile,
       offeredServices: body.offeredServices ?? [],
       social: body.social ?? {},
+      identity: {
+        nationalId: body.nationalId,
+        fatherName: body.fatherName,
+        referralCode: body.referralCode ?? null,
+      },
     };
+
+    const currentGallery = parseStringArray(business.galleryPaths);
+    const keptSet = new Set((body.keptGalleryPaths ?? []).map((p) => p.trim()).filter(Boolean));
+    const retainedGallery =
+      body.keptGalleryPaths != null
+        ? currentGallery.filter((path) => {
+            const publicPath = toPublicStoragePath(path) ?? path;
+            return keptSet.has(path) || keptSet.has(publicPath);
+          })
+        : currentGallery;
+    const galleryFiles = media.gallery ?? [];
+    const nextGallery = [...retainedGallery, ...galleryFiles.map((f) => f.path)].slice(0, 12);
+    const hasGalleryChange = galleryFiles.length > 0 || body.keptGalleryPaths != null;
 
     const [inserted] = await this.db.instance.transaction(async (tx) => {
       await tx
         .update(businessSupplierProfiles)
         .set({
-          specialtyProfile: payload.specialtyProfile,
+          specialtyProfile,
           offeredServices: payload.offeredServices,
           specialtyDocuments: documents,
           specialtyReviewStatus: "PENDING",
           specialtyRejectReason: null,
         })
         .where(eq(businessSupplierProfiles.businessId, businessId));
+
+      const profilePatch: Record<string, unknown> = {};
+      if (media.logo?.path) profilePatch.logoPath = media.logo.path;
+      if (media.cover?.path) profilePatch.coverPath = media.cover.path;
+      if (hasGalleryChange) profilePatch.galleryPaths = nextGallery;
+      if (Object.keys(profilePatch).length > 0) {
+        await tx.update(businessProfiles).set(profilePatch).where(eq(businessProfiles.id, businessId));
+      }
+
+      if (body.videoPublicId) {
+        await videoServiceInstance.unlinkFromEntity(tx, "BUSINESS", businessId);
+        await videoServiceInstance.linkToEntity(tx, userId, body.videoPublicId, "BUSINESS", businessId);
+      }
 
       return tx
         .insert(supplierTrustVerifications)
@@ -135,7 +213,7 @@ export class SupplierTrustService {
           targetLevel: TRUST_LEVEL.VERIFIED,
           payload,
           documents,
-          nationalId: null,
+          nationalId: body.nationalId,
           videoPath: null,
         })
         .$returningId();

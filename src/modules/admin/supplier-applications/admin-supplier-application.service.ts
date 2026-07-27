@@ -17,6 +17,8 @@ import { slugify } from "@/common/utils/slug";
 import type { DbOrTx } from "@/common/types/db.types";
 import { DBService, dbServiceInstance } from "@/core";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
+import { videoServiceInstance } from "@modules/video/video.service";
+import { buildBusinessMedia } from "@modules/business/business-media.utils";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import type {
@@ -100,6 +102,13 @@ export class AdminSupplierApplicationService {
         application.documents,
       ),
     );
+    const video = await videoServiceInstance.getForEntity("SUPPLIER_APPLICATION", id);
+    const media = buildBusinessMedia({
+      logoPath: application.logoPath,
+      coverPath: application.coverPath,
+      galleryPaths: application.galleryPaths,
+      video,
+    });
 
     return {
       ...application,
@@ -114,6 +123,12 @@ export class AdminSupplierApplicationService {
       equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(application.equipmentCapabilities).filter(
         (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
       ),
+      logoPath: media.logoUrl,
+      coverPath: media.coverUrl,
+      galleryPaths: media.galleryUrls,
+      media,
+      video: media.video,
+      videoPublicId: media.videoPublicId,
       documents,
       userPhone: row.userPhone,
       userName: [row.userFirstName, row.userLastName].filter(Boolean).join(" ") || null,
@@ -216,6 +231,8 @@ export class AdminSupplierApplicationService {
 
       const equipmentCapabilities = equipmentCapabilitiesForKind(kind);
 
+      const galleryPaths = parseStringArray(application.galleryPaths);
+
       const [insertedProfile] = await tx
         .insert(businessProfiles)
         .values({
@@ -226,6 +243,7 @@ export class AdminSupplierApplicationService {
           description: application.description,
           logoPath: application.logoPath ?? owner?.avatar ?? null,
           coverPath: application.coverPath ?? null,
+          galleryPaths,
           contactPhone: application.contactPhone,
           contactEmail: application.contactEmail,
           websiteUrl: application.websiteUrl,
@@ -252,6 +270,16 @@ export class AdminSupplierApplicationService {
         })
         .$returningId();
 
+      const linkedVideo = await videoServiceInstance.getForEntity("SUPPLIER_APPLICATION", id);
+      if (linkedVideo?.publicId) {
+        await videoServiceInstance.transferEntityLink(
+          tx,
+          application.userId,
+          linkedVideo.publicId,
+          { entityType: "SUPPLIER_APPLICATION", entityId: id },
+          { entityType: "BUSINESS", entityId: insertedProfile.id },
+        );
+      }
       if (kind === "SUPPLIER") {
         await tx.insert(businessSupplierProfiles).values({
           businessId: insertedProfile.id,

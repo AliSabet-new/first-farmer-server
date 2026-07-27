@@ -325,7 +325,7 @@ export class VideoService {
     }
 
     if (row.entityType !== "NONE" && row.entityId != null) {
-      throw new AppError("این ویدیو قبلاً به یک آگهی متصل شده است.", 409);
+      throw new AppError("این ویدیو قبلاً به یک موجودیت متصل شده است.", 409);
     }
 
     if (row.userId !== userId) {
@@ -336,6 +336,62 @@ export class VideoService {
       .update(videos)
       .set({ entityType, entityId, updatedAt: new Date() })
       .where(eq(videos.id, row.id));
+  }
+
+  /**
+   * Moves a video from one entity to another (e.g. SUPPLIER_APPLICATION → BUSINESS on approve).
+   * Also used when replacing the intro video on resubmit.
+   */
+  async transferEntityLink(
+    tx: DbOrTx,
+    userId: number,
+    publicId: string | undefined | null,
+    from: { entityType: Exclude<VideoEntityType, "NONE">; entityId: number },
+    to: { entityType: Exclude<VideoEntityType, "NONE">; entityId: number },
+  ) {
+    if (!publicId) return;
+
+    const [row] = await tx
+      .select()
+      .from(videos)
+      .where(and(eq(videos.publicId, publicId), isNull(videos.deletedAt)))
+      .limit(1);
+
+    if (!row) throw new AppError("ویدیوی انتخاب‌شده یافت نشد.", 404);
+    if (row.userId !== userId) throw new AppError("ویدیوی انتخاب‌شده یافت نشد.", 404);
+
+    const alreadyOnTarget = row.entityType === to.entityType && row.entityId === to.entityId;
+    if (alreadyOnTarget) return;
+
+    const onSource =
+      row.entityType === from.entityType && row.entityId === from.entityId;
+    const unlinked = row.entityType === "NONE" || row.entityId == null;
+    if (!onSource && !unlinked) {
+      throw new AppError("این ویدیو قبلاً به یک موجودیت دیگر متصل شده است.", 409);
+    }
+
+    await tx
+      .update(videos)
+      .set({ entityType: to.entityType, entityId: to.entityId, updatedAt: new Date() })
+      .where(eq(videos.id, row.id));
+  }
+
+  /** Detach video from an entity (keeps the upload for reuse / cleanup). */
+  async unlinkFromEntity(
+    tx: DbOrTx,
+    entityType: Exclude<VideoEntityType, "NONE">,
+    entityId: number,
+  ) {
+    await tx
+      .update(videos)
+      .set({ entityType: "NONE", entityId: null, updatedAt: new Date() })
+      .where(
+        and(
+          eq(videos.entityType, entityType),
+          eq(videos.entityId, entityId),
+          isNull(videos.deletedAt),
+        ),
+      );
   }
 
   /** Public playback lookup for a listing's ready video (null while converting/absent). */
@@ -356,6 +412,34 @@ export class VideoService {
     if (!row) return null;
     const reconciled = await this.ensurePlaybackUrls(await this.reconcile(row));
     return toPublicVideo(reconciled);
+  }
+
+  /** Batch lookup: latest video per entity id (for list cards). */
+  async getForEntities(
+    entityType: Exclude<VideoEntityType, "NONE">,
+    entityIds: number[],
+  ): Promise<Map<number, PublicVideo>> {
+    const uniqueIds = [...new Set(entityIds.filter((id) => id > 0))];
+    const map = new Map<number, PublicVideo>();
+    if (uniqueIds.length === 0) return map;
+
+    const rows = await this.db.instance
+      .select()
+      .from(videos)
+      .where(
+        and(
+          eq(videos.entityType, entityType),
+          inArray(videos.entityId, uniqueIds),
+          isNull(videos.deletedAt),
+        ),
+      )
+      .orderBy(desc(videos.id));
+
+    for (const row of rows) {
+      if (row.entityId == null || map.has(row.entityId)) continue;
+      map.set(row.entityId, toPublicVideo(row));
+    }
+    return map;
   }
 
   /** Backfill / refresh Arvan playback URLs (mp4 + hls + embed) for ready videos. */

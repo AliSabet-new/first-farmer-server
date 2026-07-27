@@ -30,7 +30,7 @@ const jsonStringArray = z.preprocess((value) => {
   return value;
 }, z.array(z.string().trim().min(1).max(100)).max(20).default([]));
 
-const jsonEnumArray = <T extends readonly [string, ...string[]]>(values: T) =>
+const jsonEnumArray = <T extends readonly [string, ...string[]]>(values: T, max = 20) =>
   z.preprocess((value) => {
     if (Array.isArray(value)) return value;
     if (typeof value === "string") {
@@ -47,7 +47,7 @@ const jsonEnumArray = <T extends readonly [string, ...string[]]>(values: T) =>
       }
     }
     return value ?? [];
-  }, z.array(z.enum(values)).max(20).default([]));
+  }, z.array(z.enum(values)).max(max).default([]));
 
 const jsonNumberArray = z.preprocess((value) => {
   if (Array.isArray(value)) return value;
@@ -137,9 +137,11 @@ const applicationFields = {
   coverageNationwide: boolish,
   coverageExport: boolish,
   interestTags: jsonStringArray,
-  supplierRoles: jsonEnumArray(SUPPLIER_ROLES),
+  supplierRoles: jsonEnumArray(SUPPLIER_ROLES, 2),
   activityScopes: jsonEnumArray(SUPPLIER_ACTIVITY_SCOPES),
   termsAccepted: boolish,
+  /** Arvan video public UUID (upload via POST /videos/init with channel=general). */
+  videoPublicId: z.string().trim().uuid().optional(),
 };
 
 export const CreateSupplierApplicationSchema = z
@@ -166,21 +168,27 @@ export const CreateSupplierApplicationSchema = z
       if (!data.supplierRoles?.length) {
         ctx.addIssue({
           code: "custom",
-          message: "حداقل یک نوع تأمین‌کننده را انتخاب کنید",
+          message: "حداقل یک زمینه فعالیت را انتخاب کنید",
+          path: ["supplierRoles"],
+        });
+      } else if (data.supplierRoles.length > 2) {
+        ctx.addIssue({
+          code: "custom",
+          message: "حداکثر دو زمینه فعالیت قابل انتخاب است",
           path: ["supplierRoles"],
         });
       }
       if (!data.activityScopes?.length) {
         ctx.addIssue({
           code: "custom",
-          message: "حداقل یک حوزه فعالیت را انتخاب کنید",
+          message: "حداقل یک نوع همکاری را انتخاب کنید",
           path: ["activityScopes"],
         });
       }
       if (!data.interestTags?.length) {
         ctx.addIssue({
           code: "custom",
-          message: "حداقل یک محصول قابل تأمین را انتخاب کنید",
+          message: "حداقل یک محصول تخصصی قابل تامین را انتخاب کنید",
           path: ["interestTags"],
         });
       }
@@ -230,6 +238,20 @@ export const UpdateSupplierApplicationSchema = z
       }
       return [];
     }, z.array(z.string().trim().min(1).max(512)).max(20).optional()),
+    keptGalleryPaths: z.preprocess((value) => {
+      if (Array.isArray(value)) return value;
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (!trimmed) return [];
+        try {
+          const parsed = JSON.parse(trimmed);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      }
+      return [];
+    }, z.array(z.string().trim().min(1).max(512)).max(20).optional()),
   })
   .partial()
   .superRefine((data, ctx) => {
@@ -252,6 +274,7 @@ export type SupplierApplicationIdParamSchemaType = z.infer<typeof SupplierApplic
 
 export const SupplierApplicationMineQuerySchema = z.object({
   category: z.enum(SUPPLIER_APPLICATION_CATEGORIES).optional(),
+  applicationId: z.coerce.number().int().positive().optional(),
 });
 export type SupplierApplicationMineQuerySchemaType = z.infer<typeof SupplierApplicationMineQuerySchema>;
 

@@ -141,6 +141,13 @@
       "when": 1784516000000,
       "tag": "0019_supplier_trust_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "5",
+      "when": 1784517000000,
+      "tag": "0020_supplier_media_and_video_entity",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { ApiResponse, catchAsync } from "@/core";
-import { FileHelpers, fileHelpers } from "@/common";
+import { FileHelpers, fileHelpers, IMAGE_SIZES } from "@/common";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { businessServiceInstance, BusinessService } from "@modules/business/business.service";
@@ -35,7 +35,11 @@ export class BusinessController {
   });
 
   updateMineById = catchAsync<UpdateMyBusinessSchemaType>(async (req, res) => {
-    const data = await this.service.updateMineById(req.userId!, Number(req.params.id), req.body);
+    const data = await this.service.updateMineById(req.userId!, Number(req.params.id), req.body, {
+      gallery: this.files.getFilesByField(req, "gallery"),
+      logo: this.files.getFileByField(req, "logo") ?? null,
+      cover: this.files.getFileByField(req, "cover") ?? null,
+    });
     res.json(ApiResponse.success(data, "کسب‌وکار به‌روزرسانی شد"));
   });
 
@@ -71,12 +75,38 @@ export class BusinessController {
       typeof raw.documentKinds === "string"
         ? (JSON.parse(raw.documentKinds) as string[])
         : ((raw.documentKinds as string[]) ?? undefined);
+    const videoPublicId =
+      typeof raw.videoPublicId === "string" && raw.videoPublicId.trim()
+        ? raw.videoPublicId.trim()
+        : undefined;
+    const keptGalleryPaths =
+      typeof raw.keptGalleryPaths === "string"
+        ? (JSON.parse(raw.keptGalleryPaths) as string[])
+        : (raw.keptGalleryPaths as string[] | undefined);
 
     const data = await this.trustService.createSpecialty(
       req.userId!,
       Number(req.params.id),
-      { specialtyProfile, offeredServices, social, documentKinds },
-      docs,
+      {
+        specialtyProfile,
+        offeredServices,
+        social,
+        documentKinds,
+        videoPublicId,
+        keptGalleryPaths,
+        nationalId: String(raw.nationalId ?? ""),
+        fatherName: String(raw.fatherName ?? ""),
+        referralCode:
+          typeof raw.referralCode === "string" && raw.referralCode.trim()
+            ? raw.referralCode.trim()
+            : undefined,
+      },
+      {
+        documents: docs,
+        gallery: this.files.getFilesByField(req, "gallery"),
+        logo: this.files.getFileByField(req, "logo") ?? null,
+        cover: this.files.getFileByField(req, "cover") ?? null,
+      },
     );
     res.status(201).json(ApiResponse.success(data, "اطلاعات تخصصی برای بررسی ارسال شد"));
   });
@@ -131,6 +161,45 @@ export const businessControllerInstance = new BusinessController(
   fileHelpers,
 );
 
+const imagePdfMime = [
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "application/pdf",
+] as const;
+
+/** Profile edit: logo / cover / gallery images. Video via /videos + videoPublicId. */
+export const businessProfileMediaUpload = uploadMiddleware.fields(
+  [
+    {
+      name: "gallery",
+      maxCount: 12,
+      destination: "./public/uploads/supplier-gallery",
+      sharp: { format: "webp", quality: 82, resize: IMAGE_SIZES.LARGE },
+    },
+    {
+      name: "logo",
+      maxCount: 1,
+      destination: "./public/uploads/supplier-logo",
+      sharp: { format: "webp", quality: 80, resize: IMAGE_SIZES.SMALL },
+    },
+    {
+      name: "cover",
+      maxCount: 1,
+      destination: "./public/uploads/supplier-cover",
+      sharp: { format: "webp", quality: 82, resize: IMAGE_SIZES.LARGE },
+    },
+  ],
+  {
+    destination: "./public/uploads/supplier-gallery",
+    maxFileSize: 12 * 1024 * 1024,
+    allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
+    allowedMimeTypes: ["image/jpeg", "image/png", "image/gif", "image/webp"],
+  },
+);
+
+/** L2 specialty + L3 identity uploads (docs + optional gallery/logo/cover). */
 export const supplierTrustUpload = uploadMiddleware.fields(
   [
     { name: "photo", maxCount: 1 },
@@ -138,20 +207,29 @@ export const supplierTrustUpload = uploadMiddleware.fields(
     { name: "selfie", maxCount: 1 },
     { name: "documents", maxCount: 10 },
     { name: "specialtyDocuments", maxCount: 10 },
+    {
+      name: "gallery",
+      maxCount: 12,
+      destination: "./public/uploads/supplier-gallery",
+      sharp: { format: "webp", quality: 82, resize: IMAGE_SIZES.LARGE },
+    },
+    {
+      name: "logo",
+      maxCount: 1,
+      destination: "./public/uploads/supplier-logo",
+      sharp: { format: "webp", quality: 80, resize: IMAGE_SIZES.SMALL },
+    },
+    {
+      name: "cover",
+      maxCount: 1,
+      destination: "./public/uploads/supplier-cover",
+      sharp: { format: "webp", quality: 82, resize: IMAGE_SIZES.LARGE },
+    },
   ],
   {
     destination: "./public/uploads/supplier-trust",
-    maxFileSize: 10 * 1024 * 1024,
-    allowedExtensions: [
-      ...uploadMiddleware.getExtensionPreset("images"),
-      ".pdf",
-    ],
-    allowedMimeTypes: [
-      "image/jpeg",
-      "image/png",
-      "image/gif",
-      "image/webp",
-      "application/pdf",
-    ],
+    maxFileSize: 12 * 1024 * 1024,
+    allowedExtensions: [...uploadMiddleware.getExtensionPreset("images"), ".pdf"],
+    allowedMimeTypes: [...imagePdfMime],
   },
 );

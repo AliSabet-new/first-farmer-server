@@ -1607,6 +1607,7 @@ export const supplierApplications = mysqlTable(
       .default([]),
     logoPath: varchar("logo_path", { length: 512 }),
     coverPath: varchar("cover_path", { length: 512 }),
+    galleryPaths: json("gallery_paths").$type<string[]>().default([]),
     termsAcceptedAt: timestamp("terms_accepted_at", { fsp: 3, mode: "date" }),
     rejectReason: text("reject_reason"),
     reviewedBy: bigint("reviewed_by", { mode: "number", unsigned: true }).references(() => users.id, {

@@ -4,6 +4,7 @@ import {
   SUPPLIER_CAPACITY_UNITS,
   SUPPLIER_ROLES,
 } from "@/config/schema/enums";
+import { parseJsonArray } from "@/common";
 
 export type SupplierRole = (typeof SUPPLIER_ROLES)[number];
 export type SupplierActivityScope = (typeof SUPPLIER_ACTIVITY_SCOPES)[number];
@@ -48,23 +49,21 @@ export const formatSupplierCoverageNotes = (input: {
   return parts.length > 0 ? parts.join("، ") : null;
 };
 
-export const parseIdArray = (value: unknown): number[] => {
-  if (!Array.isArray(value)) return [];
-  return value
+export const parseIdArray = (value: unknown): number[] =>
+  parseJsonArray<unknown>(value)
     .map((item) => Number(item))
     .filter((item) => Number.isInteger(item) && item > 0);
-};
 
 export const parseSupplierRoles = (value: unknown): SupplierRole[] => {
-  if (!Array.isArray(value)) return [];
   const allowed = new Set<string>(SUPPLIER_ROLES);
-  return value.filter((item): item is SupplierRole => typeof item === "string" && allowed.has(item));
+  return parseJsonArray<unknown>(value).filter(
+    (item): item is SupplierRole => typeof item === "string" && allowed.has(item),
+  );
 };
 
 export const parseActivityScopes = (value: unknown): SupplierActivityScope[] => {
-  if (!Array.isArray(value)) return [];
   const allowed = new Set<string>(SUPPLIER_ACTIVITY_SCOPES);
-  return value.filter(
+  return parseJsonArray<unknown>(value).filter(
     (item): item is SupplierActivityScope => typeof item === "string" && allowed.has(item),
   );
 };

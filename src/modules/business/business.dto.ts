@@ -77,6 +77,29 @@ export const UpdateMyBusinessSchema = z
     coverageNotes: z.string().trim().max(2000).nullish(),
     specialtyProfile: z.record(z.string(), z.unknown()).nullish(),
     markSpecialtyComplete: z.boolean().optional(),
+    /** Arvan video public UUID — upload via POST /videos/init channel=general */
+    videoPublicId: z.string().trim().uuid().optional(),
+    /** Keep these gallery paths when replacing images (omit = keep all existing). */
+    keptGalleryPaths: z.preprocess((value) => {
+      if (Array.isArray(value)) return value;
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (!trimmed) return [];
+        try {
+          const parsed = JSON.parse(trimmed);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      }
+      return undefined;
+    }, z.array(z.string().trim().min(1).max(512)).max(20).optional()),
+    clearVideo: z.preprocess((value) => {
+      if (value === true || value === "true" || value === "1" || value === 1) return true;
+      if (value === false || value === "false" || value === "0" || value === 0 || value == null || value === "")
+        return false;
+      return value;
+    }, z.boolean().optional()),
   })
   .superRefine((data, ctx) => {
     const hasLat = data.latitude !== undefined;

@@ -10,6 +10,8 @@ import {
 } from "@/config";
 import { createError, Errors } from "@/common";
 import { DBService, dbServiceInstance } from "@/core";
+import { buildBusinessMedia } from "@modules/business/business-media.utils";
+import { videoServiceInstance } from "@modules/video/video.service";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { enrichListingPromotion } from "@modules/listing-promotion/listing-promotion.utils";
@@ -90,7 +92,7 @@ export class AdminBusinessService {
 
     if (!row) throw createError(Errors.NotFound);
 
-    const [types, equipmentOfferings] = await Promise.all([
+    const [types, equipmentOfferings, video] = await Promise.all([
       this.db.instance
         .select({
           id: businessTypes.id,
@@ -120,10 +122,24 @@ export class AdminBusinessService {
         .from(businessEquipmentOfferings)
         .where(and(eq(businessEquipmentOfferings.businessId, id), isNull(businessEquipmentOfferings.deletedAt)))
         .orderBy(desc(businessEquipmentOfferings.createdAt)),
+      videoServiceInstance.getForEntity("BUSINESS", id),
     ]);
+
+    const media = buildBusinessMedia({
+      logoPath: row.profile.logoPath,
+      coverPath: row.profile.coverPath,
+      galleryPaths: row.profile.galleryPaths,
+      video,
+    });
 
     return enrichListingPromotion({
       ...row.profile,
+      logoPath: media.logoUrl,
+      coverPath: media.coverUrl,
+      galleryPaths: media.galleryUrls,
+      media,
+      video: media.video,
+      videoPublicId: media.videoPublicId,
       ownerPhone: row.ownerPhone,
       ownerName: [row.ownerFirstName, row.ownerLastName].filter(Boolean).join(" ") || null,
       types,

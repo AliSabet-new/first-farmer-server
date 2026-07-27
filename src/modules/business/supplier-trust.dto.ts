@@ -71,10 +71,45 @@ const jsonKindArray = z.preprocess((value) => {
 }, z.array(z.string().trim().min(1).max(40)).max(20).optional());
 
 export const CreateSpecialtyTrustVerificationSchema = z.object({
+  /** Structured { shared, byRole } — validated against business supplierRoles in service. */
   specialtyProfile: jsonRecord,
   offeredServices: jsonStringArray,
   social: jsonSocial,
   documentKinds: jsonKindArray,
+  /** Stage-2 identity — used for admin review toward verified badge. */
+  nationalId: z
+    .string()
+    .trim()
+    .regex(/^\d{10}$/, "کد ملی باید ۱۰ رقم باشد.")
+    .refine(isValidIranianNationalId, "کد ملی نامعتبر است."),
+  fatherName: z
+    .string({ error: "نام پدر الزامی است." })
+    .trim()
+    .min(2, "نام پدر را وارد کنید.")
+    .max(80, "نام پدر بیش از حد طولانی است."),
+  referralCode: z
+    .string()
+    .trim()
+    .max(40)
+    .optional()
+    .or(z.literal(""))
+    .transform((value) => (value ? value : undefined)),
+  /** Optional intro / facility video (Arvan publicId, channel=general for now). */
+  videoPublicId: z.string().trim().uuid().optional(),
+  keptGalleryPaths: z.preprocess((value) => {
+    if (Array.isArray(value)) return value;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) return [];
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+    return undefined;
+  }, z.array(z.string().trim().min(1).max(512)).max(20).optional()),
 });
 export type CreateSpecialtyTrustVerificationSchemaType = z.infer<
   typeof CreateSpecialtyTrustVerificationSchema

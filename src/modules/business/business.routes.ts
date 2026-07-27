@@ -4,6 +4,7 @@ import { authMiddlewareInstance, validate } from "@/core";
 
 import {
   businessControllerInstance,
+  businessProfileMediaUpload,
   supplierTrustUpload,
 } from "@modules/business/business.controller";
 import {
@@ -30,6 +31,7 @@ router.get(
 router.patch(
   "/me/:id",
   authMiddlewareInstance.authenticate,
+  businessProfileMediaUpload,
   validate({ params: BusinessIdParamSchema, body: UpdateMyBusinessSchema }),
   businessControllerInstance.updateMineById,
 );
