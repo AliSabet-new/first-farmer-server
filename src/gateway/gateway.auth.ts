@@ -62,7 +62,7 @@ export class GatewayAuth {
   }
 
   private defaultPayloadValidator(payload: TokenPayload): boolean {
-    return Boolean(payload.userId);
+    return typeof payload.userId === "number" && Number.isInteger(payload.userId) && payload.userId > 0;
   }
 
   private async verifyToken(token: string): Promise<TokenPayload> {

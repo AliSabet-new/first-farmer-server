@@ -3,19 +3,14 @@ import { FileHelpers, fileHelpers, IMAGE_SIZES } from "@/common";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { businessServiceInstance, BusinessService } from "@modules/business/business.service";
-import type {
-  BusinessPublicListQuerySchemaType,
-  UpdateMyBusinessSchemaType,
-} from "@modules/business/business.dto";
-import {
-  supplierTrustServiceInstance,
-  SupplierTrustService,
-} from "@modules/business/supplier-trust.service";
+import type { BusinessPublicListQuerySchemaType, UpdateMyBusinessSchemaType } from "@modules/business/business.dto";
+import { supplierTrustServiceInstance, SupplierTrustService } from "@modules/business/supplier-trust.service";
 import type {
   CreateFeaturedTrustRequestSchemaType,
   CreateIdentityTrustVerificationSchemaType,
   CreateSpecialtyTrustVerificationSchemaType,
 } from "@modules/business/supplier-trust.dto";
+import type { CreateBusinessReviewSchemaType } from "@modules/business/business.dto";
 
 export class BusinessController {
   constructor(
@@ -54,10 +49,7 @@ export class BusinessController {
   });
 
   createSpecialtyVerification = catchAsync(async (req, res) => {
-    const docs = [
-      ...this.files.getFilesByField(req, "documents"),
-      ...this.files.getFilesByField(req, "specialtyDocuments"),
-    ];
+    const docs = [...this.files.getFilesByField(req, "documents"), ...this.files.getFilesByField(req, "specialtyDocuments")];
     const raw = req.body as Record<string, unknown>;
     const specialtyProfile =
       typeof raw.specialtyProfile === "string"
@@ -76,9 +68,7 @@ export class BusinessController {
         ? (JSON.parse(raw.documentKinds) as string[])
         : ((raw.documentKinds as string[]) ?? undefined);
     const videoPublicId =
-      typeof raw.videoPublicId === "string" && raw.videoPublicId.trim()
-        ? raw.videoPublicId.trim()
-        : undefined;
+      typeof raw.videoPublicId === "string" && raw.videoPublicId.trim() ? raw.videoPublicId.trim() : undefined;
     const keptGalleryPaths =
       typeof raw.keptGalleryPaths === "string"
         ? (JSON.parse(raw.keptGalleryPaths) as string[])
@@ -96,10 +86,7 @@ export class BusinessController {
         keptGalleryPaths,
         nationalId: String(raw.nationalId ?? ""),
         fatherName: String(raw.fatherName ?? ""),
-        referralCode:
-          typeof raw.referralCode === "string" && raw.referralCode.trim()
-            ? raw.referralCode.trim()
-            : undefined,
+        referralCode: typeof raw.referralCode === "string" && raw.referralCode.trim() ? raw.referralCode.trim() : undefined,
       },
       {
         documents: docs,
@@ -112,25 +99,17 @@ export class BusinessController {
   });
 
   createTrustVerification = catchAsync(async (req, res) => {
-    const idCard =
-      this.files.getFilesByField(req, "idCard")[0] ??
-      this.files.getFilesByField(req, "photo")[0] ??
-      null;
+    const idCard = this.files.getFilesByField(req, "idCard")[0] ?? this.files.getFilesByField(req, "photo")[0] ?? null;
     const selfie = this.files.getFilesByField(req, "selfie")[0] ?? null;
     const extraDocs = this.files.getFilesByField(req, "documents");
     const body = req.body as CreateIdentityTrustVerificationSchemaType;
-    const data = await this.trustService.createIdentity(
-      req.userId!,
-      Number(req.params.id),
-      body.nationalId,
-      {
-        idCard,
-        selfie,
-        photo: this.files.getFilesByField(req, "photo")[0] ?? null,
-        extraDocs,
-        extraKinds: body.documentKinds,
-      },
-    );
+    const data = await this.trustService.createIdentity(req.userId!, Number(req.params.id), body.nationalId, {
+      idCard,
+      selfie,
+      photo: this.files.getFilesByField(req, "photo")[0] ?? null,
+      extraDocs,
+      extraKinds: body.documentKinds,
+    });
     res.status(201).json(ApiResponse.success(data, "درخواست احراز هویت پیشرفته ثبت شد"));
   });
 
@@ -153,6 +132,16 @@ export class BusinessController {
     const data = await this.service.getPublicBySlug(req.params.slug);
     res.json(ApiResponse.success(data));
   });
+
+  listReviews = catchAsync(async (req, res) => {
+    const data = await this.service.listBusinessReviews(Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  createReview = catchAsync<CreateBusinessReviewSchemaType>(async (req, res) => {
+    const data = await this.service.createBusinessReview(req.userId!, Number(req.params.id), req.body);
+    res.status(201).json(ApiResponse.success(data, "نظر شما برای بررسی ثبت شد"));
+  });
 }
 
 export const businessControllerInstance = new BusinessController(
@@ -161,13 +150,7 @@ export const businessControllerInstance = new BusinessController(
   fileHelpers,
 );
 
-const imagePdfMime = [
-  "image/jpeg",
-  "image/png",
-  "image/gif",
-  "image/webp",
-  "application/pdf",
-] as const;
+const imagePdfMime = ["image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"] as const;
 
 /** Profile edit: logo / cover / gallery images. Video via /videos + videoPublicId. */
 export const businessProfileMediaUpload = uploadMiddleware.fields(

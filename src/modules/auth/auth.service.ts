@@ -50,6 +50,12 @@ export class AuthService {
     return createHash("sha256").update(token).digest("hex");
   }
 
+  private isValidRefreshPayload(payload: unknown): payload is { userId: number } {
+    if (!payload || typeof payload !== "object") return false;
+    const userId = (payload as { userId?: unknown }).userId;
+    return typeof userId === "number" && Number.isInteger(userId) && userId > 0;
+  }
+
   private assertCanLogin(user: {
     status: string;
     deletedAt: Date | null;
@@ -240,9 +246,12 @@ export class AuthService {
         if (!refreshToken?.trim()) {
           throw new AppError(...ErrorDefinitions.Auth.TokenInvalid);
         }
+        if (refreshToken.length > 4096) {
+          throw new AppError(...ErrorDefinitions.Auth.TokenInvalid);
+        }
 
         const payload = await this.jwtUtil.verifyRefresh(refreshToken);
-        if ("error" in payload) {
+        if ("error" in payload || !this.isValidRefreshPayload(payload)) {
           throw new AppError(...ErrorDefinitions.Auth.TokenInvalid);
         }
 

@@ -26,7 +26,7 @@ import { parseActivityScopes, parseSupplierRoles } from "@modules/supplier-appli
 import { videoServiceInstance } from "@modules/video/video.service";
 import { buildBusinessMedia } from "@modules/business/business-media.utils";
 
-import type { BusinessPublicListQuerySchemaType, UpdateMyBusinessSchemaType } from "@modules/business/business.dto";
+import type { BusinessPublicListQuerySchemaType, CreateBusinessReviewSchemaType, UpdateMyBusinessSchemaType } from "@modules/business/business.dto";
 
 export class BusinessService {
   constructor(private readonly db: DBService) {}
@@ -88,15 +88,14 @@ export class BusinessService {
 
   async getMineById(userId: number, businessId: number) {
     const profile = await this.findOwnedProfileById(userId, businessId, { required: true });
-    const [[types, productCount], location, products, equipmentOfferings, supplierExt, video] =
-      await Promise.all([
-        Promise.all([this.fetchBusinessTypes(profile.id), this.countBusinessProducts(profile.id, true)]),
-        this.fetchLocationNames(profile.provinceId, profile.cityId),
-        this.fetchOwnedProducts(profile.id),
-        this.fetchEquipmentOfferingsPreview(profile.id),
-        this.fetchSupplierExtension(profile.id),
-        videoServiceInstance.getForEntity("BUSINESS", profile.id),
-      ]);
+    const [[types, productCount], location, products, equipmentOfferings, supplierExt, video] = await Promise.all([
+      Promise.all([this.fetchBusinessTypes(profile.id), this.countBusinessProducts(profile.id, true)]),
+      this.fetchLocationNames(profile.provinceId, profile.cityId),
+      this.fetchOwnedProducts(profile.id),
+      this.fetchEquipmentOfferingsPreview(profile.id),
+      this.fetchSupplierExtension(profile.id),
+      videoServiceInstance.getForEntity("BUSINESS", profile.id),
+    ]);
 
     const media = buildBusinessMedia({
       logoPath: profile.logoPath,
@@ -159,9 +158,7 @@ export class BusinessService {
 
     const galleryFiles = media?.gallery ?? [];
     const currentGallery = parseStringArray(profile.galleryPaths);
-    const keptSet = new Set(
-      (data.keptGalleryPaths ?? []).map((path) => path.trim()).filter(Boolean),
-    );
+    const keptSet = new Set((data.keptGalleryPaths ?? []).map((path) => path.trim()).filter(Boolean));
     const retainedGallery =
       data.keptGalleryPaths != null
         ? currentGallery.filter((path) => {
@@ -169,16 +166,10 @@ export class BusinessService {
             return keptSet.has(path) || keptSet.has(publicPath);
           })
         : currentGallery;
-    const nextGallery = [
-      ...retainedGallery,
-      ...galleryFiles.map((file) => file.path),
-    ].slice(0, 12);
+    const nextGallery = [...retainedGallery, ...galleryFiles.map((file) => file.path)].slice(0, 12);
 
     const hasMediaChange =
-      galleryFiles.length > 0 ||
-      data.keptGalleryPaths != null ||
-      Boolean(media?.logo) ||
-      Boolean(media?.cover);
+      galleryFiles.length > 0 || data.keptGalleryPaths != null || Boolean(media?.logo) || Boolean(media?.cover);
 
     const payload = patchPayload({
       name: data.name,
@@ -231,10 +222,7 @@ export class BusinessService {
           whatsappPhone: data.whatsappPhone,
         });
         if (Object.keys(supplierPatch).length > 0) {
-          await tx
-            .update(businessSupplierProfiles)
-            .set(supplierPatch)
-            .where(eq(businessSupplierProfiles.businessId, profile.id));
+          await tx.update(businessSupplierProfiles).set(supplierPatch).where(eq(businessSupplierProfiles.businessId, profile.id));
         }
       }
 
@@ -368,7 +356,6 @@ export class BusinessService {
 
     return {
       data: rows.map((row) => {
-        const ownerDisplayName = `${row.ownerFirstName ?? ""} ${row.ownerLastName ?? ""}`.trim() || row.ownerPhone || row.name;
         const productsEntry = productsByBusiness.get(row.id);
         const media = buildBusinessMedia({
           logoPath: row.logoPath,
@@ -412,7 +399,7 @@ export class BusinessService {
           promotionUntil: row.promotionUntil,
           promotionDiscountPercent: row.promotionDiscountPercent,
           publishedAt: row.publishedAt,
-          name: ownerDisplayName,
+          name: row.name,
           media,
           logoPath: media.displayLogoUrl,
           coverPath: media.coverUrl,
@@ -458,19 +445,17 @@ export class BusinessService {
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
     const profile = row.profile;
-    const ownerDisplayName = `${row.ownerFirstName ?? ""} ${row.ownerLastName ?? ""}`.trim() || row.ownerPhone || profile.name;
 
-    const [types, productsEntry, stats, interestTags, recentReviews, equipmentOfferings, supplierExt, video] =
-      await Promise.all([
-        this.fetchBusinessTypes(profile.id),
-        this.fetchProductsPreview([profile.id], 12),
-        this.fetchTrustStats(profile.id),
-        this.fetchInterestTags(profile.sourceApplicationId, profile.id),
-        this.fetchRecentProductReviews(profile.id, 10),
-        this.fetchEquipmentOfferingsPreview(profile.id),
-        this.fetchSupplierExtension(profile.id),
-        videoServiceInstance.getForEntity("BUSINESS", profile.id),
-      ]);
+    const [types, productsEntry, stats, interestTags, recentReviews, equipmentOfferings, supplierExt, video] = await Promise.all([
+      this.fetchBusinessTypes(profile.id),
+      this.fetchProductsPreview([profile.id], 12),
+      this.fetchTrustStats(profile.id),
+      this.fetchInterestTags(profile.sourceApplicationId, profile.id),
+      this.fetchRecentProductReviews(profile.id, 10),
+      this.fetchEquipmentOfferingsPreview(profile.id),
+      this.fetchSupplierExtension(profile.id),
+      videoServiceInstance.getForEntity("BUSINESS", profile.id),
+    ]);
     const productsMeta = productsEntry.get(profile.id);
     const media = buildBusinessMedia({
       logoPath: profile.logoPath,
@@ -489,7 +474,7 @@ export class BusinessService {
       equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(profile.equipmentCapabilities).filter(
         (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
       ),
-      name: ownerDisplayName,
+      name: profile.name,
       media,
       logoPath: media.logoUrl || media.ownerAvatarUrl,
       coverPath: media.coverUrl,
@@ -588,15 +573,14 @@ export class BusinessService {
         averageScore: avg(listingReviews.score),
       })
       .from(listingReviews)
-      .innerJoin(ownerProductRegistrations, eq(listingReviews.entityId, ownerProductRegistrations.id))
       .where(
         and(
-          eq(listingReviews.entityType, "OWNER_PRODUCT"),
+          eq(listingReviews.entityType, "BUSINESS"),
+          eq(listingReviews.entityId, businessId),
           eq(listingReviews.approvalStatus, "APPROVED"),
           isNull(listingReviews.deletedAt),
           isNull(listingReviews.replyToId),
           sql`${listingReviews.score} IS NOT NULL AND ${listingReviews.score} > 0`,
-          activeProductFilter,
         ),
       );
 
@@ -608,7 +592,14 @@ export class BusinessService {
     const viewsQuery = this.db.instance
       .select({ totalViews: sql<number>`COALESCE(SUM(${ownerProductRegistrations.viewCount}), 0)` })
       .from(ownerProductRegistrations)
-      .where(activeProductFilter);
+      .where(
+        and(
+          eq(ownerProductRegistrations.businessId, businessId),
+          eq(ownerProductRegistrations.status, "ACTIVE"),
+          eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
+          isNull(ownerProductRegistrations.deletedAt),
+        ),
+      );
 
     const [[reviewRow], [orderRow], [viewsRow]] = await Promise.all([reviewsQuery, ordersQuery, viewsQuery]);
 
@@ -645,7 +636,7 @@ export class BusinessService {
     return parseStringArray(row?.interestTags);
   }
 
-  /** Latest approved buyer reviews across this supplier's products. */
+  /** Latest approved business reviews. */
   private async fetchRecentProductReviews(businessId: number, limit = 3) {
     const rows = await this.db.instance
       .select({
@@ -653,22 +644,19 @@ export class BusinessService {
         score: listingReviews.score,
         body: listingReviews.body,
         createdAt: listingReviews.createdAt,
-        productId: ownerProductRegistrations.id,
-        productTitle: ownerProductRegistrations.title,
         reviewerFirstName: users.firstName,
         reviewerLastName: users.lastName,
       })
       .from(listingReviews)
-      .innerJoin(ownerProductRegistrations, eq(listingReviews.entityId, ownerProductRegistrations.id))
       .innerJoin(users, eq(users.id, listingReviews.userId))
       .where(
         and(
-          eq(listingReviews.entityType, "OWNER_PRODUCT"),
+          eq(listingReviews.entityType, "BUSINESS"),
+          eq(listingReviews.entityId, businessId),
           eq(listingReviews.approvalStatus, "APPROVED"),
           isNull(listingReviews.deletedAt),
           isNull(listingReviews.replyToId),
-          eq(ownerProductRegistrations.businessId, businessId),
-          isNull(ownerProductRegistrations.deletedAt),
+          isNull(users.deletedAt),
         ),
       )
       .orderBy(desc(listingReviews.createdAt))
@@ -679,8 +667,8 @@ export class BusinessService {
       score: row.score,
       body: row.body,
       createdAt: row.createdAt,
-      productId: row.productId,
-      productTitle: row.productTitle,
+      productId: null,
+      productTitle: null,
       reviewerName: `${row.reviewerFirstName ?? ""} ${row.reviewerLastName ?? ""}`.trim() || "کاربر میدان",
     }));
   }
@@ -829,6 +817,7 @@ export class BusinessService {
         id: ownerProductRegistrations.id,
         title: ownerProductRegistrations.title,
         price: ownerProductRegistrations.price,
+        isNegotiable: ownerProductRegistrations.isNegotiable,
         status: ownerProductRegistrations.status,
         approvalStatus: ownerProductRegistrations.approvalStatus,
         cityName: cities.name,
@@ -849,6 +838,7 @@ export class BusinessService {
       id: row.id,
       title: row.title ?? "بدون عنوان",
       price: row.price,
+      isNegotiable: Boolean(row.isNegotiable),
       status: row.status,
       approvalStatus: row.approvalStatus,
       cityName: row.cityName,
@@ -882,6 +872,7 @@ export class BusinessService {
           id: number;
           title: string;
           price: string;
+          isNegotiable?: boolean;
           coverImage?: string | null;
           cityName?: string | null;
         }>;
@@ -896,6 +887,7 @@ export class BusinessService {
         businessId: ownerProductRegistrations.businessId,
         title: ownerProductRegistrations.title,
         price: ownerProductRegistrations.price,
+        isNegotiable: ownerProductRegistrations.isNegotiable,
         cityName: cities.name,
       })
       .from(ownerProductRegistrations)
@@ -926,6 +918,7 @@ export class BusinessService {
           id: row.id,
           title: row.title ?? "بدون عنوان",
           price: row.price,
+          isNegotiable: Boolean(row.isNegotiable),
           coverImage: cover?.filePath ?? null,
           cityName: row.cityName ?? null,
         });
@@ -1004,6 +997,127 @@ export class BusinessService {
       .from(businessTypeMembers)
       .innerJoin(businessTypes, eq(businessTypeMembers.typeId, businessTypes.id))
       .where(eq(businessTypeMembers.businessId, businessId));
+  }
+
+  async listBusinessReviews(businessId: number) {
+    const rows = await this.db.instance
+      .select({
+        id: listingReviews.id,
+        score: listingReviews.score,
+        body: listingReviews.body,
+        createdAt: listingReviews.createdAt,
+        userId: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        phone: users.phone,
+      })
+      .from(listingReviews)
+      .innerJoin(users, eq(users.id, listingReviews.userId))
+      .where(
+        and(
+          eq(listingReviews.entityType, "BUSINESS"),
+          eq(listingReviews.entityId, businessId),
+          eq(listingReviews.approvalStatus, "APPROVED"),
+          isNull(listingReviews.deletedAt),
+          isNull(users.deletedAt),
+        ),
+      )
+      .orderBy(desc(listingReviews.createdAt));
+
+    const reviews = rows.map((row) => ({
+      id: row.id,
+      score: row.score,
+      body: row.body,
+      createdAt: row.createdAt,
+      user: {
+        id: row.userId,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        phone: row.phone,
+      },
+    }));
+
+    const scored = reviews.filter((r) => r.score != null && r.score > 0);
+    const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } as Record<number, number>;
+    for (const review of scored) {
+      const star = review.score as number;
+      if (star >= 1 && star <= 5) distribution[star] += 1;
+    }
+
+    const averageScore =
+      scored.length > 0
+        ? Math.round((scored.reduce((sum, r) => sum + (r.score ?? 0), 0) / scored.length) * 10) / 10
+        : null;
+
+    return {
+      reviews,
+      summary: { total: reviews.length, averageScore, distribution },
+    };
+  }
+
+  async createBusinessReview(userId: number, businessId: number, data: CreateBusinessReviewSchemaType) {
+    const [business] = await this.db.instance
+      .select({ id: businessProfiles.id, ownerUserId: businessProfiles.ownerUserId })
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.id, businessId),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!business) throw new AppError("کسب‌وکار یافت نشد.", 404);
+    if (business.ownerUserId === userId) throw new AppError("نمی‌توانید برای کسب‌وکار خود نظر ثبت کنید.", 403);
+
+    const reviewBody = data.body?.trim() || (data.score ? "امتیاز بدون توضیحات" : "");
+
+    const [inserted] = await this.db.instance
+      .insert(listingReviews)
+      .values({
+        entityType: "BUSINESS",
+        entityId: businessId,
+        userId,
+        score: data.score ?? null,
+        body: reviewBody,
+        replyToId: null,
+        approvalStatus: "PENDING",
+      })
+      .$returningId();
+
+    const [row] = await this.db.instance
+      .select({
+        id: listingReviews.id,
+        score: listingReviews.score,
+        body: listingReviews.body,
+        approvalStatus: listingReviews.approvalStatus,
+        createdAt: listingReviews.createdAt,
+        userId: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        phone: users.phone,
+      })
+      .from(listingReviews)
+      .innerJoin(users, eq(users.id, listingReviews.userId))
+      .where(eq(listingReviews.id, inserted.id))
+      .limit(1);
+
+    if (!row) throw new AppError("خطا در ثبت نظر.", 500);
+
+    return {
+      id: row.id,
+      score: row.score,
+      body: row.body,
+      approvalStatus: row.approvalStatus,
+      createdAt: row.createdAt,
+      user: {
+        id: row.userId,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        phone: row.phone,
+      },
+    };
   }
 }
 

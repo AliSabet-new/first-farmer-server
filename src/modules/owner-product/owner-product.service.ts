@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 
 import { categories, cities, listingReviews, ownerProductRegistrationMedia, ownerProductRegistrations, users } from "@/config";
 import { assertFound, ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
@@ -49,17 +49,44 @@ export class OwnerProductService {
   ) {}
 
   async listFeed(query: OwnerProductFeedQuerySchemaType) {
-    const { page, limit, sort, search, categoryId, provinceId, cityId, publishedWithin, promotion, ids, hasLocation, userId } =
-      query;
+    const {
+      page,
+      limit,
+      sort,
+      search,
+      categoryId,
+      provinceId,
+      cityId,
+      publishedWithin,
+      promotion,
+      ids,
+      hasLocation,
+      userId,
+      ownerUserId,
+      businessId,
+    } = query;
     const offset = page * limit;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const now = new Date();
+    const ownerFilterId = userId ?? ownerUserId;
+
+    const businessOwnerFilter =
+      businessId != null && ownerFilterId != null
+        ? or(
+            eq(ownerProductRegistrations.businessId, businessId),
+            and(eq(ownerProductRegistrations.userId, ownerFilterId), isNull(ownerProductRegistrations.businessId)),
+          )
+        : businessId != null
+          ? eq(ownerProductRegistrations.businessId, businessId)
+          : ownerFilterId != null
+            ? eq(ownerProductRegistrations.userId, ownerFilterId)
+            : undefined;
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
       ids ? inArray(ownerProductRegistrations.id, ids) : undefined,
-      userId ? eq(ownerProductRegistrations.userId, userId) : undefined,
+      businessOwnerFilter,
       listingSearchWhere(ownerProductRegistrations.title, search),
       categoryId ? eq(ownerProductRegistrations.categoryId, categoryId) : undefined,
       cityId ? eq(ownerProductRegistrations.cityId, cityId) : undefined,
@@ -70,7 +97,7 @@ export class OwnerProductService {
         : undefined,
       promotion === "quick_sale"
         ? quickSaleWhere(ownerProductRegistrations)
-        : ids || hasLocation || userId
+        : ids || hasLocation || businessOwnerFilter
           ? undefined
           : excludeActiveSpecialSaleWhere(ownerProductRegistrations, now),
     );
@@ -468,6 +495,9 @@ export class OwnerProductService {
           throw new AppError("کسب‌وکار انتخاب‌شده معتبر نیست یا متعلق به شما نیست.", 400);
         }
         businessId = business.id;
+      } else {
+        const fallback = await businessServiceInstance.getActiveSupplierBusinessForOwner(userId, undefined, tx);
+        businessId = fallback?.id ?? null;
       }
 
       const [inserted] = await tx

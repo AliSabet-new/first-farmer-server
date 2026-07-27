@@ -11,6 +11,7 @@ import {
   BusinessIdParamSchema,
   BusinessPublicListQuerySchema,
   BusinessSlugParamSchema,
+  CreateBusinessReviewSchema,
   UpdateMyBusinessSchema,
 } from "@modules/business/business.dto";
 import {
@@ -69,6 +70,14 @@ router.post(
   authMiddlewareInstance.authenticate,
   validate({ params: BusinessIdParamSchema, body: CreateFeaturedTrustRequestSchema }),
   businessControllerInstance.createFeaturedRequest,
+);
+
+router.get("/:id/reviews", validate({ params: BusinessIdParamSchema }), businessControllerInstance.listReviews);
+router.post(
+  "/:id/reviews",
+  authMiddlewareInstance.authenticate,
+  validate({ params: BusinessIdParamSchema, body: CreateBusinessReviewSchema }),
+  businessControllerInstance.createReview,
 );
 
 router.get("/", validate({ query: BusinessPublicListQuerySchema }), businessControllerInstance.listPublic);

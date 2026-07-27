@@ -153,6 +153,10 @@ export const UpdateOwnerProductSchema = CreateOwnerProductBaseSchema.partial()
 export type UpdateOwnerProductSchemaType = z.infer<typeof UpdateOwnerProductSchema>;
 
 export const OwnerProductFeedQuerySchema = ListingFeedQuerySchema.omit({ listingType: true }).extend({
+  /** Filter products belonging to a specific business profile. */
+  businessId: positiveInt("شناسه کسب‌وکار نامعتبر است").optional(),
+  /** Alias used by some clients — same as userId. */
+  ownerUserId: positiveInt("شناسه کاربر نامعتبر است").optional(),
   /** Only products that have map coordinates (lat + lng). */
   hasLocation: z
     .union([z.literal("1"), z.literal("true"), z.literal("yes"), z.coerce.boolean()])

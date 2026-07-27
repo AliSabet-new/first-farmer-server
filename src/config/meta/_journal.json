@@ -148,6 +148,13 @@
       "when": 1784517000000,
       "tag": "0020_supplier_media_and_video_entity",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "5",
+      "when": 1784518000000,
+      "tag": "0021_tag_display_style",
+      "breakpoints": true
     }
   ]
 }

@@ -38,13 +38,19 @@ export class AuthMiddleware {
     return undefined;
   }
 
+  private isValidAccessPayload(payload: unknown): payload is { userId: number; vendorId?: number | null } {
+    if (!payload || typeof payload !== "object") return false;
+    const userId = (payload as { userId?: unknown }).userId;
+    return typeof userId === "number" && Number.isInteger(userId) && userId > 0;
+  }
+
   authenticate = catchAsync(async (req, res, next) => {
     const tk = this.resolveAccessToken(req);
 
     if (!tk) return next(new AppError(...ErrorDefinitions.Auth.Unauthorized));
 
     const payload = await this.JWT.verifyAccess(tk);
-    if ("error" in payload) {
+    if ("error" in payload || !this.isValidAccessPayload(payload)) {
       return next(new AppError(...ErrorDefinitions.Auth.TokenInvalid));
     }
 

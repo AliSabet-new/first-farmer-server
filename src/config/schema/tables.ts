@@ -26,6 +26,7 @@ import {
   ARTICLE_KINDS,
   CATEGORY_DOMAINS,
   TAG_SCOPES,
+  TAG_DISPLAY_STYLES,
   CONTENT_ENTITY_TYPES,
   CONTENT_STATUSES,
   CONVERSATION_CONTEXT_TYPES,
@@ -665,9 +666,19 @@ export const tags = mysqlTable(
     name: varchar("name", { length: 255 }).notNull(),
     slug: varchar("slug", { length: 255 }).notNull(),
     scope: mysqlEnum("scope", TAG_SCOPES).notNull().default("CONTENT"),
+    /** Mosaic tile: AUTO | BOLD (large) | NORMAL (square) | BANNER (full-width). */
+    displayStyle: mysqlEnum("display_style", TAG_DISPLAY_STYLES).notNull().default("AUTO"),
+    /** Convenience flag mirrored with displayStyle=BOLD for admin sorting/filters. */
+    isBold: boolean("is_bold").notNull().default(false),
+    /** Higher values appear earlier on /blog mosaic. */
+    sortOrder: int("sort_order").notNull().default(0),
     createdAt: createdAtCol(),
   },
-  (t) => [uniqueIndex("uk_tags_slug_scope").on(t.slug, t.scope), index("ix_tags_scope_name").on(t.scope, t.name)],
+  (t) => [
+    uniqueIndex("uk_tags_slug_scope").on(t.slug, t.scope),
+    index("ix_tags_scope_name").on(t.scope, t.name),
+    index("ix_tags_scope_sort").on(t.scope, t.sortOrder),
+  ],
 );
 export const articleTags = mysqlTable(
   "article_tags",

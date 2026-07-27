@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 
 import { articleTags, articles, tags, videoTags, videos } from "@/config";
 import type { DbOrTx } from "@/common/types/db.types";
@@ -7,13 +7,22 @@ import { AppError, DBService, dbServiceInstance } from "@/core";
 import { slugifyTagName, type TagRecord } from "@modules/tag/tag.utils";
 
 const CONTENT_SCOPE = "CONTENT" as const;
+const normalizeMosaicStyle = (style: string | null | undefined) => (style === "BANNER" ? "NORMAL" : (style ?? "AUTO"));
+const PARTITION_SIZE = 7;
 
 export class TagService {
   constructor(private readonly db: DBService) {}
 
   async listContentTags(search?: string) {
     const baseTags = await this.db.instance
-      .select({ id: tags.id, name: tags.name, slug: tags.slug })
+      .select({
+        id: tags.id,
+        name: tags.name,
+        slug: tags.slug,
+        displayStyle: tags.displayStyle,
+        isBold: tags.isBold,
+        sortOrder: tags.sortOrder,
+      })
       .from(tags)
       .where(
         and(
@@ -23,7 +32,7 @@ export class TagService {
             : undefined,
         ),
       )
-      .orderBy(asc(tags.name))
+      .orderBy(asc(tags.sortOrder), desc(tags.isBold), asc(tags.name))
       .limit(100);
 
     if (baseTags.length === 0) return [];
@@ -58,10 +67,15 @@ export class TagService {
       }
     }
 
-    return baseTags.map((tag) => ({
+    return baseTags.map((tag, idx) => ({
       id: tag.id,
       name: tag.name,
       slug: tag.slug,
+      displayStyle: normalizeMosaicStyle(tag.displayStyle),
+      isBold: Boolean(tag.isBold),
+      sortOrder: tag.sortOrder ?? 0,
+      groupIndex: Math.floor(idx / PARTITION_SIZE),
+      indexInGroup: idx % PARTITION_SIZE,
       postCount: countByTag.get(tag.id) ?? 0,
       coverImagePath: coverByTag.get(tag.id) ?? null,
     }));

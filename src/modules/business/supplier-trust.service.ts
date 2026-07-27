@@ -225,8 +225,8 @@ export class SupplierTrustService {
   async createIdentity(
     userId: number,
     businessId: number,
-    nationalId: string,
-    files: {
+    _nationalId: string,
+    _files: {
       idCard?: UploadedFileDetails | null;
       selfie?: UploadedFileDetails | null;
       /** @deprecated single photo fallback */
@@ -235,58 +235,14 @@ export class SupplierTrustService {
       extraKinds?: string[];
     },
   ) {
-    const business = await this.assertOwnedSupplierBusiness(userId, businessId);
-    if (business.status !== "ACTIVE") {
-      throw new AppError("فقط کسب‌وکار فعال می‌تواند درخواست احراز هویت بدهد.", 400);
-    }
-    const level = business.trustLevel ?? TRUST_LEVEL.BASE;
-    if (level < TRUST_LEVEL.VERIFIED) {
-      throw new AppError("ابتدا باید پروفایل تخصصی تأیید شود (نشان سبز).", 400);
-    }
-    if (level >= TRUST_LEVEL.ACTIVE) {
-      throw new AppError("این کسب‌وکار قبلاً به سطح تأمین‌کننده فعال رسیده است.", 409);
-    }
-
-    await this.assertNoBlockingRequest(businessId, "IDENTITY");
-
-    const idCard = files.idCard ?? files.photo ?? null;
-    const selfie = files.selfie ?? null;
-    if (!idCard) {
-      throw new AppError("تصویر کارت ملی الزامی است.", 400);
-    }
-    if (!selfie && !files.photo) {
-      // Legacy clients may send only one photo; require selfie for new flow.
-      throw new AppError("تصویر سلفی الزامی است.", 400);
-    }
-
-    const coreFiles: UploadedFileDetails[] = [idCard];
-    const coreKinds: string[] = ["ID_CARD"];
-    if (selfie) {
-      coreFiles.push(selfie);
-      coreKinds.push("SELFIE");
-    }
-
-    const documents = [
-      ...toDocEntries(coreFiles, coreKinds),
-      ...toDocEntries(files.extraDocs ?? [], files.extraKinds),
-    ];
-
-    const [inserted] = await this.db.instance
-      .insert(supplierTrustVerifications)
-      .values({
-        businessId,
-        userId,
-        status: "PENDING",
-        kind: "IDENTITY",
-        targetLevel: TRUST_LEVEL.ACTIVE,
-        nationalId,
-        documents,
-        payload: null,
-        videoPath: null,
-      })
-      .$returningId();
-
-    return this.findById(inserted.id);
+    void userId;
+    void businessId;
+    void _nationalId;
+    void _files;
+    throw new AppError(
+      "ارتقای سطح آبی فقط توسط پشتیبانی اول کشاورز انجام می‌شود و از سمت کاربر غیرفعال است.",
+      403,
+    );
   }
 
   /** @deprecated alias */
@@ -516,13 +472,18 @@ export class SupplierTrustService {
       .set({ trustLevel: data.trustLevel })
       .where(eq(businessProfiles.id, businessId));
 
-    if (data.trustLevel === TRUST_LEVEL.FEATURED) {
+    const previousLevel = (business.trustLevel ?? TRUST_LEVEL.BASE) as TrustLevel;
+    const nextLabel = TRUST_LEVEL_LABELS[data.trustLevel as TrustLevel];
+    if (previousLevel !== data.trustLevel) {
+      const upgraded = data.trustLevel > previousLevel;
       void notificationServiceInstance.createForUser(business.ownerUserId, {
         type: "BUSINESS_APPROVAL",
-        title: "شما منتخب اول کشاورز شدید",
+        title: upgraded ? "سطح اعتبار ارتقا یافت" : "سطح اعتبار به‌روزرسانی شد",
         message:
           data.note?.trim() ||
-          `تبریک! پروفایل «${business.name}» نشان طلایی منتخب اول کشاورز را دریافت کرد.`,
+          (upgraded
+            ? `تبریک! پروفایل «${business.name}» اکنون «${nextLabel}» است.`
+            : `سطح اعتبار پروفایل «${business.name}» به «${nextLabel}» تغییر کرد.`),
         actionUrl: `/profile/business/${businessId}`,
       });
     }
@@ -554,13 +515,11 @@ export class SupplierTrustService {
       };
     }
     if (level < TRUST_LEVEL.ACTIVE) {
-      if (latest.identity?.status === "PENDING") {
-        return { kind: "IDENTITY" as const, action: "WAIT" as const, label: "در انتظار احراز هویت پیشرفته" };
-      }
+      // Level 3 (blue badge) is admin-assigned only — users cannot self-upgrade.
       return {
-        kind: "IDENTITY" as const,
-        action: "SUBMIT" as const,
-        label: "شروع احراز هویت پیشرفته برای نشان آبی",
+        kind: null,
+        action: "DONE" as const,
+        label: "نشان آبی (تأمین‌کننده فعال) فقط توسط پشتیبانی اول کشاورز اختصاص داده می‌شود",
       };
     }
     if (level < TRUST_LEVEL.FEATURED) {

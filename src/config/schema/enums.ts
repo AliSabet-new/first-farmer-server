@@ -6,7 +6,7 @@ export const APPROVAL_STATUSES = ["APPROVED", "PENDING", "REJECTED"] as const;
 export const CATEGORY_DOMAINS = ["CLASSIFIED", "OWNER_PRODUCT", "EVENT"] as const;
 
 export const LISTING_TYPES = ["SALE", "RENTAL", "WANTED", "SERVICE"] as const;
-export const LISTING_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT"] as const;
+export const LISTING_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT", "BUSINESS"] as const;
 export const PROMOTABLE_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT", "BUSINESS", "EQUIPMENT_OFFERING"] as const;
 export type PromotableEntityType = (typeof PROMOTABLE_ENTITY_TYPES)[number];
 export const LISTING_PROMOTION_TIERS = [0, 1, 2, 3, 4] as const;
@@ -20,6 +20,8 @@ export const ARTICLE_KINDS = ["NEWS", "ARTICLE"] as const;
 export const CONTENT_ENTITY_TYPES = ["FEED_ITEM", "ARTICLE"] as const;
 export const CONTENT_STATUSES = ["DRAFT", "PUBLISHED", "ARCHIVED"] as const;
 export const TAG_SCOPES = ["CONTENT"] as const;
+/** Mosaic tile style on /blog explore grid. */
+export const TAG_DISPLAY_STYLES = ["AUTO", "BOLD", "NORMAL", "BANNER"] as const;
 export const LINK_TARGET_TYPES = ["URL", "PROPERTY", "CLASSIFIED", "ARTICLE", "FEED_ITEM"] as const;
 export const MEDIA_KINDS = ["IMAGE", "VIDEO", "AUDIO", "DOCUMENT"] as const;
 

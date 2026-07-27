@@ -6,41 +6,47 @@ import { EQUIPMENT_OFFERING_KINDS } from "@/config/schema/enums";
 
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
 
-const jsonStringArray = z.preprocess((value) => {
-  if (Array.isArray(value)) return value;
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (!trimmed) return [];
-    try {
-      const parsed = JSON.parse(trimmed);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return trimmed
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean);
+const jsonStringArray = z.preprocess(
+  (value) => {
+    if (Array.isArray(value)) return value;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) return [];
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return trimmed
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+      }
     }
-  }
-  return value;
-}, z.array(z.string().trim().min(1).max(100)).max(20).default([]));
+    return value;
+  },
+  z.array(z.string().trim().min(1).max(100)).max(20).default([]),
+);
 
-const equipmentCapabilitiesSchema = z.preprocess((value) => {
-  if (Array.isArray(value)) return value;
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (!trimmed) return [];
-    try {
-      const parsed = JSON.parse(trimmed);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return trimmed
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean);
+const equipmentCapabilitiesSchema = z.preprocess(
+  (value) => {
+    if (Array.isArray(value)) return value;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) return [];
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return trimmed
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+      }
     }
-  }
-  return value;
-}, z.array(z.enum(EQUIPMENT_OFFERING_KINDS)).max(10).optional());
+    return value;
+  },
+  z.array(z.enum(EQUIPMENT_OFFERING_KINDS)).max(10).optional(),
+);
 
 const optionalUrl = z
   .string()
@@ -80,24 +86,26 @@ export const UpdateMyBusinessSchema = z
     /** Arvan video public UUID — upload via POST /videos/init channel=general */
     videoPublicId: z.string().trim().uuid().optional(),
     /** Keep these gallery paths when replacing images (omit = keep all existing). */
-    keptGalleryPaths: z.preprocess((value) => {
-      if (Array.isArray(value)) return value;
-      if (typeof value === "string") {
-        const trimmed = value.trim();
-        if (!trimmed) return [];
-        try {
-          const parsed = JSON.parse(trimmed);
-          return Array.isArray(parsed) ? parsed : [];
-        } catch {
-          return [];
+    keptGalleryPaths: z.preprocess(
+      (value) => {
+        if (Array.isArray(value)) return value;
+        if (typeof value === "string") {
+          const trimmed = value.trim();
+          if (!trimmed) return [];
+          try {
+            const parsed = JSON.parse(trimmed);
+            return Array.isArray(parsed) ? parsed : [];
+          } catch {
+            return [];
+          }
         }
-      }
-      return undefined;
-    }, z.array(z.string().trim().min(1).max(512)).max(20).optional()),
+        return undefined;
+      },
+      z.array(z.string().trim().min(1).max(512)).max(20).optional(),
+    ),
     clearVideo: z.preprocess((value) => {
       if (value === true || value === "true" || value === "1" || value === 1) return true;
-      if (value === false || value === "false" || value === "0" || value === 0 || value == null || value === "")
-        return false;
+      if (value === false || value === "false" || value === "0" || value === 0 || value == null || value === "") return false;
       return value;
     }, z.boolean().optional()),
   })
@@ -131,3 +139,20 @@ export const BusinessSlugParamSchema = z.object({
   slug: z.string().trim().min(1).max(220),
 });
 export type BusinessSlugParamSchemaType = z.infer<typeof BusinessSlugParamSchema>;
+
+export const CreateBusinessReviewSchema = z
+  .object({
+    body: z.string().trim().max(2000).optional(),
+    score: z.coerce.number().int().min(1).max(5).optional(),
+  })
+  .superRefine((data, ctx) => {
+    const bodyLength = (data.body ?? "").trim().length;
+    const hasScore = (data.score ?? 0) >= 1;
+    if (!hasScore && bodyLength < 10) {
+      ctx.addIssue({ code: "custom", message: "لطفاً امتیاز دهید یا حداقل ۱۰ کاراکتر بنویسید" });
+    }
+    if (bodyLength > 0 && bodyLength < 10) {
+      ctx.addIssue({ code: "custom", message: "نظر باید حداقل ۱۰ کاراکتر باشد" });
+    }
+  });
+export type CreateBusinessReviewSchemaType = z.infer<typeof CreateBusinessReviewSchema>;
