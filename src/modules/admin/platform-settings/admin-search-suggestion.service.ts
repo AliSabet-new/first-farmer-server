@@ -29,7 +29,7 @@ export class AdminSearchSuggestionService {
   async list() {
     const record = await this.settings.getRecord("search_suggestions");
     const parsed = parsePlatformSettingValue("search_suggestions", record.value);
-    const trending = await searchAnalyticsServiceInstance.listTrendingTerms(parsed.trendingDays, 20);
+    const trending = await searchAnalyticsServiceInstance.listTrendingTerms(parsed.trendingDays, 6);
 
     return {
       ...record,
@@ -123,6 +123,12 @@ export class AdminSearchSuggestionService {
     });
 
     return this.settings.replace("search_suggestions", next, adminUserId);
+  }
+
+  async purgeTrendingTerm(term: string) {
+    const result = await searchAnalyticsServiceInstance.purgeTerm(term);
+    if (!result.term) throw new AppError("عبارت جستجو الزامی است.", 400);
+    return result;
   }
 
   async updateSettings(adminUserId: number, data: Partial<ReturnType<typeof parsePlatformSettingValue<"search_suggestions">>>) {

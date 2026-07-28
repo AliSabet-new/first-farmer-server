@@ -1,13 +1,16 @@
 import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 
 import {
+  businessSupplierProfiles,
   businessProfiles,
   catalogProducts,
+  cities,
   marketplaceOrders,
   marketplaceProposals,
   marketplaceRequests,
+  provinces,
 } from "@/config";
-import { ErrorDefinitions, toDecimalString } from "@/common";
+import { ErrorDefinitions, parseStringArray, toDecimalString } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { businessServiceInstance } from "@modules/business";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
@@ -20,7 +23,11 @@ import type {
 export class MarketplaceService {
   constructor(private readonly db: DBService) {}
 
-  async createRequest(userId: number, data: CreateMarketplaceRequestSchemaType) {
+  async createRequest(
+    userId: number,
+    data: CreateMarketplaceRequestSchemaType,
+    referenceImagePath?: string | null,
+  ) {
     if (data.visibility === "DIRECT") {
       await this.assertActiveSupplierBusiness(data.targetBusinessId!);
       await this.assertNotOwnBusiness(userId, data.targetBusinessId!);
@@ -45,12 +52,19 @@ export class MarketplaceService {
         targetBusinessId: data.visibility === "DIRECT" ? data.targetBusinessId! : null,
         catalogProductId: data.catalogProductId ?? null,
         title: data.title,
+        productType: data.productType ?? null,
         description: data.description,
+        referenceImagePath: referenceImagePath ?? null,
         quantity: toDecimalString(data.quantity)!,
         unit: data.unit,
         provinceId: data.provinceId,
         cityId: data.cityId,
-        deadlineAt: data.deadlineAt ?? null,
+        deliveryMode: data.deliveryMode,
+        pricePreference: data.pricePreference,
+        budgetPrice: data.pricePreference === "HAS_PRICE" ? toDecimalString(data.budgetPrice) ?? null : null,
+        targetSupplierRoles: data.targetSupplierRoles?.length ? data.targetSupplierRoles : null,
+        deadlineAt: data.deliveryMode === "EXACT_DATE" ? data.deadlineAt ?? null : null,
+        expiresAt: new Date(Date.now() + data.activeDays * 24 * 60 * 60 * 1000),
         status: "OPEN",
       })
       .$returningId();
@@ -106,9 +120,13 @@ export class MarketplaceService {
       .select({
         request: marketplaceRequests,
         catalogName: catalogProducts.name,
+        provinceName: provinces.name,
+        cityName: cities.name,
       })
       .from(marketplaceRequests)
       .leftJoin(catalogProducts, eq(marketplaceRequests.catalogProductId, catalogProducts.id))
+      .leftJoin(provinces, eq(marketplaceRequests.provinceId, provinces.id))
+      .leftJoin(cities, eq(marketplaceRequests.cityId, cities.id))
       .where(and(eq(marketplaceRequests.requesterUserId, userId), isNull(marketplaceRequests.deletedAt)))
       .orderBy(desc(marketplaceRequests.createdAt));
 
@@ -134,6 +152,8 @@ export class MarketplaceService {
 
     return rows.map((row) => ({
       ...row.request,
+      provinceName: row.provinceName ?? null,
+      cityName: row.cityName ?? null,
       catalogProduct: row.catalogName
         ? { id: row.request.catalogProductId!, name: row.catalogName }
         : null,
@@ -149,20 +169,41 @@ export class MarketplaceService {
   }
 
   async listIncomingRequests(userId: number) {
-    const businesses = await businessServiceInstance.listActiveSupplierBusinessesForOwner(userId);
+    const businesses = await this.db.instance
+      .select({
+        id: businessProfiles.id,
+        supplierRoles: businessSupplierProfiles.supplierRoles,
+      })
+      .from(businessProfiles)
+      .leftJoin(businessSupplierProfiles, eq(businessSupplierProfiles.businessId, businessProfiles.id))
+      .where(
+        and(
+          eq(businessProfiles.ownerUserId, userId),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          eq(businessProfiles.kind, "SUPPLIER"),
+        ),
+      )
+      .orderBy(desc(businessProfiles.createdAt));
     if (!businesses.length) {
       throw new AppError("کسب‌وکار فعال تامین‌کننده یافت نشد.", 403);
     }
 
     const businessIds = businesses.map((b) => b.id);
-
-    return this.db.instance
-      .select()
+    const rows = await this.db.instance
+      .select({
+        request: marketplaceRequests,
+        provinceName: provinces.name,
+        cityName: cities.name,
+      })
       .from(marketplaceRequests)
+      .leftJoin(provinces, eq(marketplaceRequests.provinceId, provinces.id))
+      .leftJoin(cities, eq(marketplaceRequests.cityId, cities.id))
       .where(
         and(
           eq(marketplaceRequests.status, "OPEN"),
           isNull(marketplaceRequests.deletedAt),
+          or(isNull(marketplaceRequests.expiresAt), sql`${marketplaceRequests.expiresAt} > NOW()`),
           ne(marketplaceRequests.requesterUserId, userId),
           or(
             eq(marketplaceRequests.visibility, "OPEN_BID"),
@@ -174,6 +215,20 @@ export class MarketplaceService {
         ),
       )
       .orderBy(desc(marketplaceRequests.createdAt));
+
+    return rows
+      .filter(({ request }) => {
+        const requestedRoles = parseStringArray(request.targetSupplierRoles);
+        if (!requestedRoles.length) return true;
+        return businesses.some((business) =>
+          parseStringArray(business.supplierRoles).some((role) => requestedRoles.includes(role)),
+        );
+      })
+      .map((row) => ({
+        ...row.request,
+        provinceName: row.provinceName ?? null,
+        cityName: row.cityName ?? null,
+      }));
   }
 
   async cancelRequest(userId: number, id: number) {
@@ -391,13 +446,34 @@ export class MarketplaceService {
 
   private async findRequestById(id: number) {
     const [row] = await this.db.instance
-      .select()
+      .select({
+        request: marketplaceRequests,
+        provinceName: provinces.name,
+        cityName: cities.name,
+        targetBusinessName: businessProfiles.name,
+        targetBusinessSlug: businessProfiles.slug,
+      })
       .from(marketplaceRequests)
+      .leftJoin(provinces, eq(marketplaceRequests.provinceId, provinces.id))
+      .leftJoin(cities, eq(marketplaceRequests.cityId, cities.id))
+      .leftJoin(businessProfiles, eq(marketplaceRequests.targetBusinessId, businessProfiles.id))
       .where(and(eq(marketplaceRequests.id, id), isNull(marketplaceRequests.deletedAt)))
       .limit(1);
 
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
-    return row;
+    return {
+      ...row.request,
+      provinceName: row.provinceName ?? null,
+      cityName: row.cityName ?? null,
+      targetBusiness:
+        row.request.targetBusinessId && row.targetBusinessName
+          ? {
+              id: row.request.targetBusinessId,
+              name: row.targetBusinessName,
+              slug: row.targetBusinessSlug ?? undefined,
+            }
+          : null,
+    };
   }
 
   private async findProposalById(id: number) {

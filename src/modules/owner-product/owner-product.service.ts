@@ -70,17 +70,14 @@ export class OwnerProductService {
     const now = new Date();
     const ownerFilterId = userId ?? ownerUserId;
 
+    // Business profile / suppliers: show all products owned by the business owner.
+    // businessId-only keeps admin/business-scoped listing.
     const businessOwnerFilter =
-      businessId != null && ownerFilterId != null
-        ? or(
-            eq(ownerProductRegistrations.businessId, businessId),
-            and(eq(ownerProductRegistrations.userId, ownerFilterId), isNull(ownerProductRegistrations.businessId)),
-          )
+      ownerFilterId != null
+        ? eq(ownerProductRegistrations.userId, ownerFilterId)
         : businessId != null
           ? eq(ownerProductRegistrations.businessId, businessId)
-          : ownerFilterId != null
-            ? eq(ownerProductRegistrations.userId, ownerFilterId)
-            : undefined;
+          : undefined;
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),

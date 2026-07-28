@@ -12,6 +12,18 @@ export const ArticleFeedQuerySchema = PaginationQuerySchema.extend({
   tag: z.string().trim().min(1).max(255).optional(),
   publishedWithin: z.enum(PUBLISHED_WITHIN).optional(),
   sort: z.enum(["newest", "oldest"]).default("newest"),
+  ids: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((value) =>
+      value
+        .split(",")
+        .map((part) => Number.parseInt(part.trim(), 10))
+        .filter((id) => Number.isInteger(id) && id > 0),
+    )
+    .pipe(z.array(z.number().int().positive()).min(1).max(100))
+    .optional(),
 });
 
 export const ArticleMineQuerySchema = PaginationQuerySchema.extend({

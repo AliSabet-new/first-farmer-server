@@ -155,6 +155,20 @@
       "when": 1784518000000,
       "tag": "0021_tag_display_style",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "5",
+      "when": 1784519000000,
+      "tag": "0022_listing_reviews_business_entity",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "5",
+      "when": 1784520000000,
+      "tag": "0023_marketplace_supply_request_enhancements",
+      "breakpoints": true
     }
   ]
 }

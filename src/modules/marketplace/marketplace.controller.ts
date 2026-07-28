@@ -1,4 +1,6 @@
+import { FileHelpers, fileHelpers, IMAGE_SIZES } from "@/common";
 import { ApiResponse, catchAsync } from "@/core";
+import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { marketplaceServiceInstance, MarketplaceService } from "@modules/marketplace/marketplace.service";
 import type {
@@ -8,10 +10,14 @@ import type {
 } from "@modules/marketplace/marketplace.dto";
 
 export class MarketplaceController {
-  constructor(private readonly service: MarketplaceService) {}
+  constructor(
+    private readonly service: MarketplaceService,
+    private readonly files: FileHelpers,
+  ) {}
 
   createRequest = catchAsync<CreateMarketplaceRequestSchemaType>(async (req, res) => {
-    const data = await this.service.createRequest(req.userId!, req.body);
+    const referenceImagePath = this.files.getFileByField(req, "referenceImage")?.path ?? null;
+    const data = await this.service.createRequest(req.userId!, req.body, referenceImagePath);
     res.status(201).json(ApiResponse.success(data, "درخواست بازار ثبت شد"));
   });
 
@@ -66,4 +72,13 @@ export class MarketplaceController {
   });
 }
 
-export const marketplaceControllerInstance = new MarketplaceController(marketplaceServiceInstance);
+export const marketplaceControllerInstance = new MarketplaceController(marketplaceServiceInstance, fileHelpers);
+
+export const marketplaceRequestImageUpload = uploadMiddleware.single(
+  "referenceImage",
+  {
+    destination: "./public/marketplace-requests",
+    allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
+  },
+  { format: "webp", quality: 82, resize: IMAGE_SIZES.LARGE },
+);

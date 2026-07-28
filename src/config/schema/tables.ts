@@ -92,6 +92,8 @@ import {
   MARKETPLACE_REQUEST_KINDS,
   MARKETPLACE_REQUEST_VISIBILITIES,
   MARKETPLACE_REQUEST_STATUSES,
+  MARKETPLACE_REQUEST_DELIVERY_MODES,
+  MARKETPLACE_REQUEST_PRICE_PREFERENCES,
   MARKETPLACE_PROPOSAL_STATUSES,
   MARKETPLACE_ORDER_STATUSES,
   OWNER_PRODUCT_PROCESS_STATUSES,
@@ -1968,7 +1970,9 @@ export const marketplaceRequests = mysqlTable(
     targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }),
     catalogProductId: int("catalog_product_id", { unsigned: true }),
     title: varchar("title", { length: 255 }).notNull(),
+    productType: varchar("product_type", { length: 255 }),
     description: text("description"),
+    referenceImagePath: varchar("reference_image_path", { length: 512 }),
     quantity: decimal("quantity", { precision: 15, scale: 2 }),
     unit: mysqlEnum("unit", PRICE_UNITS).default("TON"),
     provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
@@ -1979,7 +1983,14 @@ export const marketplaceRequests = mysqlTable(
       onDelete: "set null",
       onUpdate: "cascade",
     }),
+    deliveryMode: mysqlEnum("delivery_mode", MARKETPLACE_REQUEST_DELIVERY_MODES).notNull().default("FLEXIBLE"),
+    pricePreference: mysqlEnum("price_preference", MARKETPLACE_REQUEST_PRICE_PREFERENCES)
+      .notNull()
+      .default("AWAITING_SUPPLIER"),
+    budgetPrice: decimal("budget_price", { precision: 15, scale: 2 }),
+    targetSupplierRoles: json("target_supplier_roles").$type<string[] | null>(),
     deadlineAt: timestamp("deadline_at", { fsp: 3, mode: "date" }),
+    expiresAt: timestamp("expires_at", { fsp: 3, mode: "date" }),
     status: mysqlEnum("status", MARKETPLACE_REQUEST_STATUSES).notNull().default("OPEN"),
     acceptedProposalId: bigint("accepted_proposal_id", { mode: "number", unsigned: true }),
     ...timestamps(),

@@ -349,14 +349,18 @@ export class BusinessService {
 
     const [rows, [{ total }]] = await Promise.all([baseQuery, countQuery]);
     const businessIds = rows.map((row) => row.id);
-    const [productsByBusiness, videoByBusiness] = await Promise.all([
-      this.fetchProductsPreview(businessIds),
+    const [productsByBusiness, videoByBusiness, reviewStatsByBusiness] = await Promise.all([
+      this.fetchProductsPreview(
+        rows.map((row) => ({ id: row.id, ownerUserId: row.ownerUserId })),
+      ),
       this.fetchBusinessVideos(businessIds),
+      this.fetchReviewStatsByBusinessIds(businessIds),
     ]);
 
     return {
       data: rows.map((row) => {
         const productsEntry = productsByBusiness.get(row.id);
+        const reviewStats = reviewStatsByBusiness.get(row.id) ?? { reviewsCount: 0, averageScore: null };
         const media = buildBusinessMedia({
           logoPath: row.logoPath,
           coverPath: row.coverPath,
@@ -372,7 +376,7 @@ export class BusinessService {
           kind: row.kind ?? "SUPPLIER",
           applicationCategory: row.kind ?? "SUPPLIER",
           description: row.description,
-          contactPhone: row.contactPhone,
+          contactPhone: (row.kind ?? "SUPPLIER") === "SUPPLIER" ? null : row.contactPhone,
           contactEmail: row.contactEmail,
           websiteUrl: row.websiteUrl,
           addressLine: row.addressLine,
@@ -411,12 +415,16 @@ export class BusinessService {
             id: row.ownerUserId,
             firstName: row.ownerFirstName,
             lastName: row.ownerLastName,
-            phone: row.ownerPhone,
+            phone: (row.kind ?? "SUPPLIER") === "SUPPLIER" ? null : row.ownerPhone,
             avatar: row.ownerAvatar,
             isVerified: row.ownerIsVerified,
           },
           products: productsEntry?.items ?? [],
           productsCount: productsEntry?.count ?? 0,
+          stats: {
+            reviewsCount: reviewStats.reviewsCount,
+            averageScore: reviewStats.averageScore,
+          },
         });
       }),
       pagination: buildPagePagination(page, limit, total),
@@ -448,8 +456,8 @@ export class BusinessService {
 
     const [types, productsEntry, stats, interestTags, recentReviews, equipmentOfferings, supplierExt, video] = await Promise.all([
       this.fetchBusinessTypes(profile.id),
-      this.fetchProductsPreview([profile.id], 12),
-      this.fetchTrustStats(profile.id),
+      this.fetchProductsPreview([{ id: profile.id, ownerUserId: profile.ownerUserId }], 12),
+      this.fetchTrustStats(profile.id, profile.ownerUserId),
       this.fetchInterestTags(profile.sourceApplicationId, profile.id),
       this.fetchRecentProductReviews(profile.id, 10),
       this.fetchEquipmentOfferingsPreview(profile.id),
@@ -467,6 +475,7 @@ export class BusinessService {
 
     return enrichListingPromotion({
       ...profile,
+      contactPhone: (profile.kind ?? "SUPPLIER") === "SUPPLIER" ? null : profile.contactPhone,
       latitude: profile.latitude != null ? Number(profile.latitude) : null,
       longitude: profile.longitude != null ? Number(profile.longitude) : null,
       serviceRadiusKm: profile.serviceRadiusKm != null ? Number(profile.serviceRadiusKm) : null,
@@ -493,7 +502,7 @@ export class BusinessService {
         id: profile.ownerUserId,
         firstName: row.ownerFirstName,
         lastName: row.ownerLastName,
-        phone: row.ownerPhone,
+        phone: (profile.kind ?? "SUPPLIER") === "SUPPLIER" ? null : row.ownerPhone,
         avatar: row.ownerAvatar,
         isVerified: row.ownerIsVerified,
       },
@@ -558,14 +567,54 @@ export class BusinessService {
     });
   }
 
+  /** Owner products for a business: any published product owned by the business owner. */
+  private ownerProductsWhere(businessId: number, ownerUserId?: number) {
+    if (ownerUserId != null) {
+      return eq(ownerProductRegistrations.userId, ownerUserId);
+    }
+    return eq(ownerProductRegistrations.businessId, businessId);
+  }
+
+  private async fetchReviewStatsByBusinessIds(businessIds: number[]) {
+    const map = new Map<number, { reviewsCount: number; averageScore: number | null }>();
+    if (!businessIds.length) return map;
+
+    const rows = await this.db.instance
+      .select({
+        businessId: listingReviews.entityId,
+        reviewsCount: count(),
+        averageScore: avg(listingReviews.score),
+      })
+      .from(listingReviews)
+      .where(
+        and(
+          eq(listingReviews.entityType, "BUSINESS"),
+          inArray(listingReviews.entityId, businessIds),
+          eq(listingReviews.approvalStatus, "APPROVED"),
+          isNull(listingReviews.deletedAt),
+          isNull(listingReviews.replyToId),
+          sql`${listingReviews.score} IS NOT NULL AND ${listingReviews.score} > 0`,
+        ),
+      )
+      .groupBy(listingReviews.entityId);
+
+    for (const row of rows) {
+      const averageScoreRaw = row.averageScore != null ? Number(row.averageScore) : null;
+      map.set(row.businessId, {
+        reviewsCount: Number(row.reviewsCount) || 0,
+        averageScore:
+          averageScoreRaw != null && Number.isFinite(averageScoreRaw)
+            ? Math.round(averageScoreRaw * 10) / 10
+            : null,
+      });
+    }
+
+    return map;
+  }
+
   /** Aggregated trust signals shown on the public supplier profile. */
-  private async fetchTrustStats(businessId: number) {
-    const activeProductFilter = and(
-      eq(ownerProductRegistrations.businessId, businessId),
-      eq(ownerProductRegistrations.status, "ACTIVE"),
-      eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
-      isNull(ownerProductRegistrations.deletedAt),
-    );
+  private async fetchTrustStats(businessId: number, ownerUserId?: number) {
+    const productScope = this.ownerProductsWhere(businessId, ownerUserId);
 
     const reviewsQuery = this.db.instance
       .select({
@@ -594,7 +643,7 @@ export class BusinessService {
       .from(ownerProductRegistrations)
       .where(
         and(
-          eq(ownerProductRegistrations.businessId, businessId),
+          productScope,
           eq(ownerProductRegistrations.status, "ACTIVE"),
           eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
           isNull(ownerProductRegistrations.deletedAt),
@@ -863,7 +912,10 @@ export class BusinessService {
     };
   }
 
-  private async fetchProductsPreview(businessIds: number[], itemsLimit = 4) {
+  private async fetchProductsPreview(
+    businesses: Array<{ id: number; ownerUserId: number }>,
+    itemsLimit = 4,
+  ) {
     const map = new Map<
       number,
       {
@@ -879,12 +931,20 @@ export class BusinessService {
       }
     >();
 
-    if (!businessIds.length) return map;
+    if (!businesses.length) return map;
+
+    const ownerIds = [...new Set(businesses.map((business) => business.ownerUserId))];
+    const businessesByOwner = new Map<number, number[]>();
+    for (const business of businesses) {
+      const list = businessesByOwner.get(business.ownerUserId) ?? [];
+      list.push(business.id);
+      businessesByOwner.set(business.ownerUserId, list);
+    }
 
     const rows = await this.db.instance
       .select({
         id: ownerProductRegistrations.id,
-        businessId: ownerProductRegistrations.businessId,
+        userId: ownerProductRegistrations.userId,
         title: ownerProductRegistrations.title,
         price: ownerProductRegistrations.price,
         isNegotiable: ownerProductRegistrations.isNegotiable,
@@ -894,7 +954,7 @@ export class BusinessService {
       .leftJoin(cities, eq(ownerProductRegistrations.cityId, cities.id))
       .where(
         and(
-          inArray(ownerProductRegistrations.businessId, businessIds),
+          inArray(ownerProductRegistrations.userId, ownerIds),
           eq(ownerProductRegistrations.status, "ACTIVE"),
           eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
           isNull(ownerProductRegistrations.deletedAt),
@@ -909,21 +969,23 @@ export class BusinessService {
     );
 
     for (const row of rows) {
-      if (row.businessId == null) continue;
-      const entry = map.get(row.businessId) ?? { count: 0, items: [] };
-      entry.count += 1;
-      if (entry.items.length < itemsLimit) {
-        const cover = covers.get(row.id);
-        entry.items.push({
-          id: row.id,
-          title: row.title ?? "بدون عنوان",
-          price: row.price,
-          isNegotiable: Boolean(row.isNegotiable),
-          coverImage: cover?.filePath ?? null,
-          cityName: row.cityName ?? null,
-        });
+      const targetBusinessIds = businessesByOwner.get(row.userId) ?? [];
+      for (const businessId of targetBusinessIds) {
+        const entry = map.get(businessId) ?? { count: 0, items: [] };
+        entry.count += 1;
+        if (entry.items.length < itemsLimit) {
+          const cover = covers.get(row.id);
+          entry.items.push({
+            id: row.id,
+            title: row.title ?? "بدون عنوان",
+            price: row.price,
+            isNegotiable: Boolean(row.isNegotiable),
+            coverImage: cover?.filePath ?? null,
+            cityName: row.cityName ?? null,
+          });
+        }
+        map.set(businessId, entry);
       }
-      map.set(row.businessId, entry);
     }
 
     return map;

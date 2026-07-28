@@ -1,9 +1,30 @@
 import { z } from "zod";
 
-import { MARKETPLACE_REQUEST_VISIBILITIES, PRICE_UNITS } from "@/config/schema/enums";
+import {
+  MARKETPLACE_REQUEST_DELIVERY_MODES,
+  MARKETPLACE_REQUEST_PRICE_PREFERENCES,
+  MARKETPLACE_REQUEST_VISIBILITIES,
+  PRICE_UNITS,
+  SUPPLIER_ROLES,
+} from "@/config/schema/enums";
 
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
 const optionalDecimal = z.coerce.number().positive().optional();
+const parseStringArrayField = <T extends readonly string[]>(allowed: T) =>
+  z.preprocess((value) => {
+    if (Array.isArray(value)) return value;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) return [];
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed : [trimmed];
+      } catch {
+        return trimmed.includes(",") ? trimmed.split(",").map((item) => item.trim()) : [trimmed];
+      }
+    }
+    return [];
+  }, z.array(z.enum(allowed)).max(12).optional());
 
 export const CreateMarketplaceRequestSchema = z
   .object({
@@ -12,6 +33,7 @@ export const CreateMarketplaceRequestSchema = z
     /** Optional legacy field — Meydan-style RFPs are free-text and do not require catalog. */
     catalogProductId: positiveInt("شناسه محصول نامعتبر است").optional(),
     title: z.string().trim().min(3, "عنوان باید حداقل ۳ کاراکتر باشد").max(255),
+    productType: z.string().trim().min(2, "نوع محصول باید حداقل ۲ کاراکتر باشد").max(255).optional(),
     description: z
       .string({ error: "شرح درخواست الزامی است" })
       .trim()
@@ -21,7 +43,12 @@ export const CreateMarketplaceRequestSchema = z
     unit: z.enum(PRICE_UNITS).default("TON"),
     provinceId: positiveInt("انتخاب استان الزامی است"),
     cityId: positiveInt("انتخاب شهر تحویل الزامی است"),
+    deliveryMode: z.enum(MARKETPLACE_REQUEST_DELIVERY_MODES).default("FLEXIBLE"),
     deadlineAt: z.coerce.date().optional(),
+    pricePreference: z.enum(MARKETPLACE_REQUEST_PRICE_PREFERENCES).default("AWAITING_SUPPLIER"),
+    budgetPrice: optionalDecimal,
+    targetSupplierRoles: parseStringArrayField(SUPPLIER_ROLES),
+    activeDays: z.coerce.number().int().min(1).max(90).default(7),
   })
   .superRefine((data, ctx) => {
     if (data.visibility === "DIRECT" && !data.targetBusinessId) {
@@ -29,6 +56,22 @@ export const CreateMarketplaceRequestSchema = z
         code: "custom",
         message: "برای درخواست مستقیم، انتخاب تامین‌کننده الزامی است.",
         path: ["targetBusinessId"],
+      });
+    }
+
+    if (data.deliveryMode === "EXACT_DATE" && !data.deadlineAt) {
+      ctx.addIssue({
+        code: "custom",
+        message: "برای زمان تحویل مشخص، تاریخ دقیق الزامی است.",
+        path: ["deadlineAt"],
+      });
+    }
+
+    if (data.pricePreference === "HAS_PRICE" && !data.budgetPrice) {
+      ctx.addIssue({
+        code: "custom",
+        message: "وقتی قیمت دارید، ثبت مبلغ الزامی است.",
+        path: ["budgetPrice"],
       });
     }
   });

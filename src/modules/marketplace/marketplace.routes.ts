@@ -2,7 +2,10 @@ import { Router } from "express";
 
 import { authMiddlewareInstance, validate } from "@/core";
 
-import { marketplaceControllerInstance } from "@modules/marketplace/marketplace.controller";
+import {
+  marketplaceControllerInstance,
+  marketplaceRequestImageUpload,
+} from "@modules/marketplace/marketplace.controller";
 import {
   CreateMarketplaceProposalSchema,
   CreateMarketplaceRequestSchema,
@@ -16,7 +19,12 @@ const router = Router();
 
 router.use(authMiddlewareInstance.authenticate);
 
-router.post("/requests", validate({ body: CreateMarketplaceRequestSchema }), marketplaceControllerInstance.createRequest);
+router.post(
+  "/requests",
+  marketplaceRequestImageUpload,
+  validate({ body: CreateMarketplaceRequestSchema }),
+  marketplaceControllerInstance.createRequest,
+);
 router.get("/requests/mine", marketplaceControllerInstance.listMyRequests);
 router.get("/requests/incoming", marketplaceControllerInstance.listIncomingRequests);
 router.get(

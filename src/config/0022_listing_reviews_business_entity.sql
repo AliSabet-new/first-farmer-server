@@ -1,0 +1,2 @@
+ALTER TABLE `listing_reviews`
+  MODIFY COLUMN `entity_type` ENUM('CLASSIFIED','OWNER_PRODUCT','BUSINESS') NOT NULL;

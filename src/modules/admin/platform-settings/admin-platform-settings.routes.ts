@@ -134,6 +134,11 @@ searchSuggestionsRouter.post(
   adminSearchSuggestionController.blockTrendingTerm,
 );
 searchSuggestionsRouter.post(
+  "/purge-term",
+  validate({ body: AdminSearchSuggestionBlockTermBodySchema }),
+  adminSearchSuggestionController.purgeTrendingTerm,
+);
+searchSuggestionsRouter.post(
   "/",
   validate({ body: AdminSearchSuggestionBodySchema }),
   adminSearchSuggestionController.create,

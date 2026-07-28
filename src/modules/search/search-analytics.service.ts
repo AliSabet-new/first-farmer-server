@@ -48,6 +48,27 @@ export class SearchAnalyticsService {
 
     return results;
   }
+
+  /** Permanently removes stored search events for a term (admin moderation). */
+  async purgeTerm(term: string) {
+    const normalized = normalizeSearchTerm(term);
+    if (!normalized) return { term: "", deleted: 0 };
+
+    const key = normalizeSearchTermKey(normalized);
+    const result = await this.db.instance
+      .delete(searchEvents)
+      .where(
+        and(
+          eq(searchEvents.resource, "listings"),
+          sql`LOWER(TRIM(${searchEvents.term})) = ${key}`,
+        ),
+      );
+
+    return {
+      term: normalized,
+      deleted: Number(result[0]?.affectedRows ?? 0),
+    };
+  }
 }
 
 export const searchAnalyticsServiceInstance = new SearchAnalyticsService(dbServiceInstance);

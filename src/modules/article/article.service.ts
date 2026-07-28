@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
 import { articles, users } from "@/config";
 import { assertFound, ErrorDefinitions, patchPayload } from "@/common";
@@ -26,7 +26,7 @@ export class ArticleService {
   constructor(private readonly db: DBService) {}
 
   async listFeed(query: ArticleFeedQuerySchemaType) {
-    const { page, limit, sort, search, tag, publishedWithin } = query;
+    const { page, limit, sort, search, tag, publishedWithin, ids } = query;
     const offset = page * limit;
 
     const where = mergeArticleWhere(
@@ -34,6 +34,7 @@ export class ArticleService {
       listingSearchWhere(articles.title, search),
       tagServiceInstance.articleTagFilter(tag),
       publishedWithinWhere(articles.publishedAt, publishedWithin),
+      ids ? inArray(articles.id, ids) : undefined,
     );
 
     const orderBy =
@@ -45,8 +46,8 @@ export class ArticleService {
         .from(articles)
         .where(where)
         .orderBy(...orderBy)
-        .limit(limit)
-        .offset(offset),
+        .limit(ids ? Math.max(limit, ids.length) : limit)
+        .offset(ids ? 0 : offset),
       this.db.instance.select({ total: count() }).from(articles).where(where),
     ]);
 

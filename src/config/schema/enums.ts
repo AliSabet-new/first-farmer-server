@@ -102,7 +102,7 @@ export const TRANSACTION_STATUSES = ["PENDING", "COMPLETED", "FAILED", "CANCELLE
 export const DEVICE_PLATFORMS = ["android", "ios", "web"] as const;
 export const AUDIT_LOG_CATEGORIES = ["AUTH", "LISTING", "MESSAGE", "ADMIN", "SYSTEM"] as const;
 
-export const PRICE_UNITS = ["KG", "TON", "UNIT", "BOX", "BUNCH"] as const;
+export const PRICE_UNITS = ["KG", "TON", "UNIT", "BOX", "BUNCH", "BASKET", "CARTON"] as const;
 export const MARKET_PRICE_SOURCES = ["MANUAL", "IMPORT", "SYSTEM"] as const;
 
 export const SEARCH_EVENT_RESOURCES = [
@@ -184,6 +184,8 @@ export const PRODUCT_OFFER_STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export const MARKETPLACE_REQUEST_KINDS = ["PRODUCT"] as const;
 export const MARKETPLACE_REQUEST_VISIBILITIES = ["OPEN_BID", "DIRECT"] as const;
 export const MARKETPLACE_REQUEST_STATUSES = ["OPEN", "CLOSED", "CANCELLED", "FULFILLED"] as const;
+export const MARKETPLACE_REQUEST_DELIVERY_MODES = ["FLEXIBLE", "URGENT", "WITHIN_WEEK", "WITHIN_MONTH", "EXACT_DATE"] as const;
+export const MARKETPLACE_REQUEST_PRICE_PREFERENCES = ["HAS_PRICE", "NEGOTIABLE", "AWAITING_SUPPLIER"] as const;
 export const MARKETPLACE_PROPOSAL_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"] as const;
 export const MARKETPLACE_ORDER_STATUSES = ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"] as const;
 

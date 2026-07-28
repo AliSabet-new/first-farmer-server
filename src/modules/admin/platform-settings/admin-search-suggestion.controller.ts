@@ -43,6 +43,11 @@ export class AdminSearchSuggestionController {
     const data = await this.service.blockTrendingTerm(req.userId!, req.body.term);
     res.json(ApiResponse.success(data, "عبارت از پیشنهادهای پرطرفدار پنهان شد"));
   });
+
+  purgeTrendingTerm = catchAsync<AdminSearchSuggestionBlockTermBodyType>(async (req, res) => {
+    const data = await this.service.purgeTrendingTerm(req.body.term);
+    res.json(ApiResponse.success(data, "جستجوهای کاربران برای این عبارت حذف شد"));
+  });
 }
 
 export const adminSearchSuggestionController = new AdminSearchSuggestionController(adminSearchSuggestionService);
