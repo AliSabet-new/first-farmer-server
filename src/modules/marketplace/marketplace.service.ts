@@ -9,11 +9,18 @@ import {
   marketplaceProposals,
   marketplaceRequests,
   provinces,
+  users,
 } from "@/config";
-import { ErrorDefinitions, parseStringArray, toDecimalString } from "@/common";
+import { ErrorDefinitions, parseStringArray, toDecimalString, toPublicStoragePath } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { businessServiceInstance } from "@modules/business";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
+import {
+  computeRemainingMarketplaceQuantity,
+  fetchAcceptedMarketplaceQuantitiesByRequestId,
+  getAcceptedMarketplaceQuantity,
+  resolveProposalFillQuantity,
+} from "@modules/marketplace/marketplace-fulfillment.utils";
 
 import type {
   CreateMarketplaceProposalSchemaType,
@@ -66,12 +73,36 @@ export class MarketplaceService {
         deadlineAt: data.deliveryMode === "EXACT_DATE" ? data.deadlineAt ?? null : null,
         expiresAt: new Date(Date.now() + data.activeDays * 24 * 60 * 60 * 1000),
         status: "OPEN",
+        approvalStatus: "PENDING",
       })
       .$returningId();
 
     const request = await this.findRequestById(inserted.id);
-    void this.notifySuppliersOfNewRequest(request, userId);
-    return request;
+    void this.notifyAdminsOfNewRequest(request);
+    return this.withFulfillment(request, { proposalsCount: 0 });
+  }
+
+  private async notifyAdminsOfNewRequest(request: { id: number; title: string }) {
+    const admins = await this.db.instance
+      .select({ id: users.id })
+      .from(users)
+      .where(and(inArray(users.role, ["ADMIN", "SUPER_ADMIN"]), isNull(users.deletedAt)));
+
+    for (const admin of admins) {
+      void notificationServiceInstance.createForUser(admin.id, {
+        type: "MARKETPLACE_REQUEST",
+        title: "درخواست تأمین جدید",
+        message: `درخواست «${request.title}» در انتظار تأیید است.`,
+        actionUrl: `/admin/marketplace-requests?id=${request.id}`,
+        metadata: { requestId: request.id },
+      });
+    }
+  }
+
+  /** Called after admin approval — opens the request to suppliers. */
+  async notifySuppliersAfterApproval(requestId: number) {
+    const request = await this.findRequestById(requestId);
+    void this.notifySuppliersOfNewRequest(request, request.requesterUserId);
   }
 
   private async notifySuppliersOfNewRequest(
@@ -81,8 +112,12 @@ export class MarketplaceService {
     const title =
       request.visibility === "DIRECT" ? "درخواست خرید مستقیم" : "نیازمندی جدید خریداران";
     const message = `برای «${request.title}» درخواست خرید ثبت شد. می‌توانید پیشنهاد قیمت بدهید.`;
-    const actionUrl = "/profile/business";
-    const metadata = { requestId: request.id, visibility: request.visibility };
+    const actionUrl = `/profile/requests/${request.id}?from=business`;
+    const metadata = {
+      requestId: request.id,
+      visibility: request.visibility,
+      targetSupplierRoles: parseStringArray(request.targetSupplierRoles),
+    };
 
     if (request.visibility === "DIRECT" && request.targetBusinessId) {
       const [business] = await this.db.instance
@@ -103,7 +138,11 @@ export class MarketplaceService {
       return;
     }
 
-    const ownerIds = await businessServiceInstance.listActiveSupplierOwnerUserIds(requesterUserId);
+    const targetRoles = parseStringArray(request.targetSupplierRoles);
+    const ownerIds = await businessServiceInstance.listActiveSupplierOwnerUserIds(requesterUserId, {
+      supplierRoles: targetRoles.length ? targetRoles : null,
+    });
+
     for (const ownerUserId of ownerIds) {
       void notificationServiceInstance.createForUser(ownerUserId, {
         type: "MARKETPLACE_REQUEST",
@@ -150,22 +189,40 @@ export class MarketplaceService {
       }
     }
 
-    return rows.map((row) => ({
-      ...row.request,
-      provinceName: row.provinceName ?? null,
-      cityName: row.cityName ?? null,
-      catalogProduct: row.catalogName
-        ? { id: row.request.catalogProductId!, name: row.catalogName }
-        : null,
-      proposalsCount: proposalCounts.get(row.request.id) ?? 0,
-    }));
+    const acceptedMap = await fetchAcceptedMarketplaceQuantitiesByRequestId(
+      this.db.instance,
+      requestIds,
+    );
+
+    return rows.map((row) => {
+      const acceptedQuantity = acceptedMap.get(row.request.id) ?? 0;
+      return {
+        ...row.request,
+        referenceImagePath: toPublicStoragePath(row.request.referenceImagePath) ?? row.request.referenceImagePath,
+        provinceName: row.provinceName ?? null,
+        cityName: row.cityName ?? null,
+        catalogProduct: row.catalogName
+          ? { id: row.request.catalogProductId!, name: row.catalogName }
+          : null,
+        proposalsCount: proposalCounts.get(row.request.id) ?? 0,
+        acceptedQuantity,
+        remainingQuantity: computeRemainingMarketplaceQuantity(row.request.quantity, acceptedQuantity),
+      };
+    });
   }
 
   async getRequest(userId: number, id: number) {
     const request = await this.findRequestById(id);
     await this.assertCanViewRequest(userId, request);
     const proposals = await this.listProposals(userId, id);
-    return { ...request, proposals };
+    const acceptedQuantity = await getAcceptedMarketplaceQuantity(this.db.instance, id);
+    return {
+      ...request,
+      proposals,
+      proposalsCount: proposals.length,
+      acceptedQuantity,
+      remainingQuantity: computeRemainingMarketplaceQuantity(request.quantity, acceptedQuantity),
+    };
   }
 
   async listIncomingRequests(userId: number) {
@@ -175,7 +232,7 @@ export class MarketplaceService {
         supplierRoles: businessSupplierProfiles.supplierRoles,
       })
       .from(businessProfiles)
-      .leftJoin(businessSupplierProfiles, eq(businessSupplierProfiles.businessId, businessProfiles.id))
+      .innerJoin(businessSupplierProfiles, eq(businessSupplierProfiles.businessId, businessProfiles.id))
       .where(
         and(
           eq(businessProfiles.ownerUserId, userId),
@@ -186,10 +243,14 @@ export class MarketplaceService {
       )
       .orderBy(desc(businessProfiles.createdAt));
     if (!businesses.length) {
-      throw new AppError("کسب‌وکار فعال تامین‌کننده یافت نشد.", 403);
+      return [];
     }
 
     const businessIds = businesses.map((b) => b.id);
+    const ownedRoles = new Set(
+      businesses.flatMap((business) => parseStringArray(business.supplierRoles)),
+    );
+
     const rows = await this.db.instance
       .select({
         request: marketplaceRequests,
@@ -202,6 +263,7 @@ export class MarketplaceService {
       .where(
         and(
           eq(marketplaceRequests.status, "OPEN"),
+          eq(marketplaceRequests.approvalStatus, "APPROVED"),
           isNull(marketplaceRequests.deletedAt),
           or(isNull(marketplaceRequests.expiresAt), sql`${marketplaceRequests.expiresAt} > NOW()`),
           ne(marketplaceRequests.requesterUserId, userId),
@@ -216,19 +278,36 @@ export class MarketplaceService {
       )
       .orderBy(desc(marketplaceRequests.createdAt));
 
-    return rows
-      .filter(({ request }) => {
-        const requestedRoles = parseStringArray(request.targetSupplierRoles);
-        if (!requestedRoles.length) return true;
-        return businesses.some((business) =>
-          parseStringArray(business.supplierRoles).some((role) => requestedRoles.includes(role)),
+    const filtered = rows.filter(({ request }) => {
+      if (request.visibility === "DIRECT") return true;
+      const requestedRoles = parseStringArray(request.targetSupplierRoles);
+      if (!requestedRoles.length) return true;
+      return requestedRoles.some((role) => ownedRoles.has(role));
+    });
+
+    const acceptedMap = await fetchAcceptedMarketplaceQuantitiesByRequestId(
+      this.db.instance,
+      filtered.map((row) => row.request.id),
+    );
+
+    return filtered
+      .map((row) => {
+        const acceptedQuantity = acceptedMap.get(row.request.id) ?? 0;
+        const remainingQuantity = computeRemainingMarketplaceQuantity(
+          row.request.quantity,
+          acceptedQuantity,
         );
+        return {
+          ...row.request,
+          referenceImagePath:
+            toPublicStoragePath(row.request.referenceImagePath) ?? row.request.referenceImagePath,
+          provinceName: row.provinceName ?? null,
+          cityName: row.cityName ?? null,
+          acceptedQuantity,
+          remainingQuantity,
+        };
       })
-      .map((row) => ({
-        ...row.request,
-        provinceName: row.provinceName ?? null,
-        cityName: row.cityName ?? null,
-      }));
+      .filter((row) => row.remainingQuantity > 0);
   }
 
   async cancelRequest(userId: number, id: number) {
@@ -269,8 +348,26 @@ export class MarketplaceService {
       throw new AppError("این درخواست دیگر باز نیست.", 400);
     }
 
+    if (request.approvalStatus !== "APPROVED") {
+      throw new AppError("این درخواست هنوز تأیید نشده است.", 400);
+    }
+
+    if (request.expiresAt && new Date(request.expiresAt).getTime() < Date.now()) {
+      throw new AppError("مهلت این درخواست به پایان رسیده است.", 400);
+    }
+
     if (request.visibility === "DIRECT" && request.targetBusinessId !== business.id) {
       throw new AppError("این درخواست مستقیم برای کسب‌وکار شما نیست.", 403);
+    }
+
+    const acceptedQuantity = await getAcceptedMarketplaceQuantity(this.db.instance, requestId);
+    const remainingQuantity = computeRemainingMarketplaceQuantity(request.quantity, acceptedQuantity);
+    if (remainingQuantity <= 0) {
+      throw new AppError("مقدار این درخواست به‌طور کامل تأمین شده است.", 400);
+    }
+
+    if (data.availableQty > remainingQuantity) {
+      throw new AppError("مقدار پیشنهاد از مقدار باقی‌مانده درخواست بیشتر است.", 400);
     }
 
     const [existing] = await this.db.instance
@@ -293,7 +390,7 @@ export class MarketplaceService {
         price: toDecimalString(data.price)!,
         message: data.message ?? null,
         deliveryDays: data.deliveryDays ?? null,
-        availableQty: toDecimalString(data.availableQty) ?? null,
+        availableQty: toDecimalString(data.availableQty)!,
         status: "PENDING",
       })
       .$returningId();
@@ -380,30 +477,40 @@ export class MarketplaceService {
       throw new AppError("این درخواست دیگر باز نیست.", 400);
     }
 
+    if (request.approvalStatus !== "APPROVED") {
+      throw new AppError("این درخواست هنوز تأیید نشده است.", 400);
+    }
+
     if (proposal.status !== "PENDING") {
       throw new AppError("این پیشنهاد قابل پذیرش نیست.", 400);
     }
 
     return this.db.instance.transaction(async (tx) => {
-      await tx
-        .update(marketplaceProposals)
-        .set({ status: "REJECTED" })
-        .where(
-          and(
-            eq(marketplaceProposals.requestId, proposal.requestId),
-            eq(marketplaceProposals.status, "PENDING"),
-            ne(marketplaceProposals.id, proposalId),
-          ),
-        );
+      const acceptedQuantity = await getAcceptedMarketplaceQuantity(tx, proposal.requestId);
+      const remainingQuantity = computeRemainingMarketplaceQuantity(request.quantity, acceptedQuantity);
+      const fillQuantity = resolveProposalFillQuantity(proposal.availableQty, request.quantity);
+
+      if (fillQuantity <= 0 || fillQuantity > remainingQuantity) {
+        throw new AppError("مقدار این پیشنهاد از مقدار باقی‌مانده درخواست بیشتر است.", 400);
+      }
 
       await tx
         .update(marketplaceProposals)
-        .set({ status: "ACCEPTED" })
+        .set({
+          status: "ACCEPTED",
+          availableQty: toDecimalString(fillQuantity)!,
+        })
         .where(eq(marketplaceProposals.id, proposalId));
+
+      const totalAccepted = acceptedQuantity + fillQuantity;
+      const fulfilled = totalAccepted >= Number(request.quantity ?? 0);
 
       await tx
         .update(marketplaceRequests)
-        .set({ status: "FULFILLED", acceptedProposalId: proposalId })
+        .set({
+          status: fulfilled ? "FULFILLED" : "OPEN",
+          acceptedProposalId: request.acceptedProposalId ?? proposalId,
+        })
         .where(eq(marketplaceRequests.id, proposal.requestId));
 
       const [insertedOrder] = await tx
@@ -414,7 +521,7 @@ export class MarketplaceService {
           businessId: proposal.businessId,
           requesterUserId: userId,
           agreedPrice: proposal.price,
-          quantity: request.quantity,
+          quantity: toDecimalString(fillQuantity)!,
           unit: request.unit,
           status: "PENDING",
         })
@@ -431,7 +538,7 @@ export class MarketplaceService {
           type: "MARKETPLACE_PROPOSAL",
           title: "پیشنهاد شما پذیرفته شد",
           message: `پیشنهاد شما برای درخواست «${request.title}» پذیرفته شد.`,
-          actionUrl: `/profile/orders`,
+          actionUrl: `/profile/orders?role=supplier`,
           metadata: { orderId: insertedOrder.id, proposalId },
         });
       }
@@ -440,8 +547,22 @@ export class MarketplaceService {
         orderId: insertedOrder.id,
         requestId: proposal.requestId,
         proposalId,
+        remainingQuantity: computeRemainingMarketplaceQuantity(request.quantity, totalAccepted),
+        fulfilled,
       };
     });
+  }
+
+  private withFulfillment<T extends { quantity?: string | number | null }>(
+    request: T,
+    extra?: Record<string, unknown>,
+  ) {
+    return {
+      ...request,
+      acceptedQuantity: 0,
+      remainingQuantity: computeRemainingMarketplaceQuantity(request.quantity, 0),
+      ...extra,
+    };
   }
 
   private async findRequestById(id: number) {
@@ -463,6 +584,7 @@ export class MarketplaceService {
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
     return {
       ...row.request,
+      referenceImagePath: toPublicStoragePath(row.request.referenceImagePath) ?? row.request.referenceImagePath,
       provinceName: row.provinceName ?? null,
       cityName: row.cityName ?? null,
       targetBusiness:
@@ -492,6 +614,10 @@ export class MarketplaceService {
     request: typeof marketplaceRequests.$inferSelect,
   ) {
     if (request.requesterUserId === userId) return;
+
+    if (request.approvalStatus !== "APPROVED") {
+      throw new AppError(...ErrorDefinitions.Http.Forbidden);
+    }
 
     const businesses = await businessServiceInstance.listActiveSupplierBusinessesForOwner(userId);
     if (!businesses.length) {
@@ -541,12 +667,26 @@ export class MarketplaceService {
     }
   }
 
-  async listMyOrders(userId: number) {
+  async listMyOrders(userId: number, role?: "BUYER" | "SUPPLIER") {
     const ownedBusinesses = await this.db.instance
       .select({ id: businessProfiles.id })
       .from(businessProfiles)
       .where(and(eq(businessProfiles.ownerUserId, userId), isNull(businessProfiles.deletedAt)));
     const businessIds = ownedBusinesses.map((b) => b.id);
+
+    const ownershipFilter =
+      role === "BUYER"
+        ? eq(marketplaceOrders.requesterUserId, userId)
+        : role === "SUPPLIER"
+          ? businessIds.length
+            ? inArray(marketplaceOrders.businessId, businessIds)
+            : eq(marketplaceOrders.businessId, -1)
+          : businessIds.length
+            ? or(
+                eq(marketplaceOrders.requesterUserId, userId),
+                inArray(marketplaceOrders.businessId, businessIds),
+              )
+            : eq(marketplaceOrders.requesterUserId, userId);
 
     const rows = await this.db.instance
       .select({
@@ -559,17 +699,7 @@ export class MarketplaceService {
       .from(marketplaceOrders)
       .innerJoin(marketplaceRequests, eq(marketplaceOrders.requestId, marketplaceRequests.id))
       .innerJoin(businessProfiles, eq(marketplaceOrders.businessId, businessProfiles.id))
-      .where(
-        and(
-          isNull(marketplaceOrders.deletedAt),
-          businessIds.length
-            ? or(
-                eq(marketplaceOrders.requesterUserId, userId),
-                inArray(marketplaceOrders.businessId, businessIds),
-              )
-            : eq(marketplaceOrders.requesterUserId, userId),
-        ),
-      )
+      .where(and(isNull(marketplaceOrders.deletedAt), ownershipFilter))
       .orderBy(desc(marketplaceOrders.createdAt));
 
     return rows.map((row) => ({

@@ -81,7 +81,7 @@ export const CreateMarketplaceProposalSchema = z.object({
   price: z.coerce.number().positive("قیمت باید بیشتر از صفر باشد"),
   message: z.string().trim().max(2000).nullish(),
   deliveryDays: z.coerce.number().int().positive().max(365).optional(),
-  availableQty: optionalDecimal,
+  availableQty: z.coerce.number().positive("مقدار قابل تأمین باید بیشتر از صفر باشد"),
   businessId: z.coerce.number().int().positive().optional(),
 });
 export type CreateMarketplaceProposalSchemaType = z.infer<typeof CreateMarketplaceProposalSchema>;
@@ -102,3 +102,9 @@ export const UpdateMarketplaceOrderStatusSchema = z.object({
   status: z.enum(["CONFIRMED", "COMPLETED", "CANCELLED"]),
 });
 export type UpdateMarketplaceOrderStatusSchemaType = z.infer<typeof UpdateMarketplaceOrderStatusSchema>;
+
+/** Buyer = sent-request orders (user-scoped). Supplier = business-scoped received orders. */
+export const ListMyOrdersQuerySchema = z.object({
+  role: z.enum(["buyer", "supplier"]).optional(),
+});
+export type ListMyOrdersQuerySchemaType = z.infer<typeof ListMyOrdersQuerySchema>;

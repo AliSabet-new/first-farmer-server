@@ -748,16 +748,36 @@ export class BusinessService {
   }
 
   /** Distinct owner user IDs of ACTIVE product-supplier businesses (for open-bid fanout). */
-  async listActiveSupplierOwnerUserIds(excludeUserId?: number, tx: DbOrTx = this.db.instance) {
+  async listActiveSupplierOwnerUserIds(
+    excludeUserId?: number,
+    options?: { supplierRoles?: string[] | null },
+    tx: DbOrTx = this.db.instance,
+  ) {
+    const roles = parseStringArray(options?.supplierRoles);
+    const roleMatch =
+      roles.length === 0
+        ? undefined
+        : or(
+            ...roles.map(
+              (role) =>
+                sql`JSON_CONTAINS(COALESCE(${businessSupplierProfiles.supplierRoles}, JSON_ARRAY()), ${JSON.stringify(role)})`,
+            ),
+          );
+
     const rows = await tx
       .selectDistinct({ ownerUserId: businessProfiles.ownerUserId })
       .from(businessProfiles)
+      .innerJoin(
+        businessSupplierProfiles,
+        eq(businessSupplierProfiles.businessId, businessProfiles.id),
+      )
       .where(
         and(
           eq(businessProfiles.status, "ACTIVE"),
           isNull(businessProfiles.deletedAt),
           eq(businessProfiles.kind, "SUPPLIER"),
           excludeUserId != null ? ne(businessProfiles.ownerUserId, excludeUserId) : undefined,
+          roleMatch,
         ),
       );
 

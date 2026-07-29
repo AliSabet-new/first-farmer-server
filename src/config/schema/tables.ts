@@ -1992,12 +1992,14 @@ export const marketplaceRequests = mysqlTable(
     deadlineAt: timestamp("deadline_at", { fsp: 3, mode: "date" }),
     expiresAt: timestamp("expires_at", { fsp: 3, mode: "date" }),
     status: mysqlEnum("status", MARKETPLACE_REQUEST_STATUSES).notNull().default("OPEN"),
+    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
     acceptedProposalId: bigint("accepted_proposal_id", { mode: "number", unsigned: true }),
     ...timestamps(),
   },
   (t) => [
     index("ix_mkt_req_requester").on(t.requesterUserId, t.status),
     index("ix_mkt_req_visibility_status").on(t.visibility, t.status, t.createdAt),
+    index("ix_mkt_req_approval_status").on(t.approvalStatus, t.status, t.createdAt),
     index("ix_mkt_req_target_biz").on(t.targetBusinessId),
     index("ix_mkt_req_catalog").on(t.catalogProductId),
     foreignKey({
@@ -2067,7 +2069,7 @@ export const marketplaceOrders = mysqlTable(
     ...timestamps(),
   },
   (t) => [
-    uniqueIndex("uk_mkt_orders_request").on(t.requestId),
+    index("ix_mkt_orders_request").on(t.requestId),
     uniqueIndex("uk_mkt_orders_proposal").on(t.proposalId),
     index("ix_mkt_orders_business").on(t.businessId, t.status),
     index("ix_mkt_orders_requester").on(t.requesterUserId, t.status),

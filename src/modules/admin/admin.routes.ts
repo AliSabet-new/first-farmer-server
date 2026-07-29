@@ -21,6 +21,7 @@ import { adminSupplierTrustRoutes } from "@modules/admin/supplier-trust";
 import { adminBusinessRoutes } from "@modules/admin/businesses";
 import { adminEquipmentRoutes } from "@modules/admin/businesses/admin-equipment.routes";
 import { adminListingPromotionRoutes } from "@modules/admin/listing-promotions/admin-listing-promotion.routes";
+import { adminMarketplaceRequestRoutes } from "@modules/admin/marketplace";
 
 const router = Router();
 
@@ -45,5 +46,6 @@ router.use("/supplier-trust-verifications", adminSupplierTrustRoutes);
 router.use("/businesses", adminBusinessRoutes);
 router.use("/equipment", adminEquipmentRoutes);
 router.use("/promotions", adminListingPromotionRoutes);
+router.use("/marketplace/requests", adminMarketplaceRequestRoutes);
 
 export { router as adminRoutes };

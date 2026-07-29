@@ -248,7 +248,7 @@ export const marketplaceRequestsRelations = relations(marketplaceRequests, ({ on
     references: [catalogProducts.id],
   }),
   proposals: many(marketplaceProposals),
-  order: one(marketplaceOrders),
+  orders: many(marketplaceOrders),
 }));
 
 export const marketplaceProposalsRelations = relations(marketplaceProposals, ({ one }) => ({

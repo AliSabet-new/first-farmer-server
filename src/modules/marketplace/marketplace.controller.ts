@@ -6,6 +6,7 @@ import { marketplaceServiceInstance, MarketplaceService } from "@modules/marketp
 import type {
   CreateMarketplaceProposalSchemaType,
   CreateMarketplaceRequestSchemaType,
+  ListMyOrdersQuerySchemaType,
   UpdateMarketplaceOrderStatusSchemaType,
 } from "@modules/marketplace/marketplace.dto";
 
@@ -56,8 +57,9 @@ export class MarketplaceController {
     res.json(ApiResponse.success(data, "پیشنهاد پذیرفته شد"));
   });
 
-  listMyOrders = catchAsync(async (req, res) => {
-    const data = await this.service.listMyOrders(req.userId!);
+  listMyOrders = catchAsync<unknown, unknown, ListMyOrdersQuerySchemaType>(async (req, res) => {
+    const role = req.query.role === "supplier" ? "SUPPLIER" : req.query.role === "buyer" ? "BUYER" : undefined;
+    const data = await this.service.listMyOrders(req.userId!, role);
     res.json(ApiResponse.success(data));
   });
 

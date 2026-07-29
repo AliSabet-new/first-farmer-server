@@ -9,6 +9,7 @@ import {
 import {
   CreateMarketplaceProposalSchema,
   CreateMarketplaceRequestSchema,
+  ListMyOrdersQuerySchema,
   MarketplaceOrderIdParamSchema,
   MarketplaceProposalIdParamSchema,
   MarketplaceRequestIdParamSchema,
@@ -53,7 +54,11 @@ router.post(
   marketplaceControllerInstance.acceptProposal,
 );
 
-router.get("/orders/mine", marketplaceControllerInstance.listMyOrders);
+router.get(
+  "/orders/mine",
+  validate({ query: ListMyOrdersQuerySchema }),
+  marketplaceControllerInstance.listMyOrders,
+);
 router.get(
   "/orders/:id",
   validate({ params: MarketplaceOrderIdParamSchema }),

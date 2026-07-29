@@ -169,6 +169,13 @@
       "when": 1784520000000,
       "tag": "0023_marketplace_supply_request_enhancements",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "5",
+      "when": 1784521000000,
+      "tag": "0024_marketplace_meydan_flow",
+      "breakpoints": true
     }
   ]
 }
