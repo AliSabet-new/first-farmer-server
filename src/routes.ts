@@ -34,6 +34,7 @@ import { businessRoutes } from "@modules/business";
 import { catalogProductRoutes } from "@modules/catalog-product";
 import { productOfferRoutes } from "@modules/product-offer";
 import { marketplaceRoutes } from "@modules/marketplace";
+import { supplierProductRoutes } from "@modules/supplier-product";
 import { equipmentRoutes } from "@modules/equipment";
 
 const rootRouter = Router();
@@ -105,6 +106,8 @@ rootRouter.use("/market-prices", marketPriceRoutes);
 rootRouter.use("/supplier-applications", supplierApplicationRoutes);
 rootRouter.use("/businesses", businessRoutes);
 rootRouter.use("/catalog/products", catalogProductRoutes);
+rootRouter.use("/supplier-products", supplierProductRoutes);
+/** @deprecated Prefer /supplier-products — legacy priced offers. */
 rootRouter.use("/product-offers", productOfferRoutes);
 rootRouter.use("/marketplace", marketplaceRoutes);
 rootRouter.use("/equipment", equipmentRoutes);

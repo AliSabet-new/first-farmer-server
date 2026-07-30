@@ -168,6 +168,7 @@ export const SUPPLIER_ACTIVITY_SCOPES = [
 
 export const SUPPLIER_CAPACITY_UNITS = ["KG", "TON"] as const;
 export const SUPPLIER_CAPACITY_PERIODS = ["DAY", "WEEK", "MONTH", "YEAR"] as const;
+export const SUPPLIER_PRODUCT_STATUSES = ["ACTIVE", "INACTIVE"] as const;
 
 /**
  * Supplier trust ladder (product suppliers only):
@@ -180,6 +181,7 @@ export const SUPPLIER_TRUST_LEVELS = [1, 2, 3, 4] as const;
 export const SUPPLIER_TRUST_VERIFICATION_KINDS = ["SPECIALTY", "IDENTITY", "FEATURED"] as const;
 export const SUPPLIER_TRUST_VERIFICATION_STATUSES = ["PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
 export const SUPPLIER_SPECIALTY_REVIEW_STATUSES = ["NONE", "PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
+/** @deprecated Legacy priced supplier offers. Prefer supplier_products + marketplace_proposals. */
 export const PRODUCT_OFFER_STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export const MARKETPLACE_REQUEST_KINDS = ["PRODUCT"] as const;
 export const MARKETPLACE_REQUEST_VISIBILITIES = ["OPEN_BID", "DIRECT"] as const;

@@ -85,6 +85,7 @@ import {
   SUPPLIER_ACTIVITY_SCOPES,
   SUPPLIER_CAPACITY_UNITS,
   SUPPLIER_CAPACITY_PERIODS,
+  SUPPLIER_PRODUCT_STATUSES,
   SUPPLIER_TRUST_VERIFICATION_STATUSES,
   SUPPLIER_TRUST_VERIFICATION_KINDS,
   SUPPLIER_SPECIALTY_REVIEW_STATUSES,
@@ -1713,9 +1714,13 @@ export const businessSupplierProfiles = mysqlTable("business_supplier_profiles",
     .primaryKey()
     .notNull()
     .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+  /** @deprecated Move capacity to supplier_products.* per item. Keep temporarily for compatibility. */
   capacityNotes: text("capacity_notes"),
+  /** @deprecated Move capacity to supplier_products.* per item. Keep temporarily for compatibility. */
   capacityAmount: decimal("capacity_amount", { precision: 14, scale: 2 }),
+  /** @deprecated Move capacity to supplier_products.* per item. Keep temporarily for compatibility. */
   capacityUnit: mysqlEnum("capacity_unit", SUPPLIER_CAPACITY_UNITS),
+  /** @deprecated Move capacity to supplier_products.* per item. Keep temporarily for compatibility. */
   capacityPeriod: mysqlEnum("capacity_period", SUPPLIER_CAPACITY_PERIODS),
   coverageNotes: text("coverage_notes"),
   coverageProvinceIds: json("coverage_province_ids").$type<number[]>().default([]),
@@ -1732,9 +1737,7 @@ export const businessSupplierProfiles = mysqlTable("business_supplier_profiles",
     .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number; kind?: string }>>()
     .default([]),
   specialtyCompletedAt: timestamp("specialty_completed_at", { fsp: 3, mode: "date" }),
-  specialtyReviewStatus: mysqlEnum("specialty_review_status", SUPPLIER_SPECIALTY_REVIEW_STATUSES)
-    .notNull()
-    .default("NONE"),
+  specialtyReviewStatus: mysqlEnum("specialty_review_status", SUPPLIER_SPECIALTY_REVIEW_STATUSES).notNull().default("NONE"),
   specialtyRejectReason: text("specialty_reject_reason"),
   createdAt: createdAtCol(),
   updatedAt: updatedAtCol(),
@@ -1855,6 +1858,76 @@ export const catalogProducts = mysqlTable(
   (t) => [uniqueIndex("uk_catalog_products_slug").on(t.slug), index("ix_catalog_products_active").on(t.isActive, t.sortOrder)],
 );
 
+/**
+ * Supplier product catalog:
+ * no fixed price, no expiry, and capacity is tracked per product rather than per supplier profile.
+ * Category is aligned with owner-product categories so future buy/sell suggestions can match both sides.
+ */
+export const supplierProducts = mysqlTable(
+  "supplier_products",
+  {
+    id: bigPk(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
+    categoryId: int("category_id", { unsigned: true }).references(() => categories.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    catalogProductId: int("catalog_product_id", { unsigned: true }).references(() => catalogProducts.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description"),
+    unit: mysqlEnum("unit", PRICE_UNITS).notNull().default("TON"),
+    minOrderQty: decimal("min_order_qty", { precision: 15, scale: 2 }),
+    capacityNotes: text("capacity_notes"),
+    capacityAmount: decimal("capacity_amount", { precision: 15, scale: 2 }),
+    capacityUnit: mysqlEnum("capacity_unit", PRICE_UNITS),
+    capacityPeriod: mysqlEnum("capacity_period", SUPPLIER_CAPACITY_PERIODS),
+    seasonalityNotes: text("seasonality_notes"),
+    packagingNotes: text("packaging_notes"),
+    status: mysqlEnum("status", SUPPLIER_PRODUCT_STATUSES).notNull().default("ACTIVE"),
+    publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_supplier_products_business").on(t.businessId, t.status, t.deletedAt),
+    index("ix_supplier_products_category").on(t.categoryId, t.status, t.deletedAt),
+    index("ix_supplier_products_catalog").on(t.catalogProductId, t.status, t.deletedAt),
+    index("ix_supplier_products_published").on(t.status, t.publishedAt),
+    foreignKey({
+      columns: [t.businessId],
+      foreignColumns: [businessProfiles.id],
+      name: "fk_supplier_products_business",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+  ],
+);
+
+export const supplierProductMedia = mysqlTable(
+  "supplier_product_media",
+  {
+    id: bigPk(),
+    supplierProductId: bigint("supplier_product_id", { mode: "number", unsigned: true }).notNull(),
+    filePath: varchar("file_path", { length: 512 }).notNull(),
+    mediaKind: mysqlEnum("media_kind", MEDIA_KINDS).notNull().default("IMAGE"),
+    sortOrder: int("sort_order").notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_supplier_product_media_sort").on(t.supplierProductId, t.sortOrder),
+    foreignKey({
+      columns: [t.supplierProductId],
+      foreignColumns: [supplierProducts.id],
+      name: "fk_supplier_product_media_product",
+    })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+  ],
+);
+
+/** @deprecated Legacy priced supplier offers. Prefer supplier_products + marketplace_proposals. */
 export const productOffers = mysqlTable(
   "product_offers",
   {
@@ -1984,9 +2057,7 @@ export const marketplaceRequests = mysqlTable(
       onUpdate: "cascade",
     }),
     deliveryMode: mysqlEnum("delivery_mode", MARKETPLACE_REQUEST_DELIVERY_MODES).notNull().default("FLEXIBLE"),
-    pricePreference: mysqlEnum("price_preference", MARKETPLACE_REQUEST_PRICE_PREFERENCES)
-      .notNull()
-      .default("AWAITING_SUPPLIER"),
+    pricePreference: mysqlEnum("price_preference", MARKETPLACE_REQUEST_PRICE_PREFERENCES).notNull().default("AWAITING_SUPPLIER"),
     budgetPrice: decimal("budget_price", { precision: 15, scale: 2 }),
     targetSupplierRoles: json("target_supplier_roles").$type<string[] | null>(),
     deadlineAt: timestamp("deadline_at", { fsp: 3, mode: "date" }),
@@ -2025,6 +2096,7 @@ export const marketplaceProposals = mysqlTable(
     id: bigPk(),
     requestId: bigint("request_id", { mode: "number", unsigned: true }).notNull(),
     businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
+    supplierProductId: bigint("supplier_product_id", { mode: "number", unsigned: true }),
     price: decimal("price", { precision: 15, scale: 2 }).notNull(),
     message: text("message"),
     deliveryDays: int("delivery_days", { unsigned: true }),
@@ -2035,6 +2107,7 @@ export const marketplaceProposals = mysqlTable(
   (t) => [
     uniqueIndex("uk_mkt_prop_request_biz").on(t.requestId, t.businessId),
     index("ix_mkt_prop_business").on(t.businessId, t.status),
+    index("ix_mkt_prop_supplier_product").on(t.supplierProductId),
     foreignKey({
       columns: [t.requestId],
       foreignColumns: [marketplaceRequests.id],
@@ -2048,6 +2121,13 @@ export const marketplaceProposals = mysqlTable(
       name: "fk_mkt_prop_business",
     })
       .onDelete("cascade")
+      .onUpdate("cascade"),
+    foreignKey({
+      columns: [t.supplierProductId],
+      foreignColumns: [supplierProducts.id],
+      name: "fk_mkt_prop_supplier_product",
+    })
+      .onDelete("set null")
       .onUpdate("cascade"),
   ],
 );

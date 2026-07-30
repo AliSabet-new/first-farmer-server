@@ -129,8 +129,11 @@ const applicationFields = {
   provinceId: positiveInt("انتخاب استان الزامی است"),
   cityId: positiveInt("انتخاب شهر الزامی است"),
   capacityNotes: z.string().trim().max(2000).nullish(),
+  /** @deprecated Capacity belongs on supplier_products per item — kept optional for legacy clients. */
   capacityAmount: z.coerce.number().positive().max(1_000_000_000).optional(),
+  /** @deprecated Capacity belongs on supplier_products per item. */
   capacityUnit: z.enum(SUPPLIER_CAPACITY_UNITS).optional(),
+  /** @deprecated Capacity belongs on supplier_products per item. */
   capacityPeriod: z.enum(SUPPLIER_CAPACITY_PERIODS).optional(),
   coverageNotes: z.string().trim().max(2000).nullish(),
   coverageProvinceIds: jsonNumberArray,
@@ -201,13 +204,6 @@ export const CreateSupplierApplicationSchema = z
           code: "custom",
           message: "حداقل یک منطقه تحت پوشش را انتخاب کنید",
           path: ["coverageProvinceIds"],
-        });
-      }
-      if (data.capacityAmount != null && (!data.capacityUnit || !data.capacityPeriod)) {
-        ctx.addIssue({
-          code: "custom",
-          message: "واحد و بازه زمانی ظرفیت را مشخص کنید",
-          path: ["capacityUnit"],
         });
       }
       if (!data.termsAccepted) {

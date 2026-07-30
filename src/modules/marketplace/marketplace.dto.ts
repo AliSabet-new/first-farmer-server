@@ -83,6 +83,8 @@ export const CreateMarketplaceProposalSchema = z.object({
   deliveryDays: z.coerce.number().int().positive().max(365).optional(),
   availableQty: z.coerce.number().positive("مقدار قابل تأمین باید بیشتر از صفر باشد"),
   businessId: z.coerce.number().int().positive().optional(),
+  /** Quote against a specific item in the supplier catalog (preferred). */
+  supplierProductId: z.coerce.number().int().positive().optional(),
 });
 export type CreateMarketplaceProposalSchemaType = z.infer<typeof CreateMarketplaceProposalSchema>;
 

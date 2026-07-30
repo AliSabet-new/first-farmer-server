@@ -12,6 +12,8 @@ import {
   ownerProductRegistrations,
   provinces,
   supplierApplications,
+  supplierProductMedia,
+  supplierProducts,
   users,
 } from "@/config";
 import { ErrorDefinitions, parseJsonArray, parseStringArray, patchPayload, toDecimalString } from "@/common";
@@ -26,7 +28,11 @@ import { parseActivityScopes, parseSupplierRoles } from "@modules/supplier-appli
 import { videoServiceInstance } from "@modules/video/video.service";
 import { buildBusinessMedia } from "@modules/business/business-media.utils";
 
-import type { BusinessPublicListQuerySchemaType, CreateBusinessReviewSchemaType, UpdateMyBusinessSchemaType } from "@modules/business/business.dto";
+import type {
+  BusinessPublicListQuerySchemaType,
+  CreateBusinessReviewSchemaType,
+  UpdateMyBusinessSchemaType,
+} from "@modules/business/business.dto";
 
 export class BusinessService {
   constructor(private readonly db: DBService) {}
@@ -48,7 +54,7 @@ export class BusinessService {
       profiles.map(async (row) => {
         const [types, productCount, equipmentOfferings, video] = await Promise.all([
           this.fetchBusinessTypes(row.profile.id),
-          this.countBusinessProducts(row.profile.id, true),
+          this.countBusinessProducts(row.profile.id, true, row.profile.kind),
           this.fetchEquipmentOfferingsPreview(row.profile.id),
           videoServiceInstance.getForEntity("BUSINESS", row.profile.id),
         ]);
@@ -89,9 +95,12 @@ export class BusinessService {
   async getMineById(userId: number, businessId: number) {
     const profile = await this.findOwnedProfileById(userId, businessId, { required: true });
     const [[types, productCount], location, products, equipmentOfferings, supplierExt, video] = await Promise.all([
-      Promise.all([this.fetchBusinessTypes(profile.id), this.countBusinessProducts(profile.id, true)]),
+      Promise.all([
+        this.fetchBusinessTypes(profile.id),
+        this.countBusinessProducts(profile.id, true, profile.kind),
+      ]),
       this.fetchLocationNames(profile.provinceId, profile.cityId),
-      this.fetchOwnedProducts(profile.id),
+      this.fetchOwnedProducts(profile.id, profile.kind),
       this.fetchEquipmentOfferingsPreview(profile.id),
       this.fetchSupplierExtension(profile.id),
       videoServiceInstance.getForEntity("BUSINESS", profile.id),
@@ -350,9 +359,7 @@ export class BusinessService {
     const [rows, [{ total }]] = await Promise.all([baseQuery, countQuery]);
     const businessIds = rows.map((row) => row.id);
     const [productsByBusiness, videoByBusiness, reviewStatsByBusiness] = await Promise.all([
-      this.fetchProductsPreview(
-        rows.map((row) => ({ id: row.id, ownerUserId: row.ownerUserId })),
-      ),
+      this.fetchProductsPreview(rows.map((row) => ({ id: row.id, ownerUserId: row.ownerUserId })), 6),
       this.fetchBusinessVideos(businessIds),
       this.fetchReviewStatsByBusinessIds(businessIds),
     ]);
@@ -602,10 +609,7 @@ export class BusinessService {
       const averageScoreRaw = row.averageScore != null ? Number(row.averageScore) : null;
       map.set(row.businessId, {
         reviewsCount: Number(row.reviewsCount) || 0,
-        averageScore:
-          averageScoreRaw != null && Number.isFinite(averageScoreRaw)
-            ? Math.round(averageScoreRaw * 10) / 10
-            : null,
+        averageScore: averageScoreRaw != null && Number.isFinite(averageScoreRaw) ? Math.round(averageScoreRaw * 10) / 10 : null,
       });
     }
 
@@ -767,10 +771,7 @@ export class BusinessService {
     const rows = await tx
       .selectDistinct({ ownerUserId: businessProfiles.ownerUserId })
       .from(businessProfiles)
-      .innerJoin(
-        businessSupplierProfiles,
-        eq(businessSupplierProfiles.businessId, businessProfiles.id),
-      )
+      .innerJoin(businessSupplierProfiles, eq(businessSupplierProfiles.businessId, businessProfiles.id))
       .where(
         and(
           eq(businessProfiles.status, "ACTIVE"),
@@ -863,7 +864,24 @@ export class BusinessService {
     return rows.map((row) => row.ownerUserId);
   }
 
-  private async countBusinessProducts(businessId: number, includePending = false) {
+  private async countBusinessProducts(businessId: number, includePending = false, kind?: string) {
+    if (kind === "SUPPLIER" || kind == null) {
+      const [{ productCount }] = await this.db.instance
+        .select({ productCount: count() })
+        .from(supplierProducts)
+        .where(
+          and(
+            eq(supplierProducts.businessId, businessId),
+            isNull(supplierProducts.deletedAt),
+            includePending ? undefined : eq(supplierProducts.status, "ACTIVE"),
+          ),
+        );
+
+      if (kind === "SUPPLIER" || productCount > 0) {
+        return productCount;
+      }
+    }
+
     const [{ productCount }] = await this.db.instance
       .select({ productCount: count() })
       .from(ownerProductRegistrations)
@@ -873,14 +891,21 @@ export class BusinessService {
           isNull(ownerProductRegistrations.deletedAt),
           includePending
             ? undefined
-            : and(eq(ownerProductRegistrations.status, "ACTIVE"), eq(ownerProductRegistrations.approvalStatus, "APPROVED")),
+            : and(
+                eq(ownerProductRegistrations.status, "ACTIVE"),
+                eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
+              ),
         ),
       );
 
     return productCount;
   }
 
-  private async fetchOwnedProducts(businessId: number) {
+  private async fetchOwnedProducts(businessId: number, kind?: string) {
+    if (kind === "SUPPLIER") {
+      return this.fetchOwnedSupplierCatalog(businessId);
+    }
+
     const rows = await this.db.instance
       .select({
         id: ownerProductRegistrations.id,
@@ -913,7 +938,72 @@ export class BusinessService {
       cityName: row.cityName,
       coverImage: covers.get(row.id)?.filePath ?? null,
       createdAt: row.createdAt,
+      kind: "OWNER_PRODUCT" as const,
+      priceOnRequest: false as const,
     }));
+  }
+
+  private async fetchOwnedSupplierCatalog(businessId: number) {
+    const rows = await this.db.instance
+      .select({
+        id: supplierProducts.id,
+        title: supplierProducts.title,
+        unit: supplierProducts.unit,
+        capacityAmount: supplierProducts.capacityAmount,
+        capacityUnit: supplierProducts.capacityUnit,
+        capacityPeriod: supplierProducts.capacityPeriod,
+        status: supplierProducts.status,
+        createdAt: supplierProducts.createdAt,
+      })
+      .from(supplierProducts)
+      .where(and(eq(supplierProducts.businessId, businessId), isNull(supplierProducts.deletedAt)))
+      .orderBy(desc(supplierProducts.updatedAt))
+      .limit(50);
+
+    const covers = await this.fetchSupplierProductCoverMap(rows.map((row) => row.id));
+
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      price: null as string | null,
+      isNegotiable: true,
+      status: row.status,
+      approvalStatus: "APPROVED" as const,
+      cityName: null as string | null,
+      coverImage: covers.get(row.id) ?? null,
+      createdAt: row.createdAt,
+      unit: row.unit,
+      capacityAmount: row.capacityAmount,
+      capacityUnit: row.capacityUnit,
+      capacityPeriod: row.capacityPeriod,
+      kind: "SUPPLIER_CATALOG" as const,
+      priceOnRequest: true as const,
+    }));
+  }
+
+  private async fetchSupplierProductCoverMap(productIds: number[]) {
+    const map = new Map<number, string | null>();
+    if (!productIds.length) return map;
+
+    const rows = await this.db.instance
+      .select({
+        supplierProductId: supplierProductMedia.supplierProductId,
+        filePath: supplierProductMedia.filePath,
+        sortOrder: supplierProductMedia.sortOrder,
+      })
+      .from(supplierProductMedia)
+      .where(
+        and(inArray(supplierProductMedia.supplierProductId, productIds), isNull(supplierProductMedia.deletedAt)),
+      )
+      .orderBy(asc(supplierProductMedia.sortOrder), asc(supplierProductMedia.id));
+
+    for (const row of rows) {
+      if (!map.has(row.supplierProductId)) {
+        map.set(row.supplierProductId, toPublicStoragePath(row.filePath) ?? row.filePath);
+      }
+    }
+
+    return map;
   }
 
   private async fetchLocationNames(provinceId: number | null, cityId: number | null) {
@@ -932,10 +1022,7 @@ export class BusinessService {
     };
   }
 
-  private async fetchProductsPreview(
-    businesses: Array<{ id: number; ownerUserId: number }>,
-    itemsLimit = 4,
-  ) {
+  private async fetchProductsPreview(businesses: Array<{ id: number; ownerUserId: number }>, itemsLimit = 4) {
     const map = new Map<
       number,
       {
@@ -943,71 +1030,69 @@ export class BusinessService {
         items: Array<{
           id: number;
           title: string;
-          price: string;
+          price: string | null;
           isNegotiable?: boolean;
           coverImage?: string | null;
           cityName?: string | null;
+          kind?: "SUPPLIER_CATALOG" | "OWNER_PRODUCT";
+          priceOnRequest?: boolean;
+          unit?: string | null;
+          capacityAmount?: string | null;
+          capacityUnit?: string | null;
+          capacityPeriod?: string | null;
         }>;
       }
     >();
 
     if (!businesses.length) return map;
 
-    const ownerIds = [...new Set(businesses.map((business) => business.ownerUserId))];
-    const businessesByOwner = new Map<number, number[]>();
-    for (const business of businesses) {
-      const list = businessesByOwner.get(business.ownerUserId) ?? [];
-      list.push(business.id);
-      businessesByOwner.set(business.ownerUserId, list);
-    }
-
-    const rows = await this.db.instance
+    const businessIds = businesses.map((business) => business.id);
+    const catalogRows = await this.db.instance
       .select({
-        id: ownerProductRegistrations.id,
-        userId: ownerProductRegistrations.userId,
-        title: ownerProductRegistrations.title,
-        price: ownerProductRegistrations.price,
-        isNegotiable: ownerProductRegistrations.isNegotiable,
-        cityName: cities.name,
+        id: supplierProducts.id,
+        businessId: supplierProducts.businessId,
+        title: supplierProducts.title,
+        unit: supplierProducts.unit,
+        capacityAmount: supplierProducts.capacityAmount,
+        capacityUnit: supplierProducts.capacityUnit,
+        capacityPeriod: supplierProducts.capacityPeriod,
       })
-      .from(ownerProductRegistrations)
-      .leftJoin(cities, eq(ownerProductRegistrations.cityId, cities.id))
+      .from(supplierProducts)
       .where(
         and(
-          inArray(ownerProductRegistrations.userId, ownerIds),
-          eq(ownerProductRegistrations.status, "ACTIVE"),
-          eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
-          isNull(ownerProductRegistrations.deletedAt),
-          or(isNull(ownerProductRegistrations.publishedAt), lte(ownerProductRegistrations.publishedAt, new Date())),
+          inArray(supplierProducts.businessId, businessIds),
+          eq(supplierProducts.status, "ACTIVE"),
+          isNull(supplierProducts.deletedAt),
         ),
       )
-      .orderBy(desc(ownerProductRegistrations.publishedAt));
+      .orderBy(desc(supplierProducts.publishedAt), desc(supplierProducts.id));
 
-    const covers = await fetchOwnerProductCoverMap(
-      this.db.instance,
-      rows.map((row) => row.id),
-    );
+    const covers = await this.fetchSupplierProductCoverMap(catalogRows.map((row) => row.id));
 
-    for (const row of rows) {
-      const targetBusinessIds = businessesByOwner.get(row.userId) ?? [];
-      for (const businessId of targetBusinessIds) {
-        const entry = map.get(businessId) ?? { count: 0, items: [] };
-        entry.count += 1;
-        if (entry.items.length < itemsLimit) {
-          const cover = covers.get(row.id);
-          entry.items.push({
-            id: row.id,
-            title: row.title ?? "بدون عنوان",
-            price: row.price,
-            isNegotiable: Boolean(row.isNegotiable),
-            coverImage: cover?.filePath ?? null,
-            cityName: row.cityName ?? null,
-          });
-        }
-        map.set(businessId, entry);
+    for (const row of catalogRows) {
+      const entry = map.get(row.businessId) ?? { count: 0, items: [] };
+      entry.count += 1;
+      if (entry.items.length < itemsLimit) {
+        entry.items.push({
+          id: row.id,
+          title: row.title,
+          price: null,
+          isNegotiable: true,
+          coverImage: covers.get(row.id) ?? null,
+          cityName: null,
+          kind: "SUPPLIER_CATALOG",
+          priceOnRequest: true,
+          unit: row.unit,
+          capacityAmount: row.capacityAmount,
+          capacityUnit: row.capacityUnit,
+          capacityPeriod: row.capacityPeriod,
+        });
       }
+      map.set(row.businessId, entry);
     }
 
+    // Supplier directory must not fall back to priced owner harvest products.
+    // Catalog items live in supplier_products only.
     return map;
   }
 
@@ -1127,9 +1212,7 @@ export class BusinessService {
     }
 
     const averageScore =
-      scored.length > 0
-        ? Math.round((scored.reduce((sum, r) => sum + (r.score ?? 0), 0) / scored.length) * 10) / 10
-        : null;
+      scored.length > 0 ? Math.round((scored.reduce((sum, r) => sum + (r.score ?? 0), 0) / scored.length) * 10) / 10 : null;
 
     return {
       reviews,
@@ -1141,13 +1224,7 @@ export class BusinessService {
     const [business] = await this.db.instance
       .select({ id: businessProfiles.id, ownerUserId: businessProfiles.ownerUserId })
       .from(businessProfiles)
-      .where(
-        and(
-          eq(businessProfiles.id, businessId),
-          eq(businessProfiles.status, "ACTIVE"),
-          isNull(businessProfiles.deletedAt),
-        ),
-      )
+      .where(and(eq(businessProfiles.id, businessId), eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt)))
       .limit(1);
 
     if (!business) throw new AppError("کسب‌وکار یافت نشد.", 404);

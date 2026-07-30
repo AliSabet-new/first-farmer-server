@@ -109,6 +109,7 @@ export class AdminMarketplaceRequestService {
         id: marketplaceProposals.id,
         requestId: marketplaceProposals.requestId,
         businessId: marketplaceProposals.businessId,
+        supplierProductId: marketplaceProposals.supplierProductId,
         price: marketplaceProposals.price,
         message: marketplaceProposals.message,
         deliveryDays: marketplaceProposals.deliveryDays,

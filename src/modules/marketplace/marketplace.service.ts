@@ -9,12 +9,14 @@ import {
   marketplaceProposals,
   marketplaceRequests,
   provinces,
+  supplierProducts,
   users,
 } from "@/config";
 import { ErrorDefinitions, parseStringArray, toDecimalString, toPublicStoragePath } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { businessServiceInstance } from "@modules/business";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
+import { supplierProductServiceInstance } from "@modules/supplier-product";
 import {
   computeRemainingMarketplaceQuantity,
   fetchAcceptedMarketplaceQuantitiesByRequestId,
@@ -370,6 +372,33 @@ export class MarketplaceService {
       throw new AppError("مقدار پیشنهاد از مقدار باقی‌مانده درخواست بیشتر است.", 400);
     }
 
+    let supplierProduct: Awaited<
+      ReturnType<typeof supplierProductServiceInstance.assertOwnedActiveProduct>
+    > | null = null;
+
+    if (data.supplierProductId != null) {
+      supplierProduct = await supplierProductServiceInstance.assertOwnedActiveProduct(
+        business.id,
+        data.supplierProductId,
+      );
+
+      if (
+        supplierProduct.minOrderQty != null &&
+        Number(supplierProduct.minOrderQty) > 0 &&
+        data.availableQty < Number(supplierProduct.minOrderQty)
+      ) {
+        throw new AppError("مقدار پیشنهاد کمتر از حداقل سفارش این محصول است.", 400);
+      }
+
+      if (
+        supplierProduct.capacityAmount != null &&
+        Number(supplierProduct.capacityAmount) > 0 &&
+        data.availableQty > Number(supplierProduct.capacityAmount)
+      ) {
+        throw new AppError("مقدار پیشنهاد از ظرفیت اعلام‌شده این محصول بیشتر است.", 400);
+      }
+    }
+
     const [existing] = await this.db.instance
       .select({ id: marketplaceProposals.id })
       .from(marketplaceProposals)
@@ -387,6 +416,7 @@ export class MarketplaceService {
       .values({
         requestId,
         businessId: business.id,
+        supplierProductId: supplierProduct?.id ?? null,
         price: toDecimalString(data.price)!,
         message: data.message ?? null,
         deliveryDays: data.deliveryDays ?? null,
@@ -398,9 +428,16 @@ export class MarketplaceService {
     void notificationServiceInstance.createForUser(request.requesterUserId, {
       type: "MARKETPLACE_PROPOSAL",
       title: "پیشنهاد قیمت جدید",
-      message: `برای درخواست «${request.title}» یک پیشنهاد قیمت ثبت شد.`,
+      message: supplierProduct
+        ? `برای درخواست «${request.title}» پیشنهاد روی محصول «${supplierProduct.title}» ثبت شد.`
+        : `برای درخواست «${request.title}» یک پیشنهاد قیمت ثبت شد.`,
       actionUrl: `/profile/requests/${requestId}`,
-      metadata: { requestId, proposalId: inserted.id, businessId: business.id },
+      metadata: {
+        requestId,
+        proposalId: inserted.id,
+        businessId: business.id,
+        supplierProductId: supplierProduct?.id ?? null,
+      },
     });
 
     return this.findProposalById(inserted.id);
@@ -419,6 +456,7 @@ export class MarketplaceService {
         id: marketplaceProposals.id,
         requestId: marketplaceProposals.requestId,
         businessId: marketplaceProposals.businessId,
+        supplierProductId: marketplaceProposals.supplierProductId,
         price: marketplaceProposals.price,
         message: marketplaceProposals.message,
         deliveryDays: marketplaceProposals.deliveryDays,
@@ -447,10 +485,30 @@ export class MarketplaceService {
       throw new AppError(...ErrorDefinitions.Http.Forbidden);
     }
 
+    const supplierProductIds = rows
+      .map((row) => row.supplierProductId)
+      .filter((id): id is number => typeof id === "number" && id > 0);
+
+    const supplierProductMap = new Map<number, { id: number; title: string; unit: string | null }>();
+    if (supplierProductIds.length) {
+      const productRows = await this.db.instance
+        .select({
+          id: supplierProducts.id,
+          title: supplierProducts.title,
+          unit: supplierProducts.unit,
+        })
+        .from(supplierProducts)
+        .where(inArray(supplierProducts.id, supplierProductIds));
+      for (const product of productRows) {
+        supplierProductMap.set(product.id, product);
+      }
+    }
+
     return rows.map((row) => ({
       id: row.id,
       requestId: row.requestId,
       businessId: row.businessId,
+      supplierProductId: row.supplierProductId,
       price: row.price,
       message: row.message,
       deliveryDays: row.deliveryDays,
@@ -462,6 +520,9 @@ export class MarketplaceService {
         name: row.businessName,
         slug: row.businessSlug,
       },
+      supplierProduct: row.supplierProductId
+        ? supplierProductMap.get(row.supplierProductId) ?? null
+        : null,
     }));
   }
 

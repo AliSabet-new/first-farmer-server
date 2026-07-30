@@ -176,6 +176,13 @@
       "when": 1784521000000,
       "tag": "0024_marketplace_meydan_flow",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "5",
+      "when": 1784522000000,
+      "tag": "0025_supplier_product_catalog",
+      "breakpoints": true
     }
   ]
 }

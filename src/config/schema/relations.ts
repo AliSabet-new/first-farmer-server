@@ -8,6 +8,7 @@ import {
   businessTypeMembers,
   businessTypes,
   catalogProducts,
+  categories,
   cities,
   classifiedListings,
   eventMedia,
@@ -32,6 +33,8 @@ import {
   priceCommodities,
   priceCommodityVariants,
   productOffers,
+  supplierProductMedia,
+  supplierProducts,
   products,
   provinces,
   supplierApplications,
@@ -187,6 +190,7 @@ export const businessTypesRelations = relations(businessTypes, ({ many }) => ({
 export const businessProfilesRelations = relations(businessProfiles, ({ one, many }) => ({
   owner: one(users, { fields: [businessProfiles.ownerUserId], references: [users.id] }),
   types: many(businessTypeMembers),
+  supplierProducts: many(supplierProducts),
   productOffers: many(productOffers),
   equipmentOfferings: many(businessEquipmentOfferings),
   proposals: many(marketplaceProposals),
@@ -218,9 +222,38 @@ export const supplierApplicationsRelations = relations(supplierApplications, ({ 
   }),
 }));
 
+export const categoriesRelations = relations(categories, ({ many }) => ({
+  supplierProducts: many(supplierProducts),
+}));
+
 export const catalogProductsRelations = relations(catalogProducts, ({ many }) => ({
+  supplierProducts: many(supplierProducts),
   offers: many(productOffers),
   requests: many(marketplaceRequests),
+}));
+
+export const supplierProductsRelations = relations(supplierProducts, ({ one, many }) => ({
+  business: one(businessProfiles, {
+    fields: [supplierProducts.businessId],
+    references: [businessProfiles.id],
+  }),
+  category: one(categories, {
+    fields: [supplierProducts.categoryId],
+    references: [categories.id],
+  }),
+  catalogProduct: one(catalogProducts, {
+    fields: [supplierProducts.catalogProductId],
+    references: [catalogProducts.id],
+  }),
+  media: many(supplierProductMedia),
+  proposals: many(marketplaceProposals),
+}));
+
+export const supplierProductMediaRelations = relations(supplierProductMedia, ({ one }) => ({
+  supplierProduct: one(supplierProducts, {
+    fields: [supplierProductMedia.supplierProductId],
+    references: [supplierProducts.id],
+  }),
 }));
 
 export const productOffersRelations = relations(productOffers, ({ one }) => ({
@@ -259,6 +292,10 @@ export const marketplaceProposalsRelations = relations(marketplaceProposals, ({ 
   business: one(businessProfiles, {
     fields: [marketplaceProposals.businessId],
     references: [businessProfiles.id],
+  }),
+  supplierProduct: one(supplierProducts, {
+    fields: [marketplaceProposals.supplierProductId],
+    references: [supplierProducts.id],
   }),
 }));
 
