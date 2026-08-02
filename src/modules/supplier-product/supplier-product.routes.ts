@@ -5,6 +5,7 @@ import { authMiddlewareInstance, validate } from "@/core";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { supplierProductControllerInstance } from "@modules/supplier-product/supplier-product.controller";
+import { ListingVisibilitySchema } from "@modules/listing/listing-feed.dto";
 import {
   CreateSupplierProductSchema,
   ListMineSupplierProductsQuerySchema,
@@ -40,6 +41,12 @@ router.get(
   validate({ query: MatchOwnerProductsQuerySchema }),
   supplierProductControllerInstance.listMatchingOwnerProducts,
 );
+router.get(
+  "/mine/:id",
+  authMiddlewareInstance.authenticate,
+  validate({ params: SupplierProductIdParamSchema }),
+  supplierProductControllerInstance.getMineOne,
+);
 
 router.get("/:id", validate({ params: SupplierProductIdParamSchema }), supplierProductControllerInstance.getOne);
 
@@ -51,8 +58,15 @@ router.post(
   supplierProductControllerInstance.create,
 );
 router.patch(
+  "/:id/visibility",
+  authMiddlewareInstance.authenticate,
+  validate({ params: SupplierProductIdParamSchema, body: ListingVisibilitySchema }),
+  supplierProductControllerInstance.setVisibility,
+);
+router.patch(
   "/:id",
   authMiddlewareInstance.authenticate,
+  mediaUpload,
   validate({ params: SupplierProductIdParamSchema, body: UpdateSupplierProductSchema }),
   supplierProductControllerInstance.update,
 );

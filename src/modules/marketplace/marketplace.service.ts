@@ -15,6 +15,7 @@ import {
 import { ErrorDefinitions, parseStringArray, toDecimalString, toPublicStoragePath } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { businessServiceInstance } from "@modules/business";
+import { touchBusinessLastActive } from "@modules/business/business-activity.utils";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { supplierProductServiceInstance } from "@modules/supplier-product";
 import {
@@ -424,6 +425,8 @@ export class MarketplaceService {
         status: "PENDING",
       })
       .$returningId();
+
+    await touchBusinessLastActive(this.db.instance, business.id);
 
     void notificationServiceInstance.createForUser(request.requesterUserId, {
       type: "MARKETPLACE_PROPOSAL",

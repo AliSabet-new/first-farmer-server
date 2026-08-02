@@ -21,6 +21,7 @@ import { ticketRoutes } from "@modules/ticket";
 import { platformSettingsRoutes } from "@modules/platform-settings";
 import { conversationRoutes } from "@modules/conversation";
 import { followRoutes } from "@modules/follow";
+import { businessFollowRoutes } from "@modules/business-follow";
 import { landingRoutes } from "@modules/landing";
 import { searchRoutes } from "@modules/search";
 import { landingControllerInstance } from "@modules/landing/landing.controller";
@@ -89,6 +90,7 @@ rootRouter.use("/blog", blogRoutes);
 rootRouter.use("/reports", reportRoutes);
 rootRouter.use("/saves", savedItemRoutes);
 rootRouter.use("/follows", followRoutes);
+rootRouter.use("/business-follows", businessFollowRoutes);
 rootRouter.use("/tickets", ticketRoutes);
 
 // ─── Platform settings (public config: expiry, fees, landing banners) ────────

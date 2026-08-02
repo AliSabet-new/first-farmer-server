@@ -14,6 +14,7 @@ import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import { ErrorDefinitions, patchPayload, toDecimalString, toPublicStoragePath } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { businessServiceInstance } from "@modules/business";
+import { touchBusinessLastActive } from "@modules/business/business-activity.utils";
 import { fetchOwnerProductCoverMap } from "@modules/listing/listing-media.utils";
 
 import type {
@@ -187,6 +188,7 @@ export class SupplierProductService {
         title: data.title.trim(),
         description: data.description?.trim() || null,
         unit: data.unit,
+        basePrice: toDecimalString(data.basePrice) ?? null,
         minOrderQty: toDecimalString(data.minOrderQty) ?? null,
         capacityAmount: toDecimalString(data.capacityAmount) ?? null,
         capacityUnit: data.capacityUnit ?? null,
@@ -210,10 +212,24 @@ export class SupplierProductService {
       );
     }
 
+    await touchBusinessLastActive(this.db.instance, business.id);
     return this.getOwned(inserted.id, business.id);
   }
 
-  async update(userId: number, id: number, data: UpdateSupplierProductSchemaType) {
+  async getMineOne(userId: number, id: number, businessId?: number) {
+    const business = await businessServiceInstance.getActiveSupplierBusinessForOwner(userId, businessId);
+    if (!business) {
+      throw new AppError("کسب‌وکار فعال تامین‌کننده یافت نشد.", 403);
+    }
+    return this.getOwned(id, business.id);
+  }
+
+  async update(
+    userId: number,
+    id: number,
+    data: UpdateSupplierProductSchemaType,
+    mediaPaths: string[] = [],
+  ) {
     const business = await businessServiceInstance.getActiveSupplierBusinessForOwner(
       userId,
       data.businessId,
@@ -230,31 +246,81 @@ export class SupplierProductService {
     if (data.catalogProductId !== undefined && data.catalogProductId != null) {
       await this.assertCatalogProductActive(data.catalogProductId);
     }
-    this.assertCapacityPair(data.capacityAmount, data.capacityUnit, data.capacityPeriod);
 
+    const clearCapacity = data.capacityAmount === null;
+    if (!clearCapacity) {
+      this.assertCapacityPair(data.capacityAmount, data.capacityUnit, data.capacityPeriod);
+    }
+
+    if (data.keptMediaIds !== undefined || mediaPaths.length > 0) {
+      const keptCount = data.keptMediaIds?.length ?? 0;
+      const newCount = mediaPaths.length;
+      if (keptCount + newCount < 1 || keptCount + newCount > 12) {
+        throw new AppError("تعداد تصاویر باید بین ۱ تا ۱۲ باشد.", 400);
+      }
+    }
+
+    const clearBasePrice = data.basePrice === null;
     const payload = patchPayload({
       categoryId: data.categoryId,
       catalogProductId: data.catalogProductId,
       title: data.title?.trim(),
       description: data.description === undefined ? undefined : data.description?.trim() || null,
       unit: data.unit,
-      capacityUnit: data.capacityUnit,
-      capacityPeriod: data.capacityPeriod,
+      basePrice: clearBasePrice
+        ? null
+        : data.basePrice !== undefined
+          ? toDecimalString(data.basePrice)
+          : undefined,
+      minOrderQty: data.minOrderQty !== undefined ? toDecimalString(data.minOrderQty) : undefined,
+      capacityAmount: clearCapacity
+        ? null
+        : data.capacityAmount !== undefined
+          ? toDecimalString(data.capacityAmount)
+          : undefined,
+      capacityUnit: clearCapacity ? null : data.capacityUnit,
+      capacityPeriod: clearCapacity ? null : data.capacityPeriod,
       capacityNotes: data.capacityNotes === undefined ? undefined : data.capacityNotes?.trim() || null,
       seasonalityNotes:
         data.seasonalityNotes === undefined ? undefined : data.seasonalityNotes?.trim() || null,
       packagingNotes: data.packagingNotes === undefined ? undefined : data.packagingNotes?.trim() || null,
       status: data.status,
+      publishedAt: data.status === "ACTIVE" ? new Date() : undefined,
     });
-
-    if (data.minOrderQty !== undefined) payload.minOrderQty = toDecimalString(data.minOrderQty);
-    if (data.capacityAmount !== undefined) payload.capacityAmount = toDecimalString(data.capacityAmount);
-    if (data.status === "ACTIVE") payload.publishedAt = new Date();
 
     if (Object.keys(payload).length > 0) {
       await this.db.instance.update(supplierProducts).set(payload).where(eq(supplierProducts.id, id));
     }
 
+    if (data.keptMediaIds !== undefined || mediaPaths.length > 0) {
+      await this.mergeMedia(id, data.keptMediaIds ?? [], mediaPaths);
+    }
+
+    await touchBusinessLastActive(this.db.instance, business.id);
+    return this.getOwned(id, business.id);
+  }
+
+  async setVisibility(
+    userId: number,
+    id: number,
+    status: "ACTIVE" | "INACTIVE",
+    businessId?: number,
+  ) {
+    const business = await businessServiceInstance.getActiveSupplierBusinessForOwner(userId, businessId);
+    if (!business) {
+      throw new AppError("کسب‌وکار فعال تامین‌کننده یافت نشد.", 403);
+    }
+
+    await this.getOwned(id, business.id);
+    await this.db.instance
+      .update(supplierProducts)
+      .set({
+        status,
+        publishedAt: status === "ACTIVE" ? new Date() : undefined,
+      })
+      .where(eq(supplierProducts.id, id));
+
+    await touchBusinessLastActive(this.db.instance, business.id);
     return this.getOwned(id, business.id);
   }
 
@@ -270,6 +336,7 @@ export class SupplierProductService {
       .set({ deletedAt: new Date(), status: "INACTIVE" })
       .where(eq(supplierProducts.id, id));
 
+    await touchBusinessLastActive(this.db.instance, business.id);
     return { id, deleted: true };
   }
 
@@ -302,6 +369,7 @@ export class SupplierProductService {
       })),
     );
 
+    await touchBusinessLastActive(this.db.instance, business.id);
     return this.getOwned(id, business.id);
   }
 
@@ -496,6 +564,7 @@ export class SupplierProductService {
       title: product.title,
       description: product.description,
       unit: product.unit,
+      basePrice: product.basePrice,
       minOrderQty: product.minOrderQty,
       capacityAmount: product.capacityAmount,
       capacityUnit: product.capacityUnit,
@@ -591,6 +660,57 @@ export class SupplierProductService {
   ) {
     if (amount != null && (!unit || !period)) {
       throw new AppError("برای ظرفیت، واحد و دوره زمانی الزامی است.", 400);
+    }
+  }
+
+  private async mergeMedia(productId: number, keptMediaIds: number[], newMediaPaths: string[]) {
+    const existing = await this.db.instance
+      .select({
+        id: supplierProductMedia.id,
+        filePath: supplierProductMedia.filePath,
+      })
+      .from(supplierProductMedia)
+      .where(
+        and(eq(supplierProductMedia.supplierProductId, productId), isNull(supplierProductMedia.deletedAt)),
+      )
+      .orderBy(asc(supplierProductMedia.sortOrder), asc(supplierProductMedia.id));
+
+    const keptRows = keptMediaIds.map((mediaId) => {
+      const row = existing.find((item) => item.id === mediaId);
+      if (!row) throw new AppError("تصویر انتخاب‌شده معتبر نیست.", 400);
+      return row;
+    });
+
+    const total = keptRows.length + newMediaPaths.length;
+    if (total < 1 || total > 12) {
+      throw new AppError("تعداد تصاویر باید بین ۱ تا ۱۲ باشد.", 400);
+    }
+
+    const keptSet = new Set(keptMediaIds);
+    const idsToDelete = existing.map((item) => item.id).filter((mediaId) => !keptSet.has(mediaId));
+    if (idsToDelete.length > 0) {
+      await this.db.instance
+        .update(supplierProductMedia)
+        .set({ deletedAt: new Date() })
+        .where(inArray(supplierProductMedia.id, idsToDelete));
+    }
+
+    for (let index = 0; index < keptRows.length; index += 1) {
+      await this.db.instance
+        .update(supplierProductMedia)
+        .set({ sortOrder: index })
+        .where(eq(supplierProductMedia.id, keptRows[index]!.id));
+    }
+
+    if (newMediaPaths.length > 0) {
+      await this.db.instance.insert(supplierProductMedia).values(
+        newMediaPaths.map((filePath, index) => ({
+          supplierProductId: productId,
+          filePath,
+          mediaKind: "IMAGE" as const,
+          sortOrder: keptRows.length + index,
+        })),
+      );
     }
   }
 }

@@ -4,6 +4,13 @@ import { CATEGORY_DOMAINS, STATUSES } from "@/config/schema/enums";
 
 const SORTABLE = ["createdAt", "id", "name", "sortOrder", "domain"] as const;
 
+/** FormData sends "" / "null" for cleared parent; coerce those to null. */
+const nullableParentId = z.preprocess((value) => {
+  if (value === undefined) return undefined;
+  if (value === null || value === "" || value === "null") return null;
+  return value;
+}, z.coerce.number().int().positive().nullable().optional());
+
 export const AdminCategoryListQuery = z.object({
   page: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -18,7 +25,7 @@ export const AdminCategoryListQuery = z.object({
 
 const categoryFields = {
   domain: z.enum(CATEGORY_DOMAINS),
-  parentId: z.coerce.number().int().positive().optional().nullable(),
+  parentId: nullableParentId,
   name: z.string().trim().min(1).max(150),
   slug: z.string().trim().min(1).max(150).optional(),
   status: z.enum(STATUSES).optional(),
@@ -30,7 +37,7 @@ export const AdminCategoryCreateBody = z.object(categoryFields);
 export const AdminCategoryUpdateBody = z
   .object({
     domain: z.enum(CATEGORY_DOMAINS).optional(),
-    parentId: z.coerce.number().int().positive().optional().nullable(),
+    parentId: nullableParentId,
     name: z.string().trim().min(1).max(150).optional(),
     slug: z.string().trim().min(1).max(150).optional(),
     status: z.enum(STATUSES).optional(),

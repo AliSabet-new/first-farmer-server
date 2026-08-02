@@ -183,6 +183,21 @@ export const SHARED_SPECIALTY_FIELDS: SpecialtyFieldDef[] = [
     type: "tags",
     helperText: "اختیاری — در صورت خالی بودن از محصولات مرحله اول استفاده می‌شود.",
   },
+  {
+    key: "yearsOfExperience",
+    label: "سابقه فعالیت",
+    type: "number",
+    min: 0,
+    max: 80,
+    unit: "سال",
+  },
+  {
+    key: "facilityNotes",
+    label: "امکانات و زیرساخت",
+    type: "textarea",
+    maxLength: 2000,
+    helperText: "انبار، سردخانه، ناوگان حمل و سایر امکانات.",
+  },
 ];
 
 const DOCUMENT_KIND_OPTIONS: SpecialtyFieldOption[] = [
@@ -356,7 +371,7 @@ export const buildSpecialtyFormBlueprint = (supplierRoles: unknown): {
       title: "اطلاعات تخصصی کسب‌وکار",
       description:
         "اطلاعات این بخش بر اساس زمینه فعالیت انتخاب‌شده در مرحله اول به‌صورت هوشمند نمایش داده می‌شود و به خریداران کمک می‌کند تأمین‌کننده مناسب را سریع‌تر پیدا کنند.",
-      fields: [],
+      fields: SHARED_SPECIALTY_FIELDS,
     },
     ...effective.map(
       (role): SpecialtyStep => ({
@@ -449,7 +464,6 @@ export const buildSpecialtyPrefill = (input: {
   description?: string | null;
   interestTags?: unknown;
   yearsOfExperience?: number | null;
-  capacityNotes?: string | null;
   coverageNotes?: string | null;
   specialtyProfile?: unknown;
   supplierRoles?: unknown;
@@ -485,7 +499,7 @@ export const buildSpecialtyPrefill = (input: {
         about: input.description?.trim() || "",
         mainProducts: products,
         yearsOfExperience: input.yearsOfExperience ?? undefined,
-        facilityNotes: [input.capacityNotes, input.coverageNotes].filter(Boolean).join("\n") || undefined,
+        facilityNotes: input.coverageNotes?.trim() || undefined,
       },
       byRole,
     },

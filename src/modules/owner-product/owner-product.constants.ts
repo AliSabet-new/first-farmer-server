@@ -2,6 +2,7 @@ import { ownerProductRegistrations, users } from "@/config";
 
 export const OWNER_PRODUCT_LIST_SELECT = {
   id: ownerProductRegistrations.id,
+  userId: ownerProductRegistrations.userId,
   orderCode: ownerProductRegistrations.orderCode,
   title: ownerProductRegistrations.title,
   price: ownerProductRegistrations.price,
@@ -26,7 +27,6 @@ export const OWNER_PRODUCT_LIST_SELECT = {
 
 export const OWNER_PRODUCT_DETAIL_SELECT = {
   ...OWNER_PRODUCT_LIST_SELECT,
-  userId: ownerProductRegistrations.userId,
   description: ownerProductRegistrations.description,
   phone: ownerProductRegistrations.phone,
   latitude: ownerProductRegistrations.latitude,

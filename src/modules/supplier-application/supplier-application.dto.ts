@@ -5,8 +5,6 @@ import {
   EQUIPMENT_OFFERING_KINDS,
   SUPPLIER_ACTIVITY_SCOPES,
   SUPPLIER_APPLICATION_CATEGORIES,
-  SUPPLIER_CAPACITY_PERIODS,
-  SUPPLIER_CAPACITY_UNITS,
   SUPPLIER_ROLES,
 } from "@/config/schema/enums";
 
@@ -128,13 +126,6 @@ const applicationFields = {
   equipmentCapabilities: equipmentCapabilitiesSchema,
   provinceId: positiveInt("انتخاب استان الزامی است"),
   cityId: positiveInt("انتخاب شهر الزامی است"),
-  capacityNotes: z.string().trim().max(2000).nullish(),
-  /** @deprecated Capacity belongs on supplier_products per item — kept optional for legacy clients. */
-  capacityAmount: z.coerce.number().positive().max(1_000_000_000).optional(),
-  /** @deprecated Capacity belongs on supplier_products per item. */
-  capacityUnit: z.enum(SUPPLIER_CAPACITY_UNITS).optional(),
-  /** @deprecated Capacity belongs on supplier_products per item. */
-  capacityPeriod: z.enum(SUPPLIER_CAPACITY_PERIODS).optional(),
   coverageNotes: z.string().trim().max(2000).nullish(),
   coverageProvinceIds: jsonNumberArray,
   coverageNationwide: boolish,

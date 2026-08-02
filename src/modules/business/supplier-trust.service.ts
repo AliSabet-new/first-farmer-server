@@ -79,7 +79,6 @@ export class SupplierTrustService {
       description: business.description,
       interestTags: supplierExt?.interestTags,
       yearsOfExperience: supplierExt?.yearsOfExperience ?? business.yearsOfExperience,
-      capacityNotes: supplierExt?.capacityNotes ?? business.capacityNotes,
       coverageNotes: supplierExt?.coverageNotes ?? business.coverageNotes,
       specialtyProfile: supplierExt?.specialtyProfile,
       supplierRoles,

@@ -8,6 +8,7 @@ import { buildSavedItemLiveWhere } from "@modules/saved-item/saved-item-entity.u
 
 import type { UserProfileQuerySchemaType, UserUpdateSchemaType } from "@modules/user/user.dto";
 import { followServiceInstance } from "@modules/follow/follow.service";
+import { businessFollowServiceInstance } from "@modules/business-follow/business-follow.service";
 
 export class UserService {
   constructor(private readonly db: DBService) {}
@@ -105,9 +106,10 @@ export class UserService {
         return this.profile(userId, type);
       }
 
-      const [stats, followCounts] = await Promise.all([
+      const [stats, followCounts, followingBusinessesCount] = await Promise.all([
         this.countUserListings(userId),
         followServiceInstance.countsForUser(userId),
+        businessFollowServiceInstance.followingBusinessesCount(userId),
       ]);
       const { walletId, walletBalance, vendorId, vendorName, vendorSlug, ...user } = row;
 
@@ -118,6 +120,7 @@ export class UserService {
         stats: {
           ...stats,
           ...followCounts,
+          followingBusinessesCount,
         },
       };
     } catch (error) {
@@ -144,9 +147,10 @@ export class UserService {
 
     this.checkExist(row, ErrorDefinitions.Resource.NotFound);
 
-    const [listingStats, followCounts] = await Promise.all([
+    const [listingStats, followCounts, followingBusinessesCount] = await Promise.all([
       this.countUserListings(userId),
       followServiceInstance.countsForUser(userId),
+      businessFollowServiceInstance.followingBusinessesCount(userId),
     ]);
 
     const isOwnProfile = viewerId != null && viewerId === userId;
@@ -158,6 +162,7 @@ export class UserService {
         productsCount: listingStats.productsCount,
         adsCount: listingStats.adsCount,
         ...followCounts,
+        followingBusinessesCount,
       },
       isOwnProfile,
       isFollowing,

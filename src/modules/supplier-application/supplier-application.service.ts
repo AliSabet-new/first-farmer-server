@@ -15,7 +15,6 @@ import {
   type UpdateSupplierApplicationSchemaType,
 } from "@modules/supplier-application/supplier-application.dto";
 import {
-  formatSupplierCapacityNotes,
   formatSupplierCoverageNotes,
   parseActivityScopes,
   parseIdArray,
@@ -95,7 +94,7 @@ export class SupplierApplicationService {
     const logoPath = media.logo?.path ?? null;
     const coverPath = media.cover?.path ?? null;
     const equipmentCapabilities = capabilitiesForCategory(category);
-    const derived = await this.deriveCoverageAndCapacity(data);
+    const derived = await this.deriveCoverage(data);
 
     const inserted = await this.db.instance.transaction(async (tx) => {
       const [row] = await tx
@@ -123,10 +122,6 @@ export class SupplierApplicationService {
           equipmentCapabilities,
           provinceId: data.provinceId,
           cityId: data.cityId,
-          capacityNotes: derived.capacityNotes,
-          capacityAmount: toDecimalString(data.capacityAmount) ?? null,
-          capacityUnit: data.capacityUnit ?? null,
-          capacityPeriod: data.capacityPeriod ?? null,
           coverageNotes: derived.coverageNotes,
           coverageProvinceIds: data.coverageProvinceIds ?? [],
           coverageNationwide: data.coverageNationwide ?? false,
@@ -208,10 +203,6 @@ export class SupplierApplicationService {
       (await this.resolveUserDisplayName(userId, category));
     const equipmentCapabilities = capabilitiesForCategory(category);
     const mergedForDerive = {
-      capacityAmount: data.capacityAmount ?? (current.capacityAmount != null ? Number(current.capacityAmount) : undefined),
-      capacityUnit: data.capacityUnit ?? current.capacityUnit ?? undefined,
-      capacityPeriod: data.capacityPeriod ?? current.capacityPeriod ?? undefined,
-      capacityNotes: data.capacityNotes !== undefined ? data.capacityNotes : current.capacityNotes,
       coverageProvinceIds:
         data.coverageProvinceIds ?? parseIdArray(current.coverageProvinceIds),
       coverageNationwide:
@@ -222,7 +213,7 @@ export class SupplierApplicationService {
         data.coverageExport !== undefined ? data.coverageExport : Boolean(current.coverageExport),
       coverageNotes: data.coverageNotes !== undefined ? data.coverageNotes : current.coverageNotes,
     };
-    const derived = await this.deriveCoverageAndCapacity(mergedForDerive);
+    const derived = await this.deriveCoverage(mergedForDerive);
 
     await this.db.instance.transaction(async (tx) => {
       await tx
@@ -255,13 +246,6 @@ export class SupplierApplicationService {
           equipmentCapabilities,
           provinceId: data.provinceId ?? current.provinceId,
           cityId: data.cityId ?? current.cityId,
-          capacityNotes: derived.capacityNotes,
-          capacityAmount:
-            data.capacityAmount !== undefined
-              ? (toDecimalString(data.capacityAmount) ?? null)
-              : current.capacityAmount,
-          capacityUnit: data.capacityUnit !== undefined ? data.capacityUnit : current.capacityUnit,
-          capacityPeriod: data.capacityPeriod !== undefined ? data.capacityPeriod : current.capacityPeriod,
           coverageNotes: derived.coverageNotes,
           coverageProvinceIds: data.coverageProvinceIds ?? current.coverageProvinceIds,
           coverageNationwide:
@@ -297,22 +281,12 @@ export class SupplierApplicationService {
     return this.findById(current.id);
   }
 
-  private async deriveCoverageAndCapacity(data: {
-    capacityAmount?: number | null;
-    capacityUnit?: "KG" | "TON" | null;
-    capacityPeriod?: "DAY" | "WEEK" | "MONTH" | "YEAR" | null;
-    capacityNotes?: string | null;
+  private async deriveCoverage(data: {
     coverageProvinceIds?: number[];
     coverageNationwide?: boolean;
     coverageExport?: boolean;
     coverageNotes?: string | null;
   }) {
-    const structuredCapacity = formatSupplierCapacityNotes({
-      amount: data.capacityAmount,
-      unit: data.capacityUnit,
-      period: data.capacityPeriod,
-    });
-
     const provinceIds = data.coverageProvinceIds ?? [];
     let provinceNames: string[] = [];
     if (provinceIds.length > 0) {
@@ -330,7 +304,6 @@ export class SupplierApplicationService {
     });
 
     return {
-      capacityNotes: structuredCapacity ?? data.capacityNotes ?? null,
       coverageNotes: structuredCoverage ?? data.coverageNotes ?? null,
     };
   }
@@ -379,7 +352,6 @@ export class SupplierApplicationService {
     coverageProvinceIds?: unknown;
     coverageNationwide?: unknown;
     coverageExport?: unknown;
-    capacityAmount?: unknown;
     galleryPaths?: unknown;
     logoPath?: string | null;
     coverPath?: string | null;
@@ -406,7 +378,6 @@ export class SupplierApplicationService {
       coverageProvinceIds: parseIdArray(row.coverageProvinceIds),
       coverageNationwide: Boolean(row.coverageNationwide),
       coverageExport: Boolean(row.coverageExport),
-      capacityAmount: row.capacityAmount != null ? Number(row.capacityAmount) : null,
       equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(row.equipmentCapabilities).filter(
         (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
       ),

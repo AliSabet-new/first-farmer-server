@@ -1,6 +1,7 @@
 import { FileHelpers, fileHelpers } from "@/common";
 import { ApiResponse, catchAsync } from "@/core";
 
+import type { ListingVisibilitySchemaType } from "@modules/listing/listing-feed.dto";
 import type {
   CreateSupplierProductSchemaType,
   ListMineSupplierProductsQuerySchemaType,
@@ -34,6 +35,12 @@ export class SupplierProductController {
     res.json(ApiResponse.success(data));
   });
 
+  getMineOne = catchAsync(async (req, res) => {
+    const businessId = req.query.businessId ? Number(req.query.businessId) : undefined;
+    const data = await this.service.getMineOne(req.userId!, Number(req.params.id), businessId);
+    res.json(ApiResponse.success(data));
+  });
+
   create = catchAsync<CreateSupplierProductSchemaType>(async (req, res) => {
     const mediaPaths = this.files.getFilesByField(req, "media").map((file) => file.path);
     const data = await this.service.create(req.userId!, req.body, mediaPaths);
@@ -41,8 +48,25 @@ export class SupplierProductController {
   });
 
   update = catchAsync<UpdateSupplierProductSchemaType>(async (req, res) => {
-    const data = await this.service.update(req.userId!, Number(req.params.id), req.body);
+    const mediaPaths = this.files.getFilesByField(req, "media").map((file) => file.path);
+    const data = await this.service.update(req.userId!, Number(req.params.id), req.body, mediaPaths);
     res.json(ApiResponse.success(data, "محصول ویترین به‌روزرسانی شد"));
+  });
+
+  setVisibility = catchAsync<ListingVisibilitySchemaType>(async (req, res) => {
+    const businessId = req.query.businessId ? Number(req.query.businessId) : undefined;
+    const data = await this.service.setVisibility(
+      req.userId!,
+      Number(req.params.id),
+      req.body.status,
+      businessId,
+    );
+    res.json(
+      ApiResponse.success(
+        data,
+        req.body.status === "ACTIVE" ? "محصول ویترین فعال شد" : "محصول ویترین غیرفعال شد",
+      ),
+    );
   });
 
   remove = catchAsync(async (req, res) => {

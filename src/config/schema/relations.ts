@@ -4,6 +4,8 @@ import {
   articles,
   anonymousSessions,
   businessEquipmentOfferings,
+  businessCoworkers,
+  businessFollows,
   businessProfiles,
   businessTypeMembers,
   businessTypes,
@@ -54,6 +56,7 @@ export const usersRelations = relations(users, ({ many, one }) => ({
   wallets: many(wallets),
   legacyIds: many(userLegacyIds),
   businessProfiles: many(businessProfiles),
+  businessFollows: many(businessFollows),
   supplierApplications: many(supplierApplications),
 }));
 
@@ -194,6 +197,26 @@ export const businessProfilesRelations = relations(businessProfiles, ({ one, man
   productOffers: many(productOffers),
   equipmentOfferings: many(businessEquipmentOfferings),
   proposals: many(marketplaceProposals),
+  followers: many(businessFollows),
+  coworkers: many(businessCoworkers),
+}));
+
+export const businessFollowsRelations = relations(businessFollows, ({ one }) => ({
+  follower: one(users, {
+    fields: [businessFollows.followerId],
+    references: [users.id],
+  }),
+  business: one(businessProfiles, {
+    fields: [businessFollows.businessId],
+    references: [businessProfiles.id],
+  }),
+}));
+
+export const businessCoworkersRelations = relations(businessCoworkers, ({ one }) => ({
+  business: one(businessProfiles, {
+    fields: [businessCoworkers.businessId],
+    references: [businessProfiles.id],
+  }),
 }));
 
 export const businessEquipmentOfferingsRelations = relations(businessEquipmentOfferings, ({ one }) => ({

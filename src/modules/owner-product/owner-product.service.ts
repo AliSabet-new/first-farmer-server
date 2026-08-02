@@ -41,6 +41,7 @@ import {
 } from "@modules/listing/listing-feed.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import { businessServiceInstance } from "@modules/business";
+import { fetchSellerBadgesByUserIds, fetchSellerBusinessByUserIds } from "@modules/business/seller-badge.utils";
 
 export class OwnerProductService {
   constructor(
@@ -760,11 +761,16 @@ export class OwnerProductService {
     return query.orderBy(desc(ownerProductRegistrations.publishedAt), desc(ownerProductRegistrations.id));
   }
 
-  private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null }>(rows: T[]) {
+  private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null; userId?: number | null }>(
+    rows: T[],
+  ) {
     const categoryIds = [...new Set(rows.map((row) => row.categoryId).filter((id): id is number => id != null))];
     const registrationIds = rows.map((row) => row.id);
+    const ownerIds = rows
+      .map((row) => row.userId)
+      .filter((id): id is number => id != null && Number.isInteger(id) && id > 0);
 
-    const [covers, labels, hasVideoSet, imageCountMap, categoryRows] = await Promise.all([
+    const [covers, labels, hasVideoSet, imageCountMap, categoryRows, sellerBadgesByUser] = await Promise.all([
       fetchOwnerProductCoverMap(this.db.instance, registrationIds),
       this.location.getLabelsByCityIds(
         this.db.instance,
@@ -778,6 +784,7 @@ export class OwnerProductService {
             .from(categories)
             .where(inArray(categories.id, categoryIds))
         : Promise.resolve([]),
+      fetchSellerBadgesByUserIds(this.db.instance, ownerIds),
     ]);
 
     const categoryNameById = new Map(categoryRows.map((row) => [row.id, row.name]));
@@ -785,6 +792,7 @@ export class OwnerProductService {
     return rows.map((row) => {
       const cover = covers.get(row.id);
       const location = row.cityId != null ? labels.get(row.cityId) : undefined;
+      const sellerBadges = row.userId != null ? (sellerBadgesByUser.get(row.userId) ?? []) : [];
       return enrichListingPromotion({
         ...row,
         coverImage: cover?.filePath ?? null,
@@ -794,15 +802,19 @@ export class OwnerProductService {
         hasVideo: hasVideoSet.has(row.id),
         imageCount: imageCountMap.get(row.id) ?? 0,
         categoryName: row.categoryId != null ? (categoryNameById.get(row.categoryId) ?? null) : null,
+        sellerBadges,
       });
     });
   }
 
   private async packDetail(row: NonNullable<Awaited<ReturnType<typeof this.findRowById>>>) {
-    const [media, labels, video] = await Promise.all([
+    const [media, labels, video, sellerBusinessByUser] = await Promise.all([
       fetchOwnerProductMediaList(this.db.instance, row.id),
       this.location.getLabelsByCityIds(this.db.instance, row.cityId != null ? [row.cityId] : []),
       videoServiceInstance.getForEntity("OWNER_PRODUCT", row.id),
+      row.userId != null
+        ? fetchSellerBusinessByUserIds(this.db.instance, [row.userId])
+        : Promise.resolve(new Map()),
     ]);
 
     const location = row.cityId != null ? labels.get(row.cityId) : undefined;
@@ -815,6 +827,8 @@ export class OwnerProductService {
     };
 
     const { ownerFirstName, ownerLastName, ownerAvatar, ownerIsVerified, ...rest } = ownerRow;
+    const sellerBusiness = rest.userId != null ? (sellerBusinessByUser.get(rest.userId) ?? null) : null;
+    const sellerBadges = sellerBusiness?.badges ?? [];
 
     return {
       ...rest,
@@ -824,6 +838,8 @@ export class OwnerProductService {
       provinceName: location?.provinceName ?? null,
       provinceId: location?.provinceId ?? null,
       locationLabel: location?.label ?? null,
+      sellerBadges,
+      sellerBusiness,
       owner:
         rest.userId != null
           ? {
@@ -833,6 +849,7 @@ export class OwnerProductService {
               avatar: ownerAvatar ?? null,
               isVerified: Boolean(ownerIsVerified),
               responseStatus: ownerRow.sellerResponseStatus ?? null,
+              sellerBadges,
             }
           : null,
     };

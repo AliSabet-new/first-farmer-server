@@ -8,6 +8,16 @@ import {
   supplierTrustUpload,
 } from "@modules/business/business.controller";
 import {
+  businessCoworkerAvatarUpload,
+  businessCoworkerControllerInstance,
+} from "@modules/business-coworker/business-coworker.controller";
+import {
+  BusinessCoworkerBusinessIdParamSchema,
+  BusinessCoworkerIdParamSchema,
+  CreateBusinessCoworkerSchema,
+  UpdateBusinessCoworkerSchema,
+} from "@modules/business-coworker/business-coworker.dto";
+import {
   BusinessIdParamSchema,
   BusinessPublicListQuerySchema,
   BusinessSlugParamSchema,
@@ -80,7 +90,44 @@ router.post(
   businessControllerInstance.createReview,
 );
 
+router.get(
+  "/:id/coworkers",
+  validate({ params: BusinessCoworkerBusinessIdParamSchema }),
+  businessCoworkerControllerInstance.listPublic,
+);
+router.get(
+  "/me/:id/coworkers",
+  authMiddlewareInstance.authenticate,
+  validate({ params: BusinessCoworkerBusinessIdParamSchema }),
+  businessCoworkerControllerInstance.listMine,
+);
+router.post(
+  "/me/:id/coworkers",
+  authMiddlewareInstance.authenticate,
+  businessCoworkerAvatarUpload,
+  validate({ params: BusinessCoworkerBusinessIdParamSchema, body: CreateBusinessCoworkerSchema }),
+  businessCoworkerControllerInstance.create,
+);
+router.patch(
+  "/me/:id/coworkers/:coworkerId",
+  authMiddlewareInstance.authenticate,
+  businessCoworkerAvatarUpload,
+  validate({ params: BusinessCoworkerIdParamSchema, body: UpdateBusinessCoworkerSchema }),
+  businessCoworkerControllerInstance.update,
+);
+router.delete(
+  "/me/:id/coworkers/:coworkerId",
+  authMiddlewareInstance.authenticate,
+  validate({ params: BusinessCoworkerIdParamSchema }),
+  businessCoworkerControllerInstance.remove,
+);
+
 router.get("/", validate({ query: BusinessPublicListQuerySchema }), businessControllerInstance.listPublic);
-router.get("/:slug", validate({ params: BusinessSlugParamSchema }), businessControllerInstance.getPublicBySlug);
+router.get(
+  "/:slug",
+  authMiddlewareInstance.optionalAuth,
+  validate({ params: BusinessSlugParamSchema }),
+  businessControllerInstance.getPublicBySlug,
+);
 
 export { router as businessRoutes };

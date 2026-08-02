@@ -39,6 +39,7 @@ import {
   publishedWithinWhere,
 } from "@modules/listing/listing-feed.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import { fetchSellerBadgesByUserIds, fetchSellerBusinessByUserIds } from "@modules/business/seller-badge.utils";
 
 export class ClassifiedListingService {
   constructor(
@@ -689,11 +690,16 @@ export class ClassifiedListingService {
     return query.orderBy(desc(classifiedListings.publishedAt), desc(classifiedListings.id));
   }
 
-  private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null }>(rows: T[]) {
+  private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null; userId?: number | null }>(
+    rows: T[],
+  ) {
     const categoryIds = [...new Set(rows.map((row) => row.categoryId).filter((id): id is number => id != null))];
     const listingIds = rows.map((row) => row.id);
+    const ownerIds = rows
+      .map((row) => row.userId)
+      .filter((id): id is number => id != null && Number.isInteger(id) && id > 0);
 
-    const [covers, labels, hasVideoSet, imageCountMap, categoryRows] = await Promise.all([
+    const [covers, labels, hasVideoSet, imageCountMap, categoryRows, sellerBadgesByUser] = await Promise.all([
       fetchClassifiedCoverMap(this.db.instance, listingIds),
       this.location.getLabelsByCityIds(
         this.db.instance,
@@ -707,6 +713,7 @@ export class ClassifiedListingService {
             .from(categories)
             .where(inArray(categories.id, categoryIds))
         : Promise.resolve([]),
+      fetchSellerBadgesByUserIds(this.db.instance, ownerIds),
     ]);
 
     const categoryNameById = new Map(categoryRows.map((row) => [row.id, row.name]));
@@ -714,6 +721,7 @@ export class ClassifiedListingService {
     return rows.map((row) => {
       const cover = covers.get(row.id);
       const location = row.cityId != null ? labels.get(row.cityId) : undefined;
+      const sellerBadges = row.userId != null ? (sellerBadgesByUser.get(row.userId) ?? []) : [];
       return enrichListingPromotion({
         ...row,
         coverImage: cover?.filePath ?? null,
@@ -723,15 +731,25 @@ export class ClassifiedListingService {
         hasVideo: hasVideoSet.has(row.id),
         imageCount: imageCountMap.get(row.id) ?? 0,
         categoryName: row.categoryId != null ? (categoryNameById.get(row.categoryId) ?? null) : null,
+        sellerBadges,
       });
     });
   }
 
   private async packDetail(row: Awaited<ReturnType<typeof this.findRowById>> & object) {
-    const [media, labels, video] = await Promise.all([
+    const ownerUserId =
+      (row as { userId?: number | null }).userId != null &&
+      Number.isInteger((row as { userId?: number | null }).userId)
+        ? Number((row as { userId: number }).userId)
+        : null;
+
+    const [media, labels, video, sellerBusinessByUser] = await Promise.all([
       fetchClassifiedMediaList(this.db.instance, row.id),
       this.location.getLabelsByCityIds(this.db.instance, row.cityId != null ? [row.cityId] : []),
       videoServiceInstance.getForEntity("CLASSIFIED", row.id),
+      ownerUserId != null
+        ? fetchSellerBusinessByUserIds(this.db.instance, [ownerUserId])
+        : Promise.resolve(new Map()),
     ]);
 
     const location = row.cityId != null ? labels.get(row.cityId) : undefined;
@@ -745,6 +763,9 @@ export class ClassifiedListingService {
     };
 
     const { ownerFirstName, ownerLastName, ownerAvatar, ownerIsVerified, ...rest } = ownerRow;
+    const sellerBusiness =
+      ownerRow.userId != null ? (sellerBusinessByUser.get(ownerRow.userId) ?? null) : null;
+    const sellerBadges = sellerBusiness?.badges ?? [];
 
     return {
       ...rest,
@@ -753,6 +774,8 @@ export class ClassifiedListingService {
       cityName: location?.cityName ?? null,
       provinceName: location?.provinceName ?? null,
       locationLabel: location?.label ?? null,
+      sellerBadges,
+      sellerBusiness,
       owner:
         ownerRow.userId != null
           ? {
@@ -762,6 +785,7 @@ export class ClassifiedListingService {
               avatar: ownerAvatar ?? null,
               isVerified: Boolean(ownerIsVerified),
               responseStatus: ownerRow.sellerResponseStatus ?? null,
+              sellerBadges,
             }
           : null,
     };

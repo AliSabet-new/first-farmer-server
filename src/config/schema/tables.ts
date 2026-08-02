@@ -83,7 +83,6 @@ import {
   SUPPLIER_APPLICATION_CATEGORIES,
   SUPPLIER_ROLES,
   SUPPLIER_ACTIVITY_SCOPES,
-  SUPPLIER_CAPACITY_UNITS,
   SUPPLIER_CAPACITY_PERIODS,
   SUPPLIER_PRODUCT_STATUSES,
   SUPPLIER_TRUST_VERIFICATION_STATUSES,
@@ -1604,10 +1603,6 @@ export const supplierApplications = mysqlTable(
       onDelete: "set null",
       onUpdate: "cascade",
     }),
-    capacityNotes: text("capacity_notes"),
-    capacityAmount: decimal("capacity_amount", { precision: 14, scale: 2 }),
-    capacityUnit: mysqlEnum("capacity_unit", SUPPLIER_CAPACITY_UNITS),
-    capacityPeriod: mysqlEnum("capacity_period", SUPPLIER_CAPACITY_PERIODS),
     coverageNotes: text("coverage_notes"),
     coverageProvinceIds: json("coverage_province_ids").$type<number[]>().default([]),
     coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
@@ -1678,7 +1673,6 @@ export const businessProfiles = mysqlTable(
       onDelete: "set null",
       onUpdate: "cascade",
     }),
-    capacityNotes: text("capacity_notes"),
     coverageNotes: text("coverage_notes"),
     status: mysqlEnum("status", BUSINESS_PROFILE_STATUSES).notNull().default("ACTIVE"),
     trustLevel: tinyint("trust_level", { unsigned: true }).notNull().default(1),
@@ -1687,6 +1681,8 @@ export const businessProfiles = mysqlTable(
     promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
     promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
+    /** Last meaningful supplier activity (catalog, quote, profile update). */
+    lastActiveAt: timestamp("last_active_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
   (t) => [
@@ -1698,6 +1694,7 @@ export const businessProfiles = mysqlTable(
     index("ix_business_profiles_city").on(t.cityId),
     index("ix_business_profiles_coords").on(t.latitude, t.longitude),
     index("ix_business_profiles_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
+    index("ix_business_profiles_last_active").on(t.status, t.lastActiveAt),
     foreignKey({
       columns: [t.sourceApplicationId],
       foreignColumns: [supplierApplications.id],
@@ -1708,20 +1705,53 @@ export const businessProfiles = mysqlTable(
   ],
 );
 
+/** Co-worker farmers / partners listed by a supplier business. */
+export const businessCoworkers = mysqlTable(
+  "business_coworkers",
+  {
+    id: bigPk(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    name: varchar("name", { length: 200 }).notNull(),
+    phone: varchar("phone", { length: 20 }),
+    specialty: varchar("specialty", { length: 500 }),
+    description: text("description"),
+    avatarPath: varchar("avatar_path", { length: 512 }),
+    displayOrder: smallint("display_order", { unsigned: true }).notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [index("ix_business_coworkers_business").on(t.businessId, t.displayOrder)],
+);
+
+/** User → business store follows (separate from personal user→user follows). */
+export const businessFollows = mysqlTable(
+  "business_follows",
+  {
+    id: bigPk(),
+    followerId: bigint("follower_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    status: mysqlEnum("status", FOLLOW_STATUSES).notNull().default("FOLLOWING"),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [
+    uniqueIndex("uk_business_follows_follower_business").on(t.followerId, t.businessId),
+    index("ix_business_follows_business").on(t.businessId, t.status),
+    index("ix_business_follows_follower").on(t.followerId, t.status),
+  ],
+);
+
 /** Product-supplier–only fields (1:1 with business_profiles where kind = SUPPLIER). */
 export const businessSupplierProfiles = mysqlTable("business_supplier_profiles", {
   businessId: bigint("business_id", { mode: "number", unsigned: true })
     .primaryKey()
     .notNull()
     .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
-  /** @deprecated Move capacity to supplier_products.* per item. Keep temporarily for compatibility. */
-  capacityNotes: text("capacity_notes"),
-  /** @deprecated Move capacity to supplier_products.* per item. Keep temporarily for compatibility. */
-  capacityAmount: decimal("capacity_amount", { precision: 14, scale: 2 }),
-  /** @deprecated Move capacity to supplier_products.* per item. Keep temporarily for compatibility. */
-  capacityUnit: mysqlEnum("capacity_unit", SUPPLIER_CAPACITY_UNITS),
-  /** @deprecated Move capacity to supplier_products.* per item. Keep temporarily for compatibility. */
-  capacityPeriod: mysqlEnum("capacity_period", SUPPLIER_CAPACITY_PERIODS),
   coverageNotes: text("coverage_notes"),
   coverageProvinceIds: json("coverage_province_ids").$type<number[]>().default([]),
   coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
@@ -1860,7 +1890,8 @@ export const catalogProducts = mysqlTable(
 
 /**
  * Supplier product catalog:
- * no fixed price, no expiry, and capacity is tracked per product rather than per supplier profile.
+ * optional starting (base) price only — quotes still go through request flow.
+ * Capacity is tracked per product rather than per supplier profile.
  * Category is aligned with owner-product categories so future buy/sell suggestions can match both sides.
  */
 export const supplierProducts = mysqlTable(
@@ -1879,6 +1910,8 @@ export const supplierProducts = mysqlTable(
     title: varchar("title", { length: 255 }).notNull(),
     description: text("description"),
     unit: mysqlEnum("unit", PRICE_UNITS).notNull().default("TON"),
+    /** Optional starting price hint shown as «قیمت از». Final deal via quote. */
+    basePrice: decimal("base_price", { precision: 15, scale: 2 }),
     minOrderQty: decimal("min_order_qty", { precision: 15, scale: 2 }),
     capacityNotes: text("capacity_notes"),
     capacityAmount: decimal("capacity_amount", { precision: 15, scale: 2 }),

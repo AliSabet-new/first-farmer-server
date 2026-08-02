@@ -28,3 +28,39 @@ export function resolveApprovalStatusPatch(
   if (approvalStatus === "APPROVED") return "ACTIVE";
   return undefined;
 }
+
+/**
+ * Admin edit form sends `publishedAt: null` when the datetime field is empty.
+ * That used to skip auto-stamp (`=== undefined` only) and wipe the column, so
+ * approved listings never passed `listingVisibilityWhere` (NULL >= date is false).
+ *
+ * - Approving without an explicit date → stamp `now` when missing
+ * - Empty/null from the form when a date already exists → leave untouched
+ * - Explicit Date → use as-is (supports scheduled publish)
+ */
+export function resolvePublishedAtOnApprove(input: {
+  approvalStatus?: ApprovalStatus;
+  publishedAt?: Date | null;
+  before?: { approvalStatus: ApprovalStatus | null; publishedAt: Date | null } | null;
+}): Date | null | undefined {
+  const { approvalStatus, publishedAt, before } = input;
+
+  if (publishedAt instanceof Date && !Number.isNaN(publishedAt.getTime())) {
+    return publishedAt;
+  }
+
+  const approving = approvalStatus === "APPROVED";
+  const missingBefore = !before?.publishedAt;
+  const firstApprove = before?.approvalStatus !== "APPROVED";
+
+  if (approving && (publishedAt === undefined || publishedAt === null) && (missingBefore || firstApprove)) {
+    return new Date();
+  }
+
+  // Form cleared the field — do not wipe an existing publishedAt.
+  if (publishedAt === null && before?.publishedAt) {
+    return undefined;
+  }
+
+  return publishedAt;
+}

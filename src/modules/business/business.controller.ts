@@ -129,7 +129,7 @@ export class BusinessController {
   });
 
   getPublicBySlug = catchAsync(async (req, res) => {
-    const data = await this.service.getPublicBySlug(req.params.slug);
+    const data = await this.service.getPublicBySlug(req.params.slug, req.userId ?? null);
     res.json(ApiResponse.success(data));
   });
 

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { iranPhoneSchema } from "@/common/utils/phone";
 import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
-import { EQUIPMENT_OFFERING_KINDS } from "@/config/schema/enums";
+import { EQUIPMENT_OFFERING_KINDS, SUPPLIER_ROLES } from "@/config/schema/enums";
 
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
 
@@ -79,7 +79,6 @@ export const UpdateMyBusinessSchema = z
     equipmentCapabilities: equipmentCapabilitiesSchema,
     provinceId: positiveInt("شناسه استان نامعتبر است").optional(),
     cityId: positiveInt("شناسه شهر نامعتبر است").optional(),
-    capacityNotes: z.string().trim().max(2000).nullish(),
     coverageNotes: z.string().trim().max(2000).nullish(),
     specialtyProfile: z.record(z.string(), z.unknown()).nullish(),
     markSpecialtyComplete: z.boolean().optional(),
@@ -127,6 +126,22 @@ export const BusinessPublicListQuerySchema = PaginationQuerySchema.extend({
   provinceId: z.coerce.number().int().positive().optional(),
   cityId: z.coerce.number().int().positive().optional(),
   equipmentKind: z.enum(EQUIPMENT_OFFERING_KINDS).optional(),
+  supplierRole: z.enum(SUPPLIER_ROLES).optional(),
+  verified: z
+    .preprocess((value) => {
+      if (value === true || value === "true" || value === "1" || value === 1) return true;
+      if (value === false || value === "false" || value === "0" || value === 0 || value == null || value === "") return false;
+      return value;
+    }, z.boolean().optional())
+    .optional(),
+  hasProducts: z
+    .preprocess((value) => {
+      if (value === true || value === "true" || value === "1" || value === 1) return true;
+      if (value === false || value === "false" || value === "0" || value === 0 || value == null || value === "") return false;
+      return value;
+    }, z.boolean().optional())
+    .optional(),
+  sort: z.enum(["default", "newest", "rating", "products", "experience"]).optional().default("default"),
 });
 export type BusinessPublicListQuerySchemaType = z.infer<typeof BusinessPublicListQuerySchema>;
 

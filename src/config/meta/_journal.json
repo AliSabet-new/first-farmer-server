@@ -183,6 +183,48 @@
       "when": 1784522000000,
       "tag": "0025_supplier_product_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "5",
+      "when": 1784523000000,
+      "tag": "0026_drop_profile_capacity",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "5",
+      "when": 1784524000000,
+      "tag": "0027_business_last_active_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "5",
+      "when": 1784525000000,
+      "tag": "0028_business_follows",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "5",
+      "when": 1784526000000,
+      "tag": "0029_business_coworkers",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "5",
+      "when": 1784527000000,
+      "tag": "0030_backfill_listing_published_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "5",
+      "when": 1784528000000,
+      "tag": "0031_supplier_product_base_price",
+      "breakpoints": true
     }
   ]
 }

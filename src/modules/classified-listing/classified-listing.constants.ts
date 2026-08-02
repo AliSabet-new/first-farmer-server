@@ -2,6 +2,7 @@ import { classifiedListings, users } from "@/config";
 
 export const CLASSIFIED_LIST_SELECT = {
   id: classifiedListings.id,
+  userId: classifiedListings.userId,
   title: classifiedListings.title,
   listingType: classifiedListings.listingType,
   price: classifiedListings.price,
@@ -22,7 +23,6 @@ export const CLASSIFIED_LIST_SELECT = {
 
 export const CLASSIFIED_DETAIL_SELECT = {
   ...CLASSIFIED_LIST_SELECT,
-  userId: classifiedListings.userId,
   description: classifiedListings.description,
   latitude: classifiedListings.latitude,
   longitude: classifiedListings.longitude,

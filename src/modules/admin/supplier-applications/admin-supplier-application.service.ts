@@ -119,7 +119,6 @@ export class AdminSupplierApplicationService {
       coverageProvinceIds: parseIdArray(application.coverageProvinceIds),
       coverageNationwide: Boolean(application.coverageNationwide),
       coverageExport: Boolean(application.coverageExport),
-      capacityAmount: application.capacityAmount != null ? Number(application.capacityAmount) : null,
       equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(application.equipmentCapabilities).filter(
         (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
       ),
@@ -262,11 +261,12 @@ export class AdminSupplierApplicationService {
           equipmentCapabilities,
           provinceId: application.provinceId,
           cityId: application.cityId,
-          capacityNotes: application.capacityNotes,
           coverageNotes: application.coverageNotes,
           status: "ACTIVE",
           trustLevel: 1,
           sourceApplicationId: id,
+          lastActiveAt: new Date(),
+          publishedAt: new Date(),
         })
         .$returningId();
 
@@ -283,10 +283,6 @@ export class AdminSupplierApplicationService {
       if (kind === "SUPPLIER") {
         await tx.insert(businessSupplierProfiles).values({
           businessId: insertedProfile.id,
-          capacityNotes: application.capacityNotes ?? null,
-          capacityAmount: application.capacityAmount != null ? String(application.capacityAmount) : null,
-          capacityUnit: application.capacityUnit ?? null,
-          capacityPeriod: application.capacityPeriod ?? null,
           coverageNotes: application.coverageNotes ?? null,
           coverageProvinceIds: application.coverageProvinceIds ?? [],
           coverageNationwide: Boolean(application.coverageNationwide),

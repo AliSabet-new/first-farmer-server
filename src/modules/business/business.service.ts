@@ -27,6 +27,9 @@ import { enrichListingPromotion } from "@modules/listing-promotion/listing-promo
 import { parseActivityScopes, parseSupplierRoles } from "@modules/supplier-application/supplier-application.utils";
 import { videoServiceInstance } from "@modules/video/video.service";
 import { buildBusinessMedia } from "@modules/business/business-media.utils";
+import { touchBusinessLastActive } from "@modules/business/business-activity.utils";
+import { businessCoworkerServiceInstance } from "@modules/business-coworker/business-coworker.service";
+import { businessFollowServiceInstance } from "@modules/business-follow/business-follow.service";
 
 import type {
   BusinessPublicListQuerySchemaType,
@@ -52,11 +55,12 @@ export class BusinessService {
 
     const businesses = await Promise.all(
       profiles.map(async (row) => {
-        const [types, productCount, equipmentOfferings, video] = await Promise.all([
+        const [types, productCount, equipmentOfferings, video, followersCount] = await Promise.all([
           this.fetchBusinessTypes(row.profile.id),
           this.countBusinessProducts(row.profile.id, true, row.profile.kind),
           this.fetchEquipmentOfferingsPreview(row.profile.id),
           videoServiceInstance.getForEntity("BUSINESS", row.profile.id),
+          businessFollowServiceInstance.followersCount(row.profile.id),
         ]);
         const media = buildBusinessMedia({
           logoPath: row.profile.logoPath,
@@ -85,6 +89,7 @@ export class BusinessService {
           productCount,
           equipmentOfferings,
           equipmentCount: equipmentOfferings.length,
+          followersCount,
         };
       }),
     );
@@ -94,17 +99,19 @@ export class BusinessService {
 
   async getMineById(userId: number, businessId: number) {
     const profile = await this.findOwnedProfileById(userId, businessId, { required: true });
-    const [[types, productCount], location, products, equipmentOfferings, supplierExt, video] = await Promise.all([
-      Promise.all([
-        this.fetchBusinessTypes(profile.id),
-        this.countBusinessProducts(profile.id, true, profile.kind),
-      ]),
-      this.fetchLocationNames(profile.provinceId, profile.cityId),
-      this.fetchOwnedProducts(profile.id, profile.kind),
-      this.fetchEquipmentOfferingsPreview(profile.id),
-      this.fetchSupplierExtension(profile.id),
-      videoServiceInstance.getForEntity("BUSINESS", profile.id),
-    ]);
+    const [[types, productCount], location, products, equipmentOfferings, supplierExt, video, followersCount] =
+      await Promise.all([
+        Promise.all([
+          this.fetchBusinessTypes(profile.id),
+          this.countBusinessProducts(profile.id, true, profile.kind),
+        ]),
+        this.fetchLocationNames(profile.provinceId, profile.cityId),
+        this.fetchOwnedProducts(profile.id, profile.kind),
+        this.fetchEquipmentOfferingsPreview(profile.id),
+        this.fetchSupplierExtension(profile.id),
+        videoServiceInstance.getForEntity("BUSINESS", profile.id),
+        businessFollowServiceInstance.followersCount(profile.id),
+      ]);
 
     const media = buildBusinessMedia({
       logoPath: profile.logoPath,
@@ -123,7 +130,6 @@ export class BusinessService {
         (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
       ),
       interestTags: parseStringArray(supplierExt?.interestTags),
-      capacityNotes: supplierExt?.capacityNotes ?? profile.capacityNotes,
       coverageNotes: supplierExt?.coverageNotes ?? profile.coverageNotes,
       supplierRoles: parseSupplierRoles(supplierExt?.supplierRoles),
       activityScopes: parseActivityScopes(supplierExt?.activityScopes),
@@ -146,6 +152,7 @@ export class BusinessService {
       products,
       equipmentOfferings,
       equipmentCount: equipmentOfferings.length,
+      followersCount,
     });
   }
 
@@ -198,7 +205,6 @@ export class BusinessService {
       equipmentCapabilities: data.equipmentCapabilities,
       provinceId: data.provinceId,
       cityId: data.cityId,
-      capacityNotes: data.capacityNotes,
       coverageNotes: data.coverageNotes,
       latitude: toDecimalString(data.latitude),
       longitude: toDecimalString(data.longitude),
@@ -218,7 +224,6 @@ export class BusinessService {
         (data.specialtyProfile !== undefined ||
           data.markSpecialtyComplete !== undefined ||
           data.offeredServices !== undefined ||
-          data.capacityNotes !== undefined ||
           data.coverageNotes !== undefined ||
           data.whatsappPhone !== undefined)
       ) {
@@ -226,7 +231,6 @@ export class BusinessService {
           specialtyProfile: data.specialtyProfile === null ? null : data.specialtyProfile,
           specialtyCompletedAt: data.markSpecialtyComplete ? new Date() : undefined,
           offeredServices: data.offeredServices,
-          capacityNotes: data.capacityNotes,
           coverageNotes: data.coverageNotes,
           whatsappPhone: data.whatsappPhone,
         });
@@ -241,13 +245,16 @@ export class BusinessService {
         await videoServiceInstance.unlinkFromEntity(tx, "BUSINESS", profile.id);
         await videoServiceInstance.linkToEntity(tx, userId, data.videoPublicId, "BUSINESS", profile.id);
       }
+
+      await touchBusinessLastActive(tx, profile.id);
     });
 
     return this.getMineById(userId, businessId);
   }
 
   async listPublicSuppliers(query: BusinessPublicListQuerySchemaType) {
-    const { page, limit, search, provinceId, cityId, equipmentKind } = query;
+    const { page, limit, search, provinceId, cityId, equipmentKind, supplierRole, verified, hasProducts, sort } =
+      query;
     const offset = page * limit;
 
     // Product-supplier marketplace (/suppliers) must not mix in drone/combine operators.
@@ -278,6 +285,24 @@ export class BusinessService {
       equipmentFilter,
       cityId ? eq(businessProfiles.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
+      supplierRole
+        ? sql`JSON_CONTAINS(COALESCE(${businessSupplierProfiles.supplierRoles}, JSON_ARRAY()), ${`"${supplierRole}"`})`
+        : undefined,
+      verified ? sql`${businessProfiles.trustLevel} >= 2` : undefined,
+      hasProducts
+        ? exists(
+            this.db.instance
+              .select({ one: sql`1` })
+              .from(supplierProducts)
+              .where(
+                and(
+                  eq(supplierProducts.businessId, businessProfiles.id),
+                  eq(supplierProducts.status, "ACTIVE"),
+                  isNull(supplierProducts.deletedAt),
+                ),
+              ),
+          )
+        : undefined,
       search
         ? or(
             like(users.firstName, `%${search}%`),
@@ -289,6 +314,56 @@ export class BusinessService {
         : undefined,
     );
 
+    const defaultOrder = [
+      desc(businessProfiles.trustLevel),
+      desc(
+        sql`COALESCE(${businessProfiles.lastActiveAt}, ${businessProfiles.publishedAt}, ${businessProfiles.createdAt})`,
+      ),
+      desc(businessProfiles.promotionTier),
+      desc(businessProfiles.id),
+    ] as const;
+
+    const orderBy =
+      sort === "newest"
+        ? [desc(businessProfiles.createdAt), desc(businessProfiles.id)]
+        : sort === "experience"
+          ? [
+              desc(
+                sql`COALESCE(${businessSupplierProfiles.yearsOfExperience}, ${businessProfiles.yearsOfExperience}, 0)`,
+              ),
+              desc(businessProfiles.trustLevel),
+              desc(businessProfiles.id),
+            ]
+          : sort === "rating"
+            ? [
+                desc(sql`(
+                  SELECT COALESCE(AVG(${listingReviews.score}), 0)
+                  FROM ${listingReviews}
+                  WHERE ${listingReviews.entityType} = 'BUSINESS'
+                    AND ${listingReviews.entityId} = ${businessProfiles.id}
+                    AND ${listingReviews.approvalStatus} = 'APPROVED'
+                    AND ${listingReviews.deletedAt} IS NULL
+                    AND ${listingReviews.replyToId} IS NULL
+                    AND ${listingReviews.score} IS NOT NULL
+                    AND ${listingReviews.score} > 0
+                )`),
+                desc(businessProfiles.trustLevel),
+                desc(businessProfiles.id),
+              ]
+            : sort === "products"
+              ? [
+                  desc(sql`(
+                    SELECT COUNT(*)
+                    FROM ${supplierProducts}
+                    WHERE ${supplierProducts.businessId} = ${businessProfiles.id}
+                      AND ${supplierProducts.status} = 'ACTIVE'
+                      AND ${supplierProducts.deletedAt} IS NULL
+                  )`),
+                  desc(businessProfiles.trustLevel),
+                  desc(businessProfiles.id),
+                ]
+              : defaultOrder;
+
     const baseQuery = this.db.instance
       .select({
         id: businessProfiles.id,
@@ -296,41 +371,15 @@ export class BusinessService {
         name: businessProfiles.name,
         slug: businessProfiles.slug,
         kind: businessProfiles.kind,
-        description: businessProfiles.description,
         logoPath: businessProfiles.logoPath,
-        contactPhone: businessProfiles.contactPhone,
-        contactEmail: businessProfiles.contactEmail,
-        websiteUrl: businessProfiles.websiteUrl,
-        addressLine: businessProfiles.addressLine,
-        latitude: businessProfiles.latitude,
-        longitude: businessProfiles.longitude,
-        serviceRadiusKm: businessProfiles.serviceRadiusKm,
-        offeredServices: businessProfiles.offeredServices,
         yearsOfExperience: businessProfiles.yearsOfExperience,
-        equipmentCapabilities: businessProfiles.equipmentCapabilities,
         provinceId: businessProfiles.provinceId,
         cityId: businessProfiles.cityId,
-        capacityNotes: businessProfiles.capacityNotes,
-        coverageNotes: businessProfiles.coverageNotes,
-        supplierInterestTags: businessSupplierProfiles.interestTags,
-        supplierCapacityNotes: businessSupplierProfiles.capacityNotes,
-        supplierCoverageNotes: businessSupplierProfiles.coverageNotes,
-        supplierOfferedServices: businessSupplierProfiles.offeredServices,
         supplierRoles: businessSupplierProfiles.supplierRoles,
-        coverPath: businessProfiles.coverPath,
-        galleryPaths: businessProfiles.galleryPaths,
-        status: businessProfiles.status,
         trustLevel: businessProfiles.trustLevel,
         createdAt: businessProfiles.createdAt,
-        promotionTier: businessProfiles.promotionTier,
-        promotionUntil: businessProfiles.promotionUntil,
-        promotionDiscountPercent: businessProfiles.promotionDiscountPercent,
-        publishedAt: businessProfiles.publishedAt,
         cityName: cities.name,
         provinceName: provinces.name,
-        ownerFirstName: users.firstName,
-        ownerLastName: users.lastName,
-        ownerPhone: users.phone,
         ownerAvatar: users.avatar,
         ownerIsVerified: users.isVerified,
       })
@@ -340,12 +389,7 @@ export class BusinessService {
       .leftJoin(provinces, eq(businessProfiles.provinceId, provinces.id))
       .leftJoin(businessSupplierProfiles, eq(businessSupplierProfiles.businessId, businessProfiles.id))
       .where(where)
-      .orderBy(
-        desc(businessProfiles.trustLevel),
-        desc(sql`COALESCE(${businessProfiles.publishedAt}, ${businessProfiles.createdAt})`),
-        desc(businessProfiles.promotionTier),
-        desc(businessProfiles.id),
-      )
+      .orderBy(...orderBy)
       .limit(limit)
       .offset(offset);
 
@@ -354,91 +398,68 @@ export class BusinessService {
       .from(businessProfiles)
       .innerJoin(users, eq(businessProfiles.ownerUserId, users.id))
       .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
+      .leftJoin(businessSupplierProfiles, eq(businessSupplierProfiles.businessId, businessProfiles.id))
       .where(where);
 
     const [rows, [{ total }]] = await Promise.all([baseQuery, countQuery]);
-    const businessIds = rows.map((row) => row.id);
-    const [productsByBusiness, videoByBusiness, reviewStatsByBusiness] = await Promise.all([
-      this.fetchProductsPreview(rows.map((row) => ({ id: row.id, ownerUserId: row.ownerUserId })), 6),
-      this.fetchBusinessVideos(businessIds),
-      this.fetchReviewStatsByBusinessIds(businessIds),
+    const [productsByBusiness, reviewStatsByBusiness] = await Promise.all([
+      this.fetchProductsPreview(
+        rows.map((row) => ({ id: row.id, ownerUserId: row.ownerUserId })),
+        3,
+      ),
+      this.fetchReviewStatsByBusinessIds(rows.map((row) => row.id)),
     ]);
 
     return {
       data: rows.map((row) => {
         const productsEntry = productsByBusiness.get(row.id);
         const reviewStats = reviewStatsByBusiness.get(row.id) ?? { reviewsCount: 0, averageScore: null };
-        const media = buildBusinessMedia({
-          logoPath: row.logoPath,
-          coverPath: row.coverPath,
-          galleryPaths: row.galleryPaths,
-          ownerAvatar: row.ownerAvatar,
-          video: videoByBusiness.get(row.id) ?? null,
-        });
+        const logoUrl = toPublicStoragePath(row.logoPath) ?? row.logoPath ?? null;
+        const ownerAvatarUrl = toPublicStoragePath(row.ownerAvatar) ?? row.ownerAvatar ?? null;
+        const displayLogoUrl = logoUrl || ownerAvatarUrl;
 
-        return enrichListingPromotion({
+        return {
           id: row.id,
           ownerUserId: row.ownerUserId,
           slug: row.slug,
           kind: row.kind ?? "SUPPLIER",
-          applicationCategory: row.kind ?? "SUPPLIER",
-          description: row.description,
-          contactPhone: (row.kind ?? "SUPPLIER") === "SUPPLIER" ? null : row.contactPhone,
-          contactEmail: row.contactEmail,
-          websiteUrl: row.websiteUrl,
-          addressLine: row.addressLine,
-          latitude: row.latitude != null ? Number(row.latitude) : null,
-          longitude: row.longitude != null ? Number(row.longitude) : null,
-          serviceRadiusKm: row.serviceRadiusKm != null ? Number(row.serviceRadiusKm) : null,
-          offeredServices: parseStringArray(row.supplierOfferedServices ?? row.offeredServices),
-          interestTags: parseStringArray(row.supplierInterestTags),
-          supplierRoles: parseSupplierRoles(row.supplierRoles),
-          yearsOfExperience: row.yearsOfExperience,
-          equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(row.equipmentCapabilities).filter(
-            (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
-          ),
-          provinceId: row.provinceId,
+          name: row.name,
+          logoPath: displayLogoUrl,
           cityId: row.cityId,
+          provinceId: row.provinceId,
           cityName: row.cityName,
           provinceName: row.provinceName,
-          capacityNotes: row.supplierCapacityNotes ?? row.capacityNotes,
-          coverageNotes: row.supplierCoverageNotes ?? row.coverageNotes,
-          status: row.status,
+          supplierRoles: parseSupplierRoles(row.supplierRoles),
+          yearsOfExperience: row.yearsOfExperience,
           trustLevel: row.trustLevel ?? 1,
           createdAt: row.createdAt,
-          promotionTier: row.promotionTier,
-          promotionUntil: row.promotionUntil,
-          promotionDiscountPercent: row.promotionDiscountPercent,
-          publishedAt: row.publishedAt,
-          name: row.name,
-          media,
-          logoPath: media.displayLogoUrl,
-          coverPath: media.coverUrl,
-          galleryPaths: media.galleryUrls,
-          video: media.video,
-          videoPublicId: media.videoPublicId,
-          hasVideo: media.hasVideo,
+          media: {
+            logoUrl,
+            displayLogoUrl,
+            ownerAvatarUrl,
+          },
           owner: {
             id: row.ownerUserId,
-            firstName: row.ownerFirstName,
-            lastName: row.ownerLastName,
-            phone: (row.kind ?? "SUPPLIER") === "SUPPLIER" ? null : row.ownerPhone,
             avatar: row.ownerAvatar,
             isVerified: row.ownerIsVerified,
           },
-          products: productsEntry?.items ?? [],
+          products: (productsEntry?.items ?? []).map((item) => ({
+            id: item.id,
+            title: item.title,
+            coverImage: item.coverImage ?? null,
+          })),
           productsCount: productsEntry?.count ?? 0,
           stats: {
             reviewsCount: reviewStats.reviewsCount,
             averageScore: reviewStats.averageScore,
           },
-        });
+        };
       }),
       pagination: buildPagePagination(page, limit, total),
     };
   }
 
-  async getPublicBySlug(slug: string) {
+  async getPublicBySlug(slug: string, viewerId: number | null = null) {
     const [row] = await this.db.instance
       .select({
         profile: businessProfiles,
@@ -461,16 +482,22 @@ export class BusinessService {
 
     const profile = row.profile;
 
-    const [types, productsEntry, stats, interestTags, recentReviews, equipmentOfferings, supplierExt, video] = await Promise.all([
-      this.fetchBusinessTypes(profile.id),
-      this.fetchProductsPreview([{ id: profile.id, ownerUserId: profile.ownerUserId }], 12),
-      this.fetchTrustStats(profile.id, profile.ownerUserId),
-      this.fetchInterestTags(profile.sourceApplicationId, profile.id),
-      this.fetchRecentProductReviews(profile.id, 10),
-      this.fetchEquipmentOfferingsPreview(profile.id),
-      this.fetchSupplierExtension(profile.id),
-      videoServiceInstance.getForEntity("BUSINESS", profile.id),
-    ]);
+    const [types, productsEntry, stats, interestTags, recentReviews, equipmentOfferings, supplierExt, video, followersCount, isFollowing, coworkers] =
+      await Promise.all([
+        this.fetchBusinessTypes(profile.id),
+        this.fetchProductsPreview([{ id: profile.id, ownerUserId: profile.ownerUserId }], 12),
+        this.fetchTrustStats(profile.id, profile.ownerUserId),
+        this.fetchInterestTags(profile.sourceApplicationId, profile.id),
+        this.fetchRecentProductReviews(profile.id, 10),
+        this.fetchEquipmentOfferingsPreview(profile.id),
+        this.fetchSupplierExtension(profile.id),
+        videoServiceInstance.getForEntity("BUSINESS", profile.id),
+        businessFollowServiceInstance.followersCount(profile.id),
+        viewerId != null && viewerId !== profile.ownerUserId
+          ? businessFollowServiceInstance.isFollowing(viewerId, profile.id)
+          : Promise.resolve(false),
+        businessCoworkerServiceInstance.listPublic(profile.id).catch(() => []),
+      ]);
     const productsMeta = productsEntry.get(profile.id);
     const media = buildBusinessMedia({
       logoPath: profile.logoPath,
@@ -501,10 +528,11 @@ export class BusinessService {
       supplierRoles: parseSupplierRoles(supplierExt?.supplierRoles),
       activityScopes: parseActivityScopes(supplierExt?.activityScopes),
       specialtyProfile: supplierExt?.specialtyProfile ?? null,
-      capacityNotes: supplierExt?.capacityNotes ?? profile.capacityNotes,
       coverageNotes: supplierExt?.coverageNotes ?? profile.coverageNotes,
       cityName: row.cityName,
       provinceName: row.provinceName,
+      followersCount,
+      isFollowing,
       owner: {
         id: profile.ownerUserId,
         firstName: row.ownerFirstName,
@@ -521,6 +549,7 @@ export class BusinessService {
       stats,
       interestTags,
       recentReviews,
+      coworkers,
     });
   }
 
@@ -949,6 +978,7 @@ export class BusinessService {
         id: supplierProducts.id,
         title: supplierProducts.title,
         unit: supplierProducts.unit,
+        basePrice: supplierProducts.basePrice,
         capacityAmount: supplierProducts.capacityAmount,
         capacityUnit: supplierProducts.capacityUnit,
         capacityPeriod: supplierProducts.capacityPeriod,
@@ -965,7 +995,7 @@ export class BusinessService {
     return rows.map((row) => ({
       id: row.id,
       title: row.title,
-      price: null as string | null,
+      price: row.basePrice,
       isNegotiable: true,
       status: row.status,
       approvalStatus: "APPROVED" as const,
@@ -973,6 +1003,7 @@ export class BusinessService {
       coverImage: covers.get(row.id) ?? null,
       createdAt: row.createdAt,
       unit: row.unit,
+      basePrice: row.basePrice,
       capacityAmount: row.capacityAmount,
       capacityUnit: row.capacityUnit,
       capacityPeriod: row.capacityPeriod,
@@ -1037,6 +1068,7 @@ export class BusinessService {
           kind?: "SUPPLIER_CATALOG" | "OWNER_PRODUCT";
           priceOnRequest?: boolean;
           unit?: string | null;
+          basePrice?: string | null;
           capacityAmount?: string | null;
           capacityUnit?: string | null;
           capacityPeriod?: string | null;
@@ -1053,6 +1085,7 @@ export class BusinessService {
         businessId: supplierProducts.businessId,
         title: supplierProducts.title,
         unit: supplierProducts.unit,
+        basePrice: supplierProducts.basePrice,
         capacityAmount: supplierProducts.capacityAmount,
         capacityUnit: supplierProducts.capacityUnit,
         capacityPeriod: supplierProducts.capacityPeriod,
@@ -1076,13 +1109,14 @@ export class BusinessService {
         entry.items.push({
           id: row.id,
           title: row.title,
-          price: null,
+          price: row.basePrice,
           isNegotiable: true,
           coverImage: covers.get(row.id) ?? null,
           cityName: null,
           kind: "SUPPLIER_CATALOG",
           priceOnRequest: true,
           unit: row.unit,
+          basePrice: row.basePrice,
           capacityAmount: row.capacityAmount,
           capacityUnit: row.capacityUnit,
           capacityPeriod: row.capacityPeriod,
@@ -1148,7 +1182,7 @@ export class BusinessService {
       Boolean(input.supplierExt?.specialtyProfile),
       Boolean(input.supplierExt?.specialtyCompletedAt),
       input.productCount > 0,
-      Boolean(input.profile.capacityNotes || input.supplierExt?.capacityNotes),
+      Boolean(input.supplierExt?.coverageNotes || input.profile.coverageNotes),
     ];
     const done = checks.filter(Boolean).length;
     return Math.round((done / checks.length) * 100);

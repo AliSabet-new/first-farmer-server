@@ -51,7 +51,9 @@ export function publishedWithinWhere(publishedAtCol: MySqlColumn, within?: Publi
 export function listingVisibilityWhere(publishedAtCol: MySqlColumn, visibilityDays: number, now = new Date()) {
   if (visibilityDays <= 0) return undefined;
   const visibleSince = new Date(now.getTime() - visibilityDays * MS_DAY);
-  return gte(publishedAtCol, visibleSince);
+  // NULL publishedAt must stay visible: publishableFeedWhere allows it, and older
+  // approve bugs left APPROVED rows without a stamp. Treat null as "still in window".
+  return or(isNull(publishedAtCol), gte(publishedAtCol, visibleSince));
 }
 
 export function mergeWhere(...parts: (SQL | undefined)[]) {

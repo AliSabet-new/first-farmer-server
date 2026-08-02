@@ -152,6 +152,7 @@ export const SUPPLIER_ROLES = [
   "EXPORTER",
   "BROKER",
   "PROCESSING_PLANT",
+  "LABORATORY",
   "OTHER",
 ] as const;
 

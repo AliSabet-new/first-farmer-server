@@ -22,6 +22,7 @@ import type {
 import {
   resolveApprovalRejectReasonPatch,
   resolveApprovalStatusPatch,
+  resolvePublishedAtOnApprove,
 } from "@modules/admin/listings/admin-listing-approval.utils";
 import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
 import { maybeSendAdminListingCreatedSms } from "@modules/admin/listings/admin-listing-sms.utils";
@@ -198,12 +199,11 @@ export class AdminOwnerProductService {
       data.approvalRejectReason,
     );
     const statusPatch = resolveApprovalStatusPatch(data.approvalStatus, data.status);
-
-    const shouldStampPublishedAt =
-      data.approvalStatus === "APPROVED" &&
-      data.publishedAt === undefined &&
-      before != null &&
-      (before.approvalStatus !== "APPROVED" || !before.publishedAt);
+    const publishedAtPatch = resolvePublishedAtOnApprove({
+      approvalStatus: data.approvalStatus,
+      publishedAt: data.publishedAt,
+      before,
+    });
 
     const payload = patchPayload({
       title: data.title,
@@ -245,7 +245,7 @@ export class AdminOwnerProductService {
       approvalStatus: data.approvalStatus,
       approvalRejectReason: rejectReasonPatch,
       status: statusPatch,
-      publishedAt: shouldStampPublishedAt ? new Date() : data.publishedAt,
+      publishedAt: publishedAtPatch,
     });
 
     if (Object.keys(payload).length > 0) {
