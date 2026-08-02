@@ -28,6 +28,7 @@ import {
 import type {
   CreateMarketplaceProposalSchemaType,
   CreateMarketplaceRequestSchemaType,
+  CreatePriceInquirySchemaType,
 } from "@modules/marketplace/marketplace.dto";
 
 export class MarketplaceService {
@@ -58,6 +59,7 @@ export class MarketplaceService {
       .insert(marketplaceRequests)
       .values({
         requesterUserId: userId,
+        kind: "PRODUCT",
         visibility: data.visibility,
         targetBusinessId: data.visibility === "DIRECT" ? data.targetBusinessId! : null,
         catalogProductId: data.catalogProductId ?? null,
@@ -82,6 +84,56 @@ export class MarketplaceService {
 
     const request = await this.findRequestById(inserted.id);
     void this.notifyAdminsOfNewRequest(request);
+    return this.withFulfillment(request, { proposalsCount: 0 });
+  }
+
+  /** Instant quote ask on a supplier catalog product — no admin gate. */
+  async createPriceInquiry(userId: number, data: CreatePriceInquirySchemaType) {
+    const product = await supplierProductServiceInstance.getById(data.supplierProductId, {
+      publicOnly: true,
+    });
+
+    await this.assertActiveSupplierBusiness(product.businessId);
+    await this.assertNotOwnBusiness(userId, product.businessId);
+
+    if (
+      product.minOrderQty != null &&
+      Number(product.minOrderQty) > 0 &&
+      data.quantity < Number(product.minOrderQty)
+    ) {
+      throw new AppError("مقدار کمتر از حداقل سفارش این محصول است.", 400);
+    }
+
+    const description =
+      data.description?.trim() ||
+      `قیمت محصول «${product.title}» رو می‌خواستم بدونم`;
+
+    const [inserted] = await this.db.instance
+      .insert(marketplaceRequests)
+      .values({
+        requesterUserId: userId,
+        kind: "PRICE_INQUIRY",
+        visibility: "DIRECT",
+        targetBusinessId: product.businessId,
+        supplierProductId: product.id,
+        catalogProductId: product.catalogProductId ?? null,
+        title: `استعلام قیمت: ${product.title}`,
+        productType: product.title,
+        description,
+        quantity: toDecimalString(data.quantity)!,
+        unit: product.unit ?? "TON",
+        deliveryMode: "FLEXIBLE",
+        pricePreference: "AWAITING_SUPPLIER",
+        expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+        status: "OPEN",
+        approvalStatus: "APPROVED",
+        supplierUnread: true,
+        requesterUnread: false,
+      })
+      .$returningId();
+
+    const request = await this.findRequestById(inserted.id);
+    void this.notifySuppliersOfNewRequest(request, userId);
     return this.withFulfillment(request, { proposalsCount: 0 });
   }
 
@@ -112,12 +164,21 @@ export class MarketplaceService {
     request: typeof marketplaceRequests.$inferSelect,
     requesterUserId: number,
   ) {
-    const title =
-      request.visibility === "DIRECT" ? "درخواست خرید مستقیم" : "نیازمندی جدید خریداران";
-    const message = `برای «${request.title}» درخواست خرید ثبت شد. می‌توانید پیشنهاد قیمت بدهید.`;
-    const actionUrl = `/profile/requests/${request.id}?from=business`;
+    const isInquiry = request.kind === "PRICE_INQUIRY";
+    const title = isInquiry
+      ? "استعلام قیمت جدید"
+      : request.visibility === "DIRECT"
+        ? "درخواست خرید مستقیم"
+        : "نیازمندی جدید خریداران";
+    const message = isInquiry
+      ? `برای «${request.title}» استعلام قیمت ثبت شد.`
+      : `برای «${request.title}» درخواست خرید ثبت شد. می‌توانید پیشنهاد قیمت بدهید.`;
+    const actionUrl = isInquiry
+      ? `/profile/requests/${request.id}?from=business`
+      : `/profile/requests/${request.id}?from=business`;
     const metadata = {
       requestId: request.id,
+      kind: request.kind,
       visibility: request.visibility,
       targetSupplierRoles: parseStringArray(request.targetSupplierRoles),
     };
@@ -157,19 +218,30 @@ export class MarketplaceService {
     }
   }
 
-  async listMyRequests(userId: number) {
+  async listMyRequests(userId: number, kind: "PRODUCT" | "PRICE_INQUIRY" = "PRODUCT") {
     const rows = await this.db.instance
       .select({
         request: marketplaceRequests,
         catalogName: catalogProducts.name,
         provinceName: provinces.name,
         cityName: cities.name,
+        supplierProductTitle: supplierProducts.title,
+        targetBusinessName: businessProfiles.name,
+        targetBusinessSlug: businessProfiles.slug,
       })
       .from(marketplaceRequests)
       .leftJoin(catalogProducts, eq(marketplaceRequests.catalogProductId, catalogProducts.id))
       .leftJoin(provinces, eq(marketplaceRequests.provinceId, provinces.id))
       .leftJoin(cities, eq(marketplaceRequests.cityId, cities.id))
-      .where(and(eq(marketplaceRequests.requesterUserId, userId), isNull(marketplaceRequests.deletedAt)))
+      .leftJoin(supplierProducts, eq(marketplaceRequests.supplierProductId, supplierProducts.id))
+      .leftJoin(businessProfiles, eq(marketplaceRequests.targetBusinessId, businessProfiles.id))
+      .where(
+        and(
+          eq(marketplaceRequests.requesterUserId, userId),
+          eq(marketplaceRequests.kind, kind),
+          isNull(marketplaceRequests.deletedAt),
+        ),
+      )
       .orderBy(desc(marketplaceRequests.createdAt));
 
     const requestIds = rows.map((row) => row.request.id);
@@ -207,6 +279,20 @@ export class MarketplaceService {
         catalogProduct: row.catalogName
           ? { id: row.request.catalogProductId!, name: row.catalogName }
           : null,
+        supplierProduct: row.request.supplierProductId
+          ? {
+              id: row.request.supplierProductId,
+              title: row.supplierProductTitle ?? row.request.title,
+            }
+          : null,
+        targetBusiness:
+          row.request.targetBusinessId && row.targetBusinessName
+            ? {
+                id: row.request.targetBusinessId,
+                name: row.targetBusinessName,
+                slug: row.targetBusinessSlug ?? undefined,
+              }
+            : null,
         proposalsCount: proposalCounts.get(row.request.id) ?? 0,
         acceptedQuantity,
         remainingQuantity: computeRemainingMarketplaceQuantity(row.request.quantity, acceptedQuantity),
@@ -217,10 +303,12 @@ export class MarketplaceService {
   async getRequest(userId: number, id: number) {
     const request = await this.findRequestById(id);
     await this.assertCanViewRequest(userId, request);
+    await this.markRequestRead(userId, request);
     const proposals = await this.listProposals(userId, id);
     const acceptedQuantity = await getAcceptedMarketplaceQuantity(this.db.instance, id);
+    const refreshed = await this.findRequestById(id);
     return {
-      ...request,
+      ...refreshed,
       proposals,
       proposalsCount: proposals.length,
       acceptedQuantity,
@@ -228,7 +316,7 @@ export class MarketplaceService {
     };
   }
 
-  async listIncomingRequests(userId: number) {
+  async listIncomingRequests(userId: number, kind: "PRODUCT" | "PRICE_INQUIRY" = "PRODUCT") {
     const businesses = await this.db.instance
       .select({
         id: businessProfiles.id,
@@ -259,12 +347,15 @@ export class MarketplaceService {
         request: marketplaceRequests,
         provinceName: provinces.name,
         cityName: cities.name,
+        supplierProductTitle: supplierProducts.title,
       })
       .from(marketplaceRequests)
       .leftJoin(provinces, eq(marketplaceRequests.provinceId, provinces.id))
       .leftJoin(cities, eq(marketplaceRequests.cityId, cities.id))
+      .leftJoin(supplierProducts, eq(marketplaceRequests.supplierProductId, supplierProducts.id))
       .where(
         and(
+          eq(marketplaceRequests.kind, kind),
           eq(marketplaceRequests.status, "OPEN"),
           eq(marketplaceRequests.approvalStatus, "APPROVED"),
           isNull(marketplaceRequests.deletedAt),
@@ -306,11 +397,66 @@ export class MarketplaceService {
             toPublicStoragePath(row.request.referenceImagePath) ?? row.request.referenceImagePath,
           provinceName: row.provinceName ?? null,
           cityName: row.cityName ?? null,
+          supplierProduct: row.request.supplierProductId
+            ? {
+                id: row.request.supplierProductId,
+                title: row.supplierProductTitle ?? row.request.title,
+              }
+            : null,
           acceptedQuantity,
           remainingQuantity,
         };
       })
       .filter((row) => row.remainingQuantity > 0);
+  }
+
+  async getPriceInquiryUnreadCounts(userId: number) {
+    const [buyerRow] = await this.db.instance
+      .select({ total: sql<number>`count(*)`.mapWith(Number) })
+      .from(marketplaceRequests)
+      .where(
+        and(
+          eq(marketplaceRequests.kind, "PRICE_INQUIRY"),
+          eq(marketplaceRequests.requesterUserId, userId),
+          eq(marketplaceRequests.requesterUnread, true),
+          isNull(marketplaceRequests.deletedAt),
+        ),
+      );
+
+    const businesses = await this.db.instance
+      .select({ id: businessProfiles.id })
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.ownerUserId, userId),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          eq(businessProfiles.kind, "SUPPLIER"),
+        ),
+      );
+    const businessIds = businesses.map((b) => b.id);
+
+    let supplierUnread = 0;
+    if (businessIds.length) {
+      const [sellerRow] = await this.db.instance
+        .select({ total: sql<number>`count(*)`.mapWith(Number) })
+        .from(marketplaceRequests)
+        .where(
+          and(
+            eq(marketplaceRequests.kind, "PRICE_INQUIRY"),
+            eq(marketplaceRequests.supplierUnread, true),
+            inArray(marketplaceRequests.targetBusinessId, businessIds),
+            isNull(marketplaceRequests.deletedAt),
+          ),
+        );
+      supplierUnread = sellerRow?.total ?? 0;
+    }
+
+    return {
+      buyerUnread: buyerRow?.total ?? 0,
+      supplierUnread,
+      unread: (buyerRow?.total ?? 0) + supplierUnread,
+    };
   }
 
   async cancelRequest(userId: number, id: number) {
@@ -369,7 +515,15 @@ export class MarketplaceService {
       throw new AppError("مقدار این درخواست به‌طور کامل تأمین شده است.", 400);
     }
 
-    if (data.availableQty > remainingQuantity) {
+    const availableQty =
+      data.availableQty ??
+      (request.kind === "PRICE_INQUIRY" ? remainingQuantity : undefined);
+
+    if (availableQty == null || !Number.isFinite(availableQty) || availableQty <= 0) {
+      throw new AppError("مقدار قابل تأمین الزامی است.", 400);
+    }
+
+    if (availableQty > remainingQuantity) {
       throw new AppError("مقدار پیشنهاد از مقدار باقی‌مانده درخواست بیشتر است.", 400);
     }
 
@@ -377,16 +531,18 @@ export class MarketplaceService {
       ReturnType<typeof supplierProductServiceInstance.assertOwnedActiveProduct>
     > | null = null;
 
-    if (data.supplierProductId != null) {
+    const linkedProductId = data.supplierProductId ?? request.supplierProductId ?? null;
+
+    if (linkedProductId != null) {
       supplierProduct = await supplierProductServiceInstance.assertOwnedActiveProduct(
         business.id,
-        data.supplierProductId,
+        linkedProductId,
       );
 
       if (
         supplierProduct.minOrderQty != null &&
         Number(supplierProduct.minOrderQty) > 0 &&
-        data.availableQty < Number(supplierProduct.minOrderQty)
+        availableQty < Number(supplierProduct.minOrderQty)
       ) {
         throw new AppError("مقدار پیشنهاد کمتر از حداقل سفارش این محصول است.", 400);
       }
@@ -394,7 +550,7 @@ export class MarketplaceService {
       if (
         supplierProduct.capacityAmount != null &&
         Number(supplierProduct.capacityAmount) > 0 &&
-        data.availableQty > Number(supplierProduct.capacityAmount)
+        availableQty > Number(supplierProduct.capacityAmount)
       ) {
         throw new AppError("مقدار پیشنهاد از ظرفیت اعلام‌شده این محصول بیشتر است.", 400);
       }
@@ -421,25 +577,35 @@ export class MarketplaceService {
         price: toDecimalString(data.price)!,
         message: data.message ?? null,
         deliveryDays: data.deliveryDays ?? null,
-        availableQty: toDecimalString(data.availableQty)!,
+        availableQty: toDecimalString(availableQty)!,
         status: "PENDING",
       })
       .$returningId();
 
     await touchBusinessLastActive(this.db.instance, business.id);
 
+    await this.db.instance
+      .update(marketplaceRequests)
+      .set({
+        requesterUnread: true,
+        supplierUnread: false,
+      })
+      .where(eq(marketplaceRequests.id, requestId));
+
+    const isInquiry = request.kind === "PRICE_INQUIRY";
     void notificationServiceInstance.createForUser(request.requesterUserId, {
       type: "MARKETPLACE_PROPOSAL",
-      title: "پیشنهاد قیمت جدید",
+      title: isInquiry ? "پاسخ استعلام قیمت" : "پیشنهاد قیمت جدید",
       message: supplierProduct
-        ? `برای درخواست «${request.title}» پیشنهاد روی محصول «${supplierProduct.title}» ثبت شد.`
-        : `برای درخواست «${request.title}» یک پیشنهاد قیمت ثبت شد.`,
-      actionUrl: `/profile/requests/${requestId}`,
+        ? `برای «${request.title}» پیشنهاد روی محصول «${supplierProduct.title}» ثبت شد.`
+        : `برای «${request.title}» یک پیشنهاد قیمت ثبت شد.`,
+      actionUrl: isInquiry ? `/chats?tab=inquiries` : `/profile/requests/${requestId}`,
       metadata: {
         requestId,
         proposalId: inserted.id,
         businessId: business.id,
         supplierProductId: supplierProduct?.id ?? null,
+        kind: request.kind,
       },
     });
 
@@ -637,11 +803,14 @@ export class MarketplaceService {
         cityName: cities.name,
         targetBusinessName: businessProfiles.name,
         targetBusinessSlug: businessProfiles.slug,
+        supplierProductTitle: supplierProducts.title,
+        supplierProductUnit: supplierProducts.unit,
       })
       .from(marketplaceRequests)
       .leftJoin(provinces, eq(marketplaceRequests.provinceId, provinces.id))
       .leftJoin(cities, eq(marketplaceRequests.cityId, cities.id))
       .leftJoin(businessProfiles, eq(marketplaceRequests.targetBusinessId, businessProfiles.id))
+      .leftJoin(supplierProducts, eq(marketplaceRequests.supplierProductId, supplierProducts.id))
       .where(and(eq(marketplaceRequests.id, id), isNull(marketplaceRequests.deletedAt)))
       .limit(1);
 
@@ -659,7 +828,50 @@ export class MarketplaceService {
               slug: row.targetBusinessSlug ?? undefined,
             }
           : null,
+      supplierProduct: row.request.supplierProductId
+        ? {
+            id: row.request.supplierProductId,
+            title: row.supplierProductTitle ?? row.request.title,
+            unit: row.supplierProductUnit ?? row.request.unit,
+          }
+        : null,
     };
+  }
+
+  private async markRequestRead(
+    userId: number,
+    request: typeof marketplaceRequests.$inferSelect,
+  ) {
+    if (request.kind !== "PRICE_INQUIRY") return;
+
+    if (request.requesterUserId === userId && request.requesterUnread) {
+      await this.db.instance
+        .update(marketplaceRequests)
+        .set({ requesterUnread: false })
+        .where(eq(marketplaceRequests.id, request.id));
+      return;
+    }
+
+    if (request.targetBusinessId && request.supplierUnread) {
+      const [owned] = await this.db.instance
+        .select({ id: businessProfiles.id })
+        .from(businessProfiles)
+        .where(
+          and(
+            eq(businessProfiles.id, request.targetBusinessId),
+            eq(businessProfiles.ownerUserId, userId),
+            isNull(businessProfiles.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (owned) {
+        await this.db.instance
+          .update(marketplaceRequests)
+          .set({ supplierUnread: false })
+          .where(eq(marketplaceRequests.id, request.id));
+      }
+    }
   }
 
   private async findProposalById(id: number) {

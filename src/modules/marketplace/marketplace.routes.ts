@@ -9,6 +9,8 @@ import {
 import {
   CreateMarketplaceProposalSchema,
   CreateMarketplaceRequestSchema,
+  CreatePriceInquirySchema,
+  ListMarketplaceRequestsQuerySchema,
   ListMyOrdersQuerySchema,
   MarketplaceOrderIdParamSchema,
   MarketplaceProposalIdParamSchema,
@@ -26,9 +28,25 @@ router.post(
   validate({ body: CreateMarketplaceRequestSchema }),
   marketplaceControllerInstance.createRequest,
 );
-router.get("/requests/mine", marketplaceControllerInstance.listMyRequests);
-router.get("/requests/incoming", marketplaceControllerInstance.listIncomingRequests);
+router.post(
+  "/price-inquiries",
+  validate({ body: CreatePriceInquirySchema }),
+  marketplaceControllerInstance.createPriceInquiry,
+);
 router.get(
+  "/price-inquiries/unread-count",
+  marketplaceControllerInstance.getPriceInquiryUnreadCounts,
+);
+router.get(
+  "/requests/mine",
+  validate({ query: ListMarketplaceRequestsQuerySchema }),
+  marketplaceControllerInstance.listMyRequests,
+);
+router.get(
+  "/requests/incoming",
+  validate({ query: ListMarketplaceRequestsQuerySchema }),
+  marketplaceControllerInstance.listIncomingRequests,
+);router.get(
   "/requests/:id",
   validate({ params: MarketplaceRequestIdParamSchema }),
   marketplaceControllerInstance.getRequest,

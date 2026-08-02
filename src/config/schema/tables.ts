@@ -2075,6 +2075,8 @@ export const marketplaceRequests = mysqlTable(
     visibility: mysqlEnum("visibility", MARKETPLACE_REQUEST_VISIBILITIES).notNull().default("OPEN_BID"),
     targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }),
     catalogProductId: int("catalog_product_id", { unsigned: true }),
+    /** Set for PRICE_INQUIRY — the supplier catalog item being asked about. */
+    supplierProductId: bigint("supplier_product_id", { mode: "number", unsigned: true }),
     title: varchar("title", { length: 255 }).notNull(),
     productType: varchar("product_type", { length: 255 }),
     description: text("description"),
@@ -2097,6 +2099,10 @@ export const marketplaceRequests = mysqlTable(
     expiresAt: timestamp("expires_at", { fsp: 3, mode: "date" }),
     status: mysqlEnum("status", MARKETPLACE_REQUEST_STATUSES).notNull().default("OPEN"),
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
+    /** Buyer has an unread quote reply (PRICE_INQUIRY). */
+    requesterUnread: boolean("requester_unread").notNull().default(false),
+    /** Supplier has an unread inquiry (PRICE_INQUIRY). */
+    supplierUnread: boolean("supplier_unread").notNull().default(false),
     acceptedProposalId: bigint("accepted_proposal_id", { mode: "number", unsigned: true }),
     ...timestamps(),
   },
@@ -2106,6 +2112,8 @@ export const marketplaceRequests = mysqlTable(
     index("ix_mkt_req_approval_status").on(t.approvalStatus, t.status, t.createdAt),
     index("ix_mkt_req_target_biz").on(t.targetBusinessId),
     index("ix_mkt_req_catalog").on(t.catalogProductId),
+    index("ix_mkt_req_supplier_product").on(t.supplierProductId),
+    index("ix_mkt_req_kind_requester_unread").on(t.kind, t.requesterUserId, t.requesterUnread),
     foreignKey({
       columns: [t.targetBusinessId],
       foreignColumns: [businessProfiles.id],
@@ -2117,6 +2125,13 @@ export const marketplaceRequests = mysqlTable(
       columns: [t.catalogProductId],
       foreignColumns: [catalogProducts.id],
       name: "fk_mkt_req_catalog",
+    })
+      .onDelete("set null")
+      .onUpdate("cascade"),
+    foreignKey({
+      columns: [t.supplierProductId],
+      foreignColumns: [supplierProducts.id],
+      name: "fk_mkt_req_supplier_product",
     })
       .onDelete("set null")
       .onUpdate("cascade"),

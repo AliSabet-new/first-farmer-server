@@ -303,6 +303,10 @@ export const marketplaceRequestsRelations = relations(marketplaceRequests, ({ on
     fields: [marketplaceRequests.catalogProductId],
     references: [catalogProducts.id],
   }),
+  supplierProduct: one(supplierProducts, {
+    fields: [marketplaceRequests.supplierProductId],
+    references: [supplierProducts.id],
+  }),
   proposals: many(marketplaceProposals),
   orders: many(marketplaceOrders),
 }));

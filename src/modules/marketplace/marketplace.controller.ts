@@ -6,6 +6,8 @@ import { marketplaceServiceInstance, MarketplaceService } from "@modules/marketp
 import type {
   CreateMarketplaceProposalSchemaType,
   CreateMarketplaceRequestSchemaType,
+  CreatePriceInquirySchemaType,
+  ListMarketplaceRequestsQuerySchemaType,
   ListMyOrdersQuerySchemaType,
   UpdateMarketplaceOrderStatusSchemaType,
 } from "@modules/marketplace/marketplace.dto";
@@ -22,13 +24,27 @@ export class MarketplaceController {
     res.status(201).json(ApiResponse.success(data, "درخواست بازار ثبت شد"));
   });
 
-  listMyRequests = catchAsync(async (req, res) => {
-    const data = await this.service.listMyRequests(req.userId!);
+  createPriceInquiry = catchAsync<CreatePriceInquirySchemaType>(async (req, res) => {
+    const data = await this.service.createPriceInquiry(req.userId!, req.body);
+    res.status(201).json(ApiResponse.success(data, "استعلام قیمت ثبت شد"));
+  });
+
+  listMyRequests = catchAsync<unknown, unknown, ListMarketplaceRequestsQuerySchemaType>(async (req, res) => {
+    const kind = req.query.kind === "PRICE_INQUIRY" ? "PRICE_INQUIRY" : "PRODUCT";
+    const data = await this.service.listMyRequests(req.userId!, kind);
     res.json(ApiResponse.success(data));
   });
 
-  listIncomingRequests = catchAsync(async (req, res) => {
-    const data = await this.service.listIncomingRequests(req.userId!);
+  listIncomingRequests = catchAsync<unknown, unknown, ListMarketplaceRequestsQuerySchemaType>(
+    async (req, res) => {
+      const kind = req.query.kind === "PRICE_INQUIRY" ? "PRICE_INQUIRY" : "PRODUCT";
+      const data = await this.service.listIncomingRequests(req.userId!, kind);
+      res.json(ApiResponse.success(data));
+    },
+  );
+
+  getPriceInquiryUnreadCounts = catchAsync(async (req, res) => {
+    const data = await this.service.getPriceInquiryUnreadCounts(req.userId!);
     res.json(ApiResponse.success(data));
   });
 

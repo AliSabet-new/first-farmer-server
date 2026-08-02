@@ -184,7 +184,8 @@ export const SUPPLIER_TRUST_VERIFICATION_STATUSES = ["PENDING", "APPROVED", "REJ
 export const SUPPLIER_SPECIALTY_REVIEW_STATUSES = ["NONE", "PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
 /** @deprecated Legacy priced supplier offers. Prefer supplier_products + marketplace_proposals. */
 export const PRODUCT_OFFER_STATUSES = ["ACTIVE", "INACTIVE"] as const;
-export const MARKETPLACE_REQUEST_KINDS = ["PRODUCT"] as const;
+/** PRODUCT = Meydan supply RFP; PRICE_INQUIRY = Alibaba-style quote ask on a supplier product. */
+export const MARKETPLACE_REQUEST_KINDS = ["PRODUCT", "PRICE_INQUIRY"] as const;
 export const MARKETPLACE_REQUEST_VISIBILITIES = ["OPEN_BID", "DIRECT"] as const;
 export const MARKETPLACE_REQUEST_STATUSES = ["OPEN", "CLOSED", "CANCELLED", "FULFILLED"] as const;
 export const MARKETPLACE_REQUEST_DELIVERY_MODES = ["FLEXIBLE", "URGENT", "WITHIN_WEEK", "WITHIN_MONTH", "EXACT_DATE"] as const;

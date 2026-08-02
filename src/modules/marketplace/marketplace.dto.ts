@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   MARKETPLACE_REQUEST_DELIVERY_MODES,
+  MARKETPLACE_REQUEST_KINDS,
   MARKETPLACE_REQUEST_PRICE_PREFERENCES,
   MARKETPLACE_REQUEST_VISIBILITIES,
   PRICE_UNITS,
@@ -77,11 +78,28 @@ export const CreateMarketplaceRequestSchema = z
   });
 export type CreateMarketplaceRequestSchemaType = z.infer<typeof CreateMarketplaceRequestSchema>;
 
+/** Alibaba-style price ask on a specific supplier catalog product. */
+export const CreatePriceInquirySchema = z.object({
+  supplierProductId: positiveInt("شناسه محصول نامعتبر است"),
+  quantity: z.coerce.number({ error: "مقدار الزامی است" }).positive("مقدار باید بیشتر از صفر باشد"),
+  description: z
+    .string()
+    .trim()
+    .max(2000, "توضیح نباید بیشتر از ۲۰۰۰ کاراکتر باشد")
+    .optional(),
+});
+export type CreatePriceInquirySchemaType = z.infer<typeof CreatePriceInquirySchema>;
+
+export const ListMarketplaceRequestsQuerySchema = z.object({
+  kind: z.enum(MARKETPLACE_REQUEST_KINDS).optional(),
+});
+export type ListMarketplaceRequestsQuerySchemaType = z.infer<typeof ListMarketplaceRequestsQuerySchema>;
+
 export const CreateMarketplaceProposalSchema = z.object({
   price: z.coerce.number().positive("قیمت باید بیشتر از صفر باشد"),
   message: z.string().trim().max(2000).nullish(),
   deliveryDays: z.coerce.number().int().positive().max(365).optional(),
-  availableQty: z.coerce.number().positive("مقدار قابل تأمین باید بیشتر از صفر باشد"),
+  availableQty: z.coerce.number().positive("مقدار قابل تأمین باید بیشتر از صفر باشد").optional(),
   businessId: z.coerce.number().int().positive().optional(),
   /** Quote against a specific item in the supplier catalog (preferred). */
   supplierProductId: z.coerce.number().int().positive().optional(),
