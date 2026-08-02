@@ -87,6 +87,7 @@ export const CreatePriceInquirySchema = z.object({
     .trim()
     .max(2000, "توضیح نباید بیشتر از ۲۰۰۰ کاراکتر باشد")
     .optional(),
+  shareContact: z.coerce.boolean().optional(),
 });
 export type CreatePriceInquirySchemaType = z.infer<typeof CreatePriceInquirySchema>;
 

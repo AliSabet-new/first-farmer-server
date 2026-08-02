@@ -88,7 +88,11 @@ export class MarketplaceService {
   }
 
   /** Instant quote ask on a supplier catalog product — no admin gate. */
-  async createPriceInquiry(userId: number, data: CreatePriceInquirySchemaType) {
+  async createPriceInquiry(
+    userId: number,
+    data: CreatePriceInquirySchemaType,
+    referenceImagePath?: string | null,
+  ) {
     const product = await supplierProductServiceInstance.getById(data.supplierProductId, {
       publicOnly: true,
     });
@@ -104,9 +108,21 @@ export class MarketplaceService {
       throw new AppError("مقدار کمتر از حداقل سفارش این محصول است.", 400);
     }
 
-    const description =
+    let description =
       data.description?.trim() ||
-      `قیمت محصول «${product.title}» رو می‌خواستم بدونم`;
+      `سلام، به محصول «${product.title}» علاقه‌مندم و قیمت و جزئیات بیشتر می‌خواستم. منتظر پاسخ شما هستم.`;
+
+    if (data.shareContact) {
+      const [user] = await this.db.instance
+        .select({ phone: users.phone, firstName: users.firstName, lastName: users.lastName })
+        .from(users)
+        .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+        .limit(1);
+      if (user?.phone) {
+        const name = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
+        description = `${description}\n\n— تماس: ${user.phone}${name ? ` (${name})` : ""}`;
+      }
+    }
 
     const [inserted] = await this.db.instance
       .insert(marketplaceRequests)
@@ -120,6 +136,7 @@ export class MarketplaceService {
         title: `استعلام قیمت: ${product.title}`,
         productType: product.title,
         description,
+        referenceImagePath: referenceImagePath ?? null,
         quantity: toDecimalString(data.quantity)!,
         unit: product.unit ?? "TON",
         deliveryMode: "FLEXIBLE",
@@ -411,15 +428,22 @@ export class MarketplaceService {
   }
 
   async getPriceInquiryUnreadCounts(userId: number) {
+    const openInquiryWhere = and(
+      eq(marketplaceRequests.kind, "PRICE_INQUIRY"),
+      eq(marketplaceRequests.status, "OPEN"),
+      eq(marketplaceRequests.approvalStatus, "APPROVED"),
+      isNull(marketplaceRequests.deletedAt),
+      or(isNull(marketplaceRequests.expiresAt), sql`${marketplaceRequests.expiresAt} > NOW()`),
+    );
+
     const [buyerRow] = await this.db.instance
       .select({ total: sql<number>`count(*)`.mapWith(Number) })
       .from(marketplaceRequests)
       .where(
         and(
-          eq(marketplaceRequests.kind, "PRICE_INQUIRY"),
+          openInquiryWhere,
           eq(marketplaceRequests.requesterUserId, userId),
           eq(marketplaceRequests.requesterUnread, true),
-          isNull(marketplaceRequests.deletedAt),
         ),
       );
 
@@ -443,10 +467,9 @@ export class MarketplaceService {
         .from(marketplaceRequests)
         .where(
           and(
-            eq(marketplaceRequests.kind, "PRICE_INQUIRY"),
+            openInquiryWhere,
             eq(marketplaceRequests.supplierUnread, true),
             inArray(marketplaceRequests.targetBusinessId, businessIds),
-            isNull(marketplaceRequests.deletedAt),
           ),
         );
       supplierUnread = sellerRow?.total ?? 0;
@@ -472,7 +495,11 @@ export class MarketplaceService {
 
     await this.db.instance
       .update(marketplaceRequests)
-      .set({ status: "CANCELLED" })
+      .set({
+        status: "CANCELLED",
+        requesterUnread: false,
+        supplierUnread: false,
+      })
       .where(eq(marketplaceRequests.id, id));
 
     return this.findRequestById(id);
@@ -539,20 +566,23 @@ export class MarketplaceService {
         linkedProductId,
       );
 
-      if (
-        supplierProduct.minOrderQty != null &&
-        Number(supplierProduct.minOrderQty) > 0 &&
-        availableQty < Number(supplierProduct.minOrderQty)
-      ) {
-        throw new AppError("مقدار پیشنهاد کمتر از حداقل سفارش این محصول است.", 400);
-      }
+      // Capacity / MOQ are soft catalog hints — don't block Alibaba-style quote replies.
+      if (request.kind !== "PRICE_INQUIRY") {
+        if (
+          supplierProduct.minOrderQty != null &&
+          Number(supplierProduct.minOrderQty) > 0 &&
+          availableQty < Number(supplierProduct.minOrderQty)
+        ) {
+          throw new AppError("مقدار پیشنهاد کمتر از حداقل سفارش این محصول است.", 400);
+        }
 
-      if (
-        supplierProduct.capacityAmount != null &&
-        Number(supplierProduct.capacityAmount) > 0 &&
-        availableQty > Number(supplierProduct.capacityAmount)
-      ) {
-        throw new AppError("مقدار پیشنهاد از ظرفیت اعلام‌شده این محصول بیشتر است.", 400);
+        if (
+          supplierProduct.capacityAmount != null &&
+          Number(supplierProduct.capacityAmount) > 0 &&
+          availableQty > Number(supplierProduct.capacityAmount)
+        ) {
+          throw new AppError("مقدار پیشنهاد از ظرفیت اعلام‌شده این محصول بیشتر است.", 400);
+        }
       }
     }
 
@@ -584,22 +614,27 @@ export class MarketplaceService {
 
     await touchBusinessLastActive(this.db.instance, business.id);
 
+    const isInquiry = request.kind === "PRICE_INQUIRY";
+
     await this.db.instance
       .update(marketplaceRequests)
       .set({
         requesterUnread: true,
         supplierUnread: false,
+        // Quote reply closes the inquiry — it is not a supply RFQ / order path.
+        ...(isInquiry ? { status: "CLOSED" as const } : {}),
       })
       .where(eq(marketplaceRequests.id, requestId));
 
-    const isInquiry = request.kind === "PRICE_INQUIRY";
     void notificationServiceInstance.createForUser(request.requesterUserId, {
       type: "MARKETPLACE_PROPOSAL",
       title: isInquiry ? "پاسخ استعلام قیمت" : "پیشنهاد قیمت جدید",
       message: supplierProduct
         ? `برای «${request.title}» پیشنهاد روی محصول «${supplierProduct.title}» ثبت شد.`
         : `برای «${request.title}» یک پیشنهاد قیمت ثبت شد.`,
-      actionUrl: isInquiry ? `/chats?tab=inquiries` : `/profile/requests/${requestId}`,
+      actionUrl: isInquiry
+        ? `/profile/requests/${requestId}?source=inquiry`
+        : `/profile/requests/${requestId}`,
       metadata: {
         requestId,
         proposalId: inserted.id,
@@ -698,6 +733,13 @@ export class MarketplaceService {
   async acceptProposal(userId: number, proposalId: number) {
     const proposal = await this.findProposalById(proposalId);
     const request = await this.findRequestById(proposal.requestId);
+
+    if (request.kind === "PRICE_INQUIRY") {
+      throw new AppError(
+        "استعلام قیمت سفارش ایجاد نمی‌کند؛ این فقط پاسخ قیمت است.",
+        400,
+      );
+    }
 
     if (request.requesterUserId !== userId) {
       throw new AppError(...ErrorDefinitions.Http.Forbidden);

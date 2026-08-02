@@ -25,7 +25,8 @@ export class MarketplaceController {
   });
 
   createPriceInquiry = catchAsync<CreatePriceInquirySchemaType>(async (req, res) => {
-    const data = await this.service.createPriceInquiry(req.userId!, req.body);
+    const referenceImagePath = this.files.getFileByField(req, "referenceImage")?.path ?? null;
+    const data = await this.service.createPriceInquiry(req.userId!, req.body, referenceImagePath);
     res.status(201).json(ApiResponse.success(data, "استعلام قیمت ثبت شد"));
   });
 

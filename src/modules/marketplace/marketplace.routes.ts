@@ -30,6 +30,7 @@ router.post(
 );
 router.post(
   "/price-inquiries",
+  marketplaceRequestImageUpload,
   validate({ body: CreatePriceInquirySchema }),
   marketplaceControllerInstance.createPriceInquiry,
 );
