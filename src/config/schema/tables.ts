@@ -98,7 +98,7 @@ import {
   MARKETPLACE_ORDER_STATUSES,
   OWNER_PRODUCT_PROCESS_STATUSES,
   OWNER_PRODUCT_WEIGHT_UNITS,
-  PROMOTION_STYLE_BADGES,
+  PROMOTION_STYLE_BADGE_ICON_KEYS,
 } from "@/config/schema/enums";
 import {
   bigPk,
@@ -284,8 +284,8 @@ export const classifiedListings = mysqlTable(
     promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
     promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
     promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
-    /** Overlay badge chosen when promoting as special sale. */
-    promotionStyleBadge: mysqlEnum("promotion_style_badge", PROMOTION_STYLE_BADGES),
+    /** Overlay badge slug chosen when promoting as special sale. */
+    promotionStyleBadge: varchar("promotion_style_badge", { length: 64 }),
     ...timestamps(),
   },
   (t) => [
@@ -357,8 +357,8 @@ export const ownerProductRegistrations = mysqlTable(
     promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
     promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
     promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
-    /** Overlay badge chosen when promoting as special sale. */
-    promotionStyleBadge: mysqlEnum("promotion_style_badge", PROMOTION_STYLE_BADGES),
+    /** Overlay badge slug chosen when promoting as special sale. */
+    promotionStyleBadge: varchar("promotion_style_badge", { length: 64 }),
     ...timestamps(),
   },
   (t) => [
@@ -663,6 +663,24 @@ export const articles = mysqlTable(
     index("ix_articles_author_id").on(t.authorUserId),
     index("ix_articles_kind_feed").on(t.kind, t.publishedAt),
     index("ix_articles_blog_priority").on(t.blogPriority),
+  ],
+);
+
+export const promotionStyleBadges = mysqlTable(
+  "promotion_style_badges",
+  {
+    id: intPk(),
+    slug: varchar("slug", { length: 64 }).notNull(),
+    label: varchar("label", { length: 255 }).notNull(),
+    iconKey: mysqlEnum("icon_key", PROMOTION_STYLE_BADGE_ICON_KEYS).notNull().default("Star"),
+    className: varchar("class_name", { length: 255 }).notNull().default("bg-purple-700 text-white"),
+    sortOrder: int("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_promotion_style_badges_slug").on(t.slug),
+    index("ix_promotion_style_badges_active_sort").on(t.isActive, t.sortOrder),
   ],
 );
 

@@ -13,7 +13,21 @@ export const LISTING_PROMOTION_TIERS = [0, 1, 2, 3, 4] as const;
 export const LISTING_PROMOTION_TYPES = ["UPGRADE", "DISCOUNT", "QUICK_SALE", "SPECIAL_SALE"] as const;
 export type ListingPromotionType = (typeof LISTING_PROMOTION_TYPES)[number];
 export const SPECIAL_SALE_DAY_OPTIONS = [3, 5, 7] as const;
-/** User-picked overlay badge when promoting as special sale (products/ads). */
+/** Lucide icon keys allowed for special-sale overlay badges. */
+export const PROMOTION_STYLE_BADGE_ICON_KEYS = [
+  "Flame",
+  "Globe2",
+  "Star",
+  "Zap",
+  "Crown",
+  "Sparkles",
+  "Tag",
+  "BadgePercent",
+  "TrendingUp",
+  "Award",
+] as const;
+export type PromotionStyleBadgeIconKey = (typeof PROMOTION_STYLE_BADGE_ICON_KEYS)[number];
+/** @deprecated Stored in promotion_style_badges table; kept for seed defaults. */
 export const PROMOTION_STYLE_BADGES = ["TODAY_SPECIAL", "EXPORT", "FEATURED"] as const;
 export type PromotionStyleBadge = (typeof PROMOTION_STYLE_BADGES)[number];
 export const LISTING_PRICE_OFFER_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN", "EXPIRED"] as const;

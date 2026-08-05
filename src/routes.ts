@@ -27,6 +27,7 @@ import { searchRoutes } from "@modules/search";
 import { landingControllerInstance } from "@modules/landing/landing.controller";
 import { marketPriceRoutes } from "@modules/market-price";
 import { listingPromotionRoutes } from "@modules/listing-promotion";
+import { promotionStyleBadgeRoutes } from "@modules/promotion-style-badge";
 import { walletRoutes } from "@modules/wallet";
 import { videoRoutes } from "@modules/video";
 import { tagRoutes } from "@modules/tag";
@@ -67,6 +68,7 @@ rootRouter.use("/owner-products", ownerProductRoutes);
 
 // ─── Listing promotions (upgrade, discount, quick sale, special sale) ────────
 rootRouter.use("/listing-promotions", listingPromotionRoutes);
+rootRouter.use("/promotion-style-badges", promotionStyleBadgeRoutes);
 
 // ─── Wallet (balance, top-up, transaction history) ───────────────────────────
 rootRouter.use("/wallet", walletRoutes);

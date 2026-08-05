@@ -246,6 +246,13 @@
       "when": 1784531000000,
       "tag": "0034_promotion_style_badge",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "5",
+      "when": 1784532000000,
+      "tag": "0035_promotion_style_badges",
+      "breakpoints": true
     }
   ]
 }

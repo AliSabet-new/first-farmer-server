@@ -19,6 +19,7 @@ import type {
   AdminListingPromotionGrantBodyType,
   ListingPromotionPurchaseBodyType,
 } from "@modules/listing-promotion/listing-promotion.dto";
+import { promotionStyleBadgeServiceInstance } from "@modules/promotion-style-badge";
 
 import { dbServiceInstance, DBService } from "@/core";
 
@@ -104,6 +105,7 @@ export class ListingPromotionService {
     const amount = this.resolveFee(settings, entity, body.type, body.specialSaleDays);
     const listing = await this.getListing(entity, listingId, { ownerUserId: userId });
     this.validatePromotionBody(entity, listing, body);
+    body.promotionStyleBadge = await this.resolveStyleBadge(entity, body.type, body.promotionStyleBadge);
 
     const result = await this.applyPromotion(entity, listingId, listing, body);
 
@@ -139,6 +141,7 @@ export class ListingPromotionService {
     if (!body.type) throw new AppError("نوع ارتقاء الزامی است.", 400);
 
     this.validateAdminGrantBody(entity, body);
+    body.promotionStyleBadge = await this.resolveStyleBadge(entity, body.type, body.promotionStyleBadge);
 
     const now = new Date();
     const nextTier = PROMOTION_TYPE_TO_TIER[body.type];
@@ -211,6 +214,18 @@ export class ListingPromotionService {
 
     const { discount: _discount, promotionStyleBadge: _badge, ...rest } = update;
     return rest;
+  }
+
+  private async resolveStyleBadge(
+    entity: PromotableEntityType,
+    type?: ListingPromotionType,
+    slug?: string | null,
+  ) {
+    if (type !== "SPECIAL_SALE" || (entity !== "OWNER_PRODUCT" && entity !== "CLASSIFIED")) {
+      return null;
+    }
+
+    return promotionStyleBadgeServiceInstance.assertActiveSlug(slug);
   }
 
   private validateAdminGrantBody(entity: PromotableEntityType, body: AdminListingPromotionGrantBodyType) {
