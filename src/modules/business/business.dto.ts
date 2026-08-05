@@ -166,8 +166,5 @@ export const CreateBusinessReviewSchema = z
     if (!hasScore && bodyLength < 10) {
       ctx.addIssue({ code: "custom", message: "لطفاً امتیاز دهید یا حداقل ۱۰ کاراکتر بنویسید" });
     }
-    if (bodyLength > 0 && bodyLength < 10) {
-      ctx.addIssue({ code: "custom", message: "نظر باید حداقل ۱۰ کاراکتر باشد" });
-    }
   });
 export type CreateBusinessReviewSchemaType = z.infer<typeof CreateBusinessReviewSchema>;

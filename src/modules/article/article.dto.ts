@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
-import { APPROVAL_STATUSES, CONTENT_STATUSES } from "@/config/schema/enums";
+import { APPROVAL_STATUSES, ARTICLE_KINDS, CONTENT_STATUSES } from "@/config/schema/enums";
 
 import { PUBLISHED_WITHIN } from "@modules/listing/listing-feed.utils";
 
@@ -10,6 +10,7 @@ const positiveInt = (message: string) => z.coerce.number({ error: message }).int
 export const ArticleFeedQuerySchema = PaginationQuerySchema.extend({
   search: z.string().trim().min(1).max(100).optional(),
   tag: z.string().trim().min(1).max(255).optional(),
+  kind: z.enum(ARTICLE_KINDS).optional(),
   publishedWithin: z.enum(PUBLISHED_WITHIN).optional(),
   sort: z.enum(["newest", "oldest"]).default("newest"),
   ids: z

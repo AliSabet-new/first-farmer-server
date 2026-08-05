@@ -19,6 +19,7 @@ export const CLASSIFIED_LIST_SELECT = {
   promotionTier: classifiedListings.promotionTier,
   promotionUntil: classifiedListings.promotionUntil,
   promotionDiscountPercent: classifiedListings.promotionDiscountPercent,
+  promotionStyleBadge: classifiedListings.promotionStyleBadge,
 };
 
 export const CLASSIFIED_DETAIL_SELECT = {

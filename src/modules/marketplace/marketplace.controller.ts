@@ -59,6 +59,11 @@ export class MarketplaceController {
     res.json(ApiResponse.success(data, "درخواست لغو شد"));
   });
 
+  deletePriceInquiry = catchAsync(async (req, res) => {
+    const data = await this.service.deletePriceInquiry(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "استعلام حذف شد"));
+  });
+
   createProposal = catchAsync<CreateMarketplaceProposalSchemaType>(async (req, res) => {
     const data = await this.service.createProposal(req.userId!, Number(req.params.id), req.body);
     res.status(201).json(ApiResponse.success(data, "پیشنهاد ثبت شد"));

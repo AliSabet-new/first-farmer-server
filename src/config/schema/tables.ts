@@ -98,6 +98,7 @@ import {
   MARKETPLACE_ORDER_STATUSES,
   OWNER_PRODUCT_PROCESS_STATUSES,
   OWNER_PRODUCT_WEIGHT_UNITS,
+  PROMOTION_STYLE_BADGES,
 } from "@/config/schema/enums";
 import {
   bigPk,
@@ -283,6 +284,8 @@ export const classifiedListings = mysqlTable(
     promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
     promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
     promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
+    /** Overlay badge chosen when promoting as special sale. */
+    promotionStyleBadge: mysqlEnum("promotion_style_badge", PROMOTION_STYLE_BADGES),
     ...timestamps(),
   },
   (t) => [
@@ -354,6 +357,8 @@ export const ownerProductRegistrations = mysqlTable(
     promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
     promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
     promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
+    /** Overlay badge chosen when promoting as special sale. */
+    promotionStyleBadge: mysqlEnum("promotion_style_badge", PROMOTION_STYLE_BADGES),
     ...timestamps(),
   },
   (t) => [
@@ -674,6 +679,8 @@ export const tags = mysqlTable(
     isBold: boolean("is_bold").notNull().default(false),
     /** Higher values appear earlier on /blog mosaic. */
     sortOrder: int("sort_order").notNull().default(0),
+    /** Optional mosaic center icon (uploaded image path). */
+    icon: varchar("icon", { length: 500 }),
     createdAt: createdAtCol(),
   },
   (t) => [

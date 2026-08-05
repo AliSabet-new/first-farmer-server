@@ -132,7 +132,7 @@ export class ClassifiedListingService {
 
   async listMapMarkers(limit = 80) {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
-    const clamped = Math.min(Math.max(limit, 1), 120);
+    const clamped = Math.min(Math.max(limit, 1), 500);
 
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),

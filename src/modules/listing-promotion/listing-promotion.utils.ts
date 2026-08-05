@@ -35,6 +35,7 @@ export type PromotionListingRow = {
   promotionDiscountPercent?: string | number | null;
   discount?: string | number | null;
   publishedAt?: Date | null;
+  promotionStyleBadge?: string | null;
 };
 
 const MS_DAY = 24 * 60 * 60 * 1000;
@@ -50,12 +51,15 @@ export function isActiveSpecialSale(row: PromotionListingRow, now = new Date()):
 
 export function getEffectivePromotionDiscount(row: PromotionListingRow, now = new Date()): number {
   const tier = row.promotionTier ?? PROMOTION_TIER.NONE;
-  const raw = Number(row.promotionDiscountPercent ?? row.discount ?? 0);
-  if (!Number.isFinite(raw) || raw <= 0) return 0;
 
   if (tier === PROMOTION_TIER.SPECIAL_SALE) {
-    return isActiveSpecialSale(row, now) ? raw : 0;
+    if (!isActiveSpecialSale(row, now)) return 0;
+    const raw = Number(row.promotionDiscountPercent ?? 0);
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
   }
+
+  const raw = Number(row.promotionDiscountPercent ?? row.discount ?? 0);
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
 
   if (tier === PROMOTION_TIER.DISCOUNT || tier === PROMOTION_TIER.QUICK_SALE) {
     return raw;
@@ -98,7 +102,7 @@ export function enrichListingPromotion<T extends PromotionListingRow>(row: T, no
     promotionTier: tier,
     promotionUntil: row.promotionUntil ?? null,
     promotionDiscountPercent: discountPercent > 0 ? discountPercent : null,
-    discount: discountPercent > 0 ? String(discountPercent) : row.discount ?? null,
+    discount: discountPercent > 0 ? String(discountPercent) : (row.discount ?? null),
     promotionBadgeLabel: shouldShowUpgradeBadge(row, now)
       ? PROMOTION_TIER_LABELS[tier]
       : shouldShowUpgradedLabel(row, now)
@@ -106,6 +110,8 @@ export function enrichListingPromotion<T extends PromotionListingRow>(row: T, no
         : null,
     promotionIsSpecialSale: isActiveSpecialSale(row, now),
     promotionIsQuickSale: tier === PROMOTION_TIER.QUICK_SALE,
+    promotionStyleBadge:
+      isActiveSpecialSale(row, now) && row.promotionStyleBadge ? row.promotionStyleBadge : null,
   };
 }
 

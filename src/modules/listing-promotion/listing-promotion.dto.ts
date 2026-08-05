@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { LISTING_PROMOTION_TYPES, PROMOTABLE_ENTITY_TYPES, SPECIAL_SALE_DAY_OPTIONS } from "@/config/schema/enums";
+import { LISTING_PROMOTION_TYPES, PROMOTABLE_ENTITY_TYPES, PROMOTION_STYLE_BADGES, SPECIAL_SALE_DAY_OPTIONS } from "@/config/schema/enums";
 
 export const ListingPromotionEntityParamSchema = z.object({
   entity: z.enum(PROMOTABLE_ENTITY_TYPES),
@@ -14,6 +14,7 @@ export const ListingPromotionPurchaseBodySchema = z.object({
     .int()
     .refine((value) => (SPECIAL_SALE_DAY_OPTIONS as readonly number[]).includes(value))
     .optional(),
+  promotionStyleBadge: z.enum(PROMOTION_STYLE_BADGES).optional(),
 });
 
 export type ListingPromotionPurchaseBodyType = z.infer<typeof ListingPromotionPurchaseBodySchema>;
@@ -30,6 +31,7 @@ export const AdminListingPromotionGrantBodySchema = z
       .int()
       .refine((value) => (SPECIAL_SALE_DAY_OPTIONS as readonly number[]).includes(value))
       .optional(),
+    promotionStyleBadge: z.enum(PROMOTION_STYLE_BADGES).optional().nullable(),
   })
   .superRefine((data, ctx) => {
     if (data.clearPromotion) return;

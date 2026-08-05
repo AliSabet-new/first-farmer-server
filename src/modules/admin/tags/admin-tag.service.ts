@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, gte, like, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, like, ne, or, sql } from "drizzle-orm";
 
-import { articleTags, tags, videoTags } from "@/config";
+import { tags } from "@/config";
 import { createError, Errors, patchPayload } from "@/common";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -17,8 +17,10 @@ import type {
 
 const CONTENT_SCOPE = "CONTENT" as const;
 const normalizeMosaicStyle = (style: "AUTO" | "BOLD" | "NORMAL" | "BANNER" | undefined | null) =>
-  style === "BANNER" ? "NORMAL" : (style ?? "AUTO");
+  style ?? "AUTO";
 const PARTITION_SIZE = 7;
+
+type ImagePayload = { icon?: string | null };
 
 const SORT_MAP = {
   createdAt: tags.createdAt,
@@ -53,6 +55,7 @@ export class AdminTagService {
           displayStyle: tags.displayStyle,
           isBold: tags.isBold,
           sortOrder: tags.sortOrder,
+          icon: tags.icon,
           createdAt: tags.createdAt,
           articleCount: sql<number>`(
             SELECT COUNT(*) FROM article_tags at WHERE at.tag_id = ${tags.id}
@@ -92,6 +95,7 @@ export class AdminTagService {
         displayStyle: tags.displayStyle,
         isBold: tags.isBold,
         sortOrder: tags.sortOrder,
+        icon: tags.icon,
         createdAt: tags.createdAt,
         articleCount: sql<number>`(
           SELECT COUNT(*) FROM article_tags at WHERE at.tag_id = ${tags.id}
@@ -127,21 +131,27 @@ export class AdminTagService {
     };
   }
 
-  async create(data: AdminTagCreateBodyType) {
+  async create(data: AdminTagCreateBodyType, images: ImagePayload = {}) {
     return this.db.instance.transaction(async (tx) => {
       const created = await tagServiceInstance.createContentTag(data.name, data.slug);
       const displayStyle = normalizeMosaicStyle(data.displayStyle ?? (data.isBold ? "BOLD" : "AUTO"));
       const isBold = data.isBold ?? displayStyle === "BOLD";
       const sortOrder = data.sortOrder ?? (await this.nextSortOrder(tx));
+      const icon = images.icon;
 
       if (isBold) {
-        await this.demotePartitionBoldTags(tx, sortOrder, created.id);
+        await this.demotePartitionBoldTagsById(tx, created.id);
       }
 
-      if (displayStyle !== "AUTO" || isBold || sortOrder !== 0) {
+      if (displayStyle !== "AUTO" || isBold || sortOrder !== 0 || icon != null) {
         await tx
           .update(tags)
-          .set({ displayStyle, isBold, sortOrder })
+          .set({
+            displayStyle,
+            isBold,
+            sortOrder,
+            ...(icon !== undefined ? { icon } : {}),
+          })
           .where(eq(tags.id, created.id));
       }
 
@@ -153,7 +163,7 @@ export class AdminTagService {
     });
   }
 
-  async update(id: number, data: AdminTagUpdateBodyType) {
+  async update(id: number, data: AdminTagUpdateBodyType, images: ImagePayload = {}) {
     await this.assertExists(id);
 
     return this.db.instance.transaction(async (tx) => {
@@ -164,6 +174,7 @@ export class AdminTagService {
           displayStyle: tags.displayStyle,
           isBold: tags.isBold,
           sortOrder: tags.sortOrder,
+          icon: tags.icon,
         })
         .from(tags)
         .where(eq(tags.id, id))
@@ -199,6 +210,7 @@ export class AdminTagService {
         displayStyle: nextStyle,
         isBold: nextBold,
         sortOrder: data.sortOrder,
+        icon: images.icon,
       });
 
       if (Object.keys(payload).length > 0) {

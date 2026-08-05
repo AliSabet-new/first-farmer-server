@@ -13,6 +13,9 @@ export const LISTING_PROMOTION_TIERS = [0, 1, 2, 3, 4] as const;
 export const LISTING_PROMOTION_TYPES = ["UPGRADE", "DISCOUNT", "QUICK_SALE", "SPECIAL_SALE"] as const;
 export type ListingPromotionType = (typeof LISTING_PROMOTION_TYPES)[number];
 export const SPECIAL_SALE_DAY_OPTIONS = [3, 5, 7] as const;
+/** User-picked overlay badge when promoting as special sale (products/ads). */
+export const PROMOTION_STYLE_BADGES = ["TODAY_SPECIAL", "EXPORT", "FEATURED"] as const;
+export type PromotionStyleBadge = (typeof PROMOTION_STYLE_BADGES)[number];
 export const LISTING_PRICE_OFFER_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN", "EXPIRED"] as const;
 
 export const FEED_FORMATS = ["STORY", "GALLERY", "SHORT_VIDEO", "SINGLE_CARD"] as const;

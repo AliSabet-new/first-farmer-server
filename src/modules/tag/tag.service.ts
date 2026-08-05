@@ -7,7 +7,7 @@ import { AppError, DBService, dbServiceInstance } from "@/core";
 import { slugifyTagName, type TagRecord } from "@modules/tag/tag.utils";
 
 const CONTENT_SCOPE = "CONTENT" as const;
-const normalizeMosaicStyle = (style: string | null | undefined) => (style === "BANNER" ? "NORMAL" : (style ?? "AUTO"));
+const normalizeMosaicStyle = (style: string | null | undefined) => style ?? "AUTO";
 const PARTITION_SIZE = 7;
 
 export class TagService {
@@ -22,6 +22,7 @@ export class TagService {
         displayStyle: tags.displayStyle,
         isBold: tags.isBold,
         sortOrder: tags.sortOrder,
+        icon: tags.icon,
       })
       .from(tags)
       .where(
@@ -74,6 +75,7 @@ export class TagService {
       displayStyle: normalizeMosaicStyle(tag.displayStyle),
       isBold: Boolean(tag.isBold),
       sortOrder: tag.sortOrder ?? 0,
+      icon: tag.icon ?? null,
       groupIndex: Math.floor(idx / PARTITION_SIZE),
       indexInGroup: idx % PARTITION_SIZE,
       postCount: countByTag.get(tag.id) ?? 0,

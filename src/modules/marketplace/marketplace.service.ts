@@ -359,6 +359,15 @@ export class MarketplaceService {
       businesses.flatMap((business) => parseStringArray(business.supplierRoles)),
     );
 
+    const isInquiry = kind === "PRICE_INQUIRY";
+    // Answered inquiries become CLOSED — keep them visible in the supplier inbox.
+    const statusFilter = isInquiry
+      ? inArray(marketplaceRequests.status, ["OPEN", "CLOSED"])
+      : eq(marketplaceRequests.status, "OPEN");
+    const expiryFilter = isInquiry
+      ? undefined
+      : or(isNull(marketplaceRequests.expiresAt), sql`${marketplaceRequests.expiresAt} > NOW()`);
+
     const rows = await this.db.instance
       .select({
         request: marketplaceRequests,
@@ -373,10 +382,10 @@ export class MarketplaceService {
       .where(
         and(
           eq(marketplaceRequests.kind, kind),
-          eq(marketplaceRequests.status, "OPEN"),
+          statusFilter,
           eq(marketplaceRequests.approvalStatus, "APPROVED"),
           isNull(marketplaceRequests.deletedAt),
-          or(isNull(marketplaceRequests.expiresAt), sql`${marketplaceRequests.expiresAt} > NOW()`),
+          expiryFilter,
           ne(marketplaceRequests.requesterUserId, userId),
           or(
             eq(marketplaceRequests.visibility, "OPEN_BID"),
@@ -424,7 +433,7 @@ export class MarketplaceService {
           remainingQuantity,
         };
       })
-      .filter((row) => row.remainingQuantity > 0);
+      .filter((row) => isInquiry || row.remainingQuantity > 0);
   }
 
   async getPriceInquiryUnreadCounts(userId: number) {
@@ -503,6 +512,47 @@ export class MarketplaceService {
       .where(eq(marketplaceRequests.id, id));
 
     return this.findRequestById(id);
+  }
+
+  async deletePriceInquiry(userId: number, id: number) {
+    const request = await this.findRequestById(id);
+
+    if (request.kind !== "PRICE_INQUIRY") {
+      throw new AppError("فقط استعلام قیمت قابل حذف است.", 400);
+    }
+
+    const isRequester = request.requesterUserId === userId;
+    let isTargetSupplier = false;
+
+    if (request.targetBusinessId) {
+      const [owned] = await this.db.instance
+        .select({ id: businessProfiles.id })
+        .from(businessProfiles)
+        .where(
+          and(
+            eq(businessProfiles.id, request.targetBusinessId),
+            eq(businessProfiles.ownerUserId, userId),
+            isNull(businessProfiles.deletedAt),
+          ),
+        )
+        .limit(1);
+      isTargetSupplier = Boolean(owned);
+    }
+
+    if (!isRequester && !isTargetSupplier) {
+      throw new AppError(...ErrorDefinitions.Http.Forbidden);
+    }
+
+    await this.db.instance
+      .update(marketplaceRequests)
+      .set({
+        deletedAt: new Date(),
+        requesterUnread: false,
+        supplierUnread: false,
+      })
+      .where(eq(marketplaceRequests.id, id));
+
+    return { id, deleted: true };
   }
 
   async createProposal(userId: number, requestId: number, data: CreateMarketplaceProposalSchemaType) {

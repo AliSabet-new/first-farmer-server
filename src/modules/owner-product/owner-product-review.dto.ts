@@ -18,13 +18,6 @@ export const CreateOwnerProductReviewSchema = z
         message: "لطفاً امتیاز دهید یا حداقل ۱۰ کاراکتر بنویسید",
       });
     }
-
-    if (bodyLength > 0 && bodyLength < 10) {
-      ctx.addIssue({
-        code: "custom",
-        message: "نظر باید حداقل ۱۰ کاراکتر باشد",
-      });
-    }
   });
 
 export type CreateOwnerProductReviewSchemaType = z.infer<typeof CreateOwnerProductReviewSchema>;

@@ -57,6 +57,11 @@ router.post(
   validate({ params: MarketplaceRequestIdParamSchema }),
   marketplaceControllerInstance.cancelRequest,
 );
+router.delete(
+  "/requests/:id",
+  validate({ params: MarketplaceRequestIdParamSchema }),
+  marketplaceControllerInstance.deletePriceInquiry,
+);
 router.post(
   "/requests/:id/proposals",
   validate({ params: MarketplaceRequestIdParamSchema, body: CreateMarketplaceProposalSchema }),

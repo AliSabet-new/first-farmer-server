@@ -11,7 +11,7 @@ export const LandingQuerySchema = z.object({
 });
 
 export const LandingMapMarkersQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(120).default(80),
+  limit: z.coerce.number().int().min(1).max(500).default(300),
   layers: z
     .string()
     .trim()

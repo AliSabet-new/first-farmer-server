@@ -1,18 +1,11 @@
 import { and, eq, isNull } from "drizzle-orm";
 
-import {
-  businessEquipmentOfferings,
-  businessProfiles,
-  classifiedListings,
-  ownerProductRegistrations,
-} from "@/config";
+import { businessEquipmentOfferings, businessProfiles, classifiedListings, ownerProductRegistrations } from "@/config";
 import { toDecimalString } from "@/common";
 import { AppError } from "@/core";
 import type { ListingPromotionType, PromotableEntityType } from "@/config/schema/enums";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
-import type {
-  PromotionFeesSettings,
-} from "@modules/platform-settings/platform-settings.registry";
+import type { PromotionFeesSettings } from "@modules/platform-settings/platform-settings.registry";
 import { enrichPromotionFeesSettings } from "@modules/platform-settings/promotion-fees.utils";
 import { walletServiceInstance, WalletService } from "@modules/wallet/wallet.service";
 import {
@@ -22,7 +15,10 @@ import {
   resolveNextPromotionTier,
   type PromotionTier,
 } from "@modules/listing-promotion/listing-promotion.utils";
-import type { AdminListingPromotionGrantBodyType, ListingPromotionPurchaseBodyType } from "@modules/listing-promotion/listing-promotion.dto";
+import type {
+  AdminListingPromotionGrantBodyType,
+  ListingPromotionPurchaseBodyType,
+} from "@modules/listing-promotion/listing-promotion.dto";
 
 import { dbServiceInstance, DBService } from "@/core";
 
@@ -55,6 +51,7 @@ type PromotionUpdate = {
   promotionUntil: Date | null;
   promotionDiscountPercent: string | null;
   discount?: string | null;
+  promotionStyleBadge?: string | null;
   publishedAt: Date;
   updatedAt: Date;
 };
@@ -102,12 +99,7 @@ export class ListingPromotionService {
     }
   }
 
-  async purchase(
-    userId: number,
-    entity: PromotableEntityType,
-    listingId: number,
-    body: ListingPromotionPurchaseBodyType,
-  ) {
+  async purchase(userId: number, entity: PromotableEntityType, listingId: number, body: ListingPromotionPurchaseBodyType) {
     const settings = await platformSettingsServiceInstance.get("promotion_fees");
     const amount = this.resolveFee(settings, entity, body.type, body.specialSaleDays);
     const listing = await this.getListing(entity, listingId, { ownerUserId: userId });
@@ -116,12 +108,7 @@ export class ListingPromotionService {
     const result = await this.applyPromotion(entity, listingId, listing, body);
 
     return this.db.instance.transaction(async (tx) => {
-      await this.wallet.purchase(
-        userId,
-        amount,
-        `${PROMOTION_LABELS[body.type]} ${ENTITY_LABELS[entity]} #${listingId}`,
-        tx,
-      );
+      await this.wallet.purchase(userId, amount, `${PROMOTION_LABELS[body.type]} ${ENTITY_LABELS[entity]} #${listingId}`, tx);
 
       await this.persistPromotionUpdate(tx, entity, listingId, result.dbUpdate);
 
@@ -133,11 +120,7 @@ export class ListingPromotionService {
     });
   }
 
-  async grantPromotion(
-    entity: PromotableEntityType,
-    listingId: number,
-    body: AdminListingPromotionGrantBodyType,
-  ) {
+  async grantPromotion(entity: PromotableEntityType, listingId: number, body: AdminListingPromotionGrantBodyType) {
     if (body.clearPromotion) {
       const now = new Date();
       const update = this.buildClearPromotionUpdate(now);
@@ -169,9 +152,7 @@ export class ListingPromotionService {
       type: body.type,
       promotionTier: update.promotionTier,
       promotionUntil: update.promotionUntil,
-      promotionDiscountPercent: update.promotionDiscountPercent
-        ? Number(update.promotionDiscountPercent)
-        : null,
+      promotionDiscountPercent: update.promotionDiscountPercent ? Number(update.promotionDiscountPercent) : null,
     };
   }
 
@@ -194,9 +175,7 @@ export class ListingPromotionService {
         type: body.type,
         promotionTier: update.promotionTier,
         promotionUntil: update.promotionUntil,
-        promotionDiscountPercent: update.promotionDiscountPercent
-          ? Number(update.promotionDiscountPercent)
-          : null,
+        promotionDiscountPercent: update.promotionDiscountPercent ? Number(update.promotionDiscountPercent) : null,
       },
     };
   }
@@ -222,10 +201,7 @@ export class ListingPromotionService {
       return;
     }
 
-    await db
-      .update(businessEquipmentOfferings)
-      .set(dbUpdate)
-      .where(eq(businessEquipmentOfferings.id, listingId));
+    await db.update(businessEquipmentOfferings).set(dbUpdate).where(eq(businessEquipmentOfferings.id, listingId));
   }
 
   private toDbUpdate(entity: PromotableEntityType, update: PromotionUpdate) {
@@ -233,7 +209,7 @@ export class ListingPromotionService {
       return update;
     }
 
-    const { discount: _discount, ...rest } = update;
+    const { discount: _discount, promotionStyleBadge: _badge, ...rest } = update;
     return rest;
   }
 
@@ -243,6 +219,14 @@ export class ListingPromotionService {
     if (entity === "BUSINESS" && body.type === "DISCOUNT") {
       throw new AppError("تخفیف برای تأمین‌کننده قابل استفاده نیست.", 400);
     }
+
+    if (
+      body.type === "SPECIAL_SALE" &&
+      (entity === "OWNER_PRODUCT" || entity === "CLASSIFIED") &&
+      !body.promotionStyleBadge
+    ) {
+      throw new AppError("برچسب نمایش فروش ویژه الزامی است.", 400);
+    }
   }
 
   private buildClearPromotionUpdate(now: Date): PromotionUpdate {
@@ -251,6 +235,7 @@ export class ListingPromotionService {
       promotionUntil: null,
       promotionDiscountPercent: null,
       discount: null,
+      promotionStyleBadge: null,
       publishedAt: now,
       updatedAt: now,
     };
@@ -288,6 +273,9 @@ export class ListingPromotionService {
 
     if (nextTier === PROMOTION_TIER.SPECIAL_SALE) {
       update.promotionUntil = addDays(now, body.specialSaleDays!);
+      update.promotionStyleBadge = body.promotionStyleBadge ?? null;
+    } else {
+      update.promotionStyleBadge = null;
     }
 
     const shouldClearDiscount = body.clearDiscount || body.discountPercent === 0;
@@ -325,12 +313,14 @@ export class ListingPromotionService {
     }
 
     if (
-      !skipPriceValidation &&
-      body.discountPercent &&
-      !hasPrice &&
-      body.type !== "DISCOUNT" &&
-      entity !== "BUSINESS"
+      body.type === "SPECIAL_SALE" &&
+      (entity === "OWNER_PRODUCT" || entity === "CLASSIFIED") &&
+      !body.promotionStyleBadge
     ) {
+      throw new AppError("برچسب نمایش فروش ویژه الزامی است.", 400);
+    }
+
+    if (!skipPriceValidation && body.discountPercent && !hasPrice && body.type !== "DISCOUNT" && entity !== "BUSINESS") {
       throw new AppError("برای نمایش تخفیف، ثبت قیمت الزامی است.", 400);
     }
   }
@@ -349,6 +339,7 @@ export class ListingPromotionService {
       promotionUntil: listing.promotionUntil ?? null,
       promotionDiscountPercent: listing.promotionDiscountPercent ?? null,
       discount: listing.promotionDiscountPercent ?? null,
+      promotionStyleBadge: null,
       publishedAt: now,
       updatedAt: now,
     };
@@ -375,6 +366,7 @@ export class ListingPromotionService {
 
       if (nextTier === PROMOTION_TIER.SPECIAL_SALE) {
         update.promotionUntil = addDays(now, body.specialSaleDays!);
+        update.promotionStyleBadge = body.promotionStyleBadge ?? null;
         if (body.discountPercent) {
           update.promotionDiscountPercent = toDecimalString(body.discountPercent) ?? null;
           update.discount = update.promotionDiscountPercent;
@@ -383,6 +375,13 @@ export class ListingPromotionService {
     } else if (body.discountPercent) {
       update.promotionDiscountPercent = toDecimalString(body.discountPercent) ?? null;
       update.discount = update.promotionDiscountPercent;
+      if (body.type === "SPECIAL_SALE" && body.promotionStyleBadge) {
+        update.promotionStyleBadge = body.promotionStyleBadge;
+        update.promotionUntil = addDays(now, body.specialSaleDays!);
+      }
+    } else if (body.type === "SPECIAL_SALE" && body.promotionStyleBadge) {
+      update.promotionStyleBadge = body.promotionStyleBadge;
+      update.promotionUntil = addDays(now, body.specialSaleDays!);
     }
 
     return update;
@@ -433,9 +432,7 @@ export class ListingPromotionService {
         .where(
           and(
             eq(ownerProductRegistrations.id, listingId),
-            scope?.ownerUserId != null
-              ? eq(ownerProductRegistrations.userId, scope.ownerUserId)
-              : undefined,
+            scope?.ownerUserId != null ? eq(ownerProductRegistrations.userId, scope.ownerUserId) : undefined,
             isNull(ownerProductRegistrations.deletedAt),
           ),
         )
@@ -459,9 +456,7 @@ export class ListingPromotionService {
         .where(
           and(
             eq(businessProfiles.id, listingId),
-            scope?.ownerUserId != null
-              ? eq(businessProfiles.ownerUserId, scope.ownerUserId)
-              : undefined,
+            scope?.ownerUserId != null ? eq(businessProfiles.ownerUserId, scope.ownerUserId) : undefined,
             scope?.ownerUserId != null ? eq(businessProfiles.status, "ACTIVE") : undefined,
             isNull(businessProfiles.deletedAt),
           ),
@@ -500,7 +495,4 @@ export class ListingPromotionService {
   }
 }
 
-export const listingPromotionServiceInstance = new ListingPromotionService(
-  dbServiceInstance,
-  walletServiceInstance,
-);
+export const listingPromotionServiceInstance = new ListingPromotionService(dbServiceInstance, walletServiceInstance);

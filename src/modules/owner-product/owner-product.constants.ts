@@ -23,6 +23,7 @@ export const OWNER_PRODUCT_LIST_SELECT = {
   promotionTier: ownerProductRegistrations.promotionTier,
   promotionUntil: ownerProductRegistrations.promotionUntil,
   promotionDiscountPercent: ownerProductRegistrations.promotionDiscountPercent,
+  promotionStyleBadge: ownerProductRegistrations.promotionStyleBadge,
 };
 
 export const OWNER_PRODUCT_DETAIL_SELECT = {

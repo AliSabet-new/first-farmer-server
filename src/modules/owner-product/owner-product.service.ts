@@ -168,13 +168,15 @@ export class OwnerProductService {
 
   async listMapMarkers(limit = 80) {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
-    const clamped = Math.min(Math.max(limit, 1), 120);
+    const clamped = Math.min(Math.max(limit, 1), 500);
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
       isNotNull(ownerProductRegistrations.latitude),
       isNotNull(ownerProductRegistrations.longitude),
+      // /map shows field products only while before / during harvest.
+      inArray(ownerProductRegistrations.processStatus, ["BEFORE_HARVEST", "HARVESTING"]),
     );
 
     const rows = await this.db.instance
@@ -212,6 +214,9 @@ export class OwnerProductService {
           district: source?.district ?? null,
           latitude,
           longitude,
+          processStatus: source?.processStatus ?? row.processStatus ?? null,
+          publishedAt: row.publishedAt ?? null,
+          createdAt: row.createdAt ?? null,
           href: `/products/${row.id}`,
         };
       })
