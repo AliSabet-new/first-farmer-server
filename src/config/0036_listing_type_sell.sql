@@ -1,0 +1,2 @@
+ALTER TABLE `classified_listings`
+  MODIFY COLUMN `listing_type` ENUM('SALE','SELL','RENTAL','WANTED','SERVICE') NOT NULL DEFAULT 'SALE';

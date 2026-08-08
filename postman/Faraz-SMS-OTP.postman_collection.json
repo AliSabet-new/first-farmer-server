@@ -1,0 +1,174 @@
+{
+  "info": {
+    "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "name": "First Farmer — SMS OTP",
+    "description": "Test Faraz (IPPanel) pattern SMS and the app auth OTP flow.\n\n**Import:** Postman → Import → select this file (and optionally `Faraz-SMS-OTP.postman_environment.json`).\n\n**Phone:** `09057214449`\n**Sample OTP:** `123456` (change before send)\n\n**Note:** The app's axios client posts to `/` which hits the wrong URL. This collection uses the correct full endpoint URL.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:5000"
+    },
+    {
+      "key": "faraz_api_url",
+      "value": "https://api2.ippanel.com/api/v1/sms/pattern/normal/send"
+    },
+    {
+      "key": "faraz_api_key",
+      "value": "OWZiM2E4YTYtNmQxZC00NWJjLWE2MWEtMjgyZDViZmRlYTBkNzdmZjMzMTI3OWZkMjNjZTk5MjQ4MjdiZTM4Nzk2MjM="
+    },
+    {
+      "key": "otp_pattern_id",
+      "value": "4jwgaqdhdxplrch"
+    },
+    {
+      "key": "sender_number",
+      "value": "5000125475"
+    },
+    {
+      "key": "phone",
+      "value": "09057214449"
+    },
+    {
+      "key": "otp_code",
+      "value": "123456"
+    },
+    {
+      "key": "otp_session",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Faraz SMS (direct)",
+      "item": [
+        {
+          "name": "Send OTP pattern SMS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "apikey",
+                "value": "{{faraz_api_key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{otp_pattern_id}}\",\n  \"sender\": \"{{sender_number}}\",\n  \"recipient\": \"{{phone}}\",\n  \"variable\": {\n    \"code\": \"{{otp_code}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{faraz_api_url}}",
+            "description": "Calls IPPanel/Faraz pattern API directly (same payload as `sendOTP` in the server).\n\nIf this fails with `ECONNREFUSED`, check proxy env vars (`HTTP_PROXY` / `HTTPS_PROXY`) or network access to `api2.ippanel.com`.\n\nSome accounts expect `+989057214449` instead of `09057214449` — try changing `phone` if you get a recipient error."
+          },
+          "response": []
+        },
+        {
+          "name": "Send OTP (recipient +98 format)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "apikey",
+                "value": "{{faraz_api_key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{otp_pattern_id}}\",\n  \"sender\": \"{{sender_number}}\",\n  \"recipient\": \"+989057214449\",\n  \"variable\": {\n    \"code\": \"{{otp_code}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{faraz_api_url}}",
+            "description": "Same as above but recipient in international `+98` format."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "App Auth OTP",
+      "item": [
+        {
+          "name": "1. Request OTP (otp-login)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "const token = json?.data?.token;",
+                  "if (token) {",
+                  "  pm.collectionVariables.set('otp_session', token);",
+                  "  console.log('Saved otp_session from data.token for verify step');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{phone}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/api/v1/auth/otp-login",
+            "description": "Triggers server OTP flow: saves code in DB and sends SMS via Faraz.\n\nResponse: `{ data: { token } }` — the test script saves `token` into `otp_session` for the verify request."
+          },
+          "response": []
+        },
+        {
+          "name": "2. Verify OTP (otp-verify)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"otpCode\": \"{{otp_code}}\",\n  \"otpSession\": \"{{otp_session}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/api/v1/auth/otp-verify",
+            "description": "Run **after** otp-login. Set `otp_code` to the code you received by SMS (or from DB in dev)."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

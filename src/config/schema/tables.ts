@@ -98,7 +98,6 @@ import {
   MARKETPLACE_ORDER_STATUSES,
   OWNER_PRODUCT_PROCESS_STATUSES,
   OWNER_PRODUCT_WEIGHT_UNITS,
-  PROMOTION_STYLE_BADGE_ICON_KEYS,
 } from "@/config/schema/enums";
 import {
   bigPk,
@@ -672,11 +671,12 @@ export const promotionStyleBadges = mysqlTable(
     id: intPk(),
     slug: varchar("slug", { length: 64 }).notNull(),
     label: varchar("label", { length: 255 }).notNull(),
-    iconKey: mysqlEnum("icon_key", PROMOTION_STYLE_BADGE_ICON_KEYS).notNull().default("Star"),
+    iconKey: varchar("icon_key", { length: 64 }).notNull().default("Star"),
     className: varchar("class_name", { length: 255 }).notNull().default("bg-purple-700 text-white"),
     sortOrder: int("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
-    ...timestamps(),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
   },
   (t) => [
     uniqueIndex("uk_promotion_style_badges_slug").on(t.slug),

@@ -40,6 +40,10 @@ export const ArticleSlugParamSchema = z.object({
   slug: z.string().trim().min(1).max(255),
 });
 
+export const ArticleBreakingNewsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(20).default(8),
+});
+
 const articleBodyFields = {
   title: z.string().trim().min(3, "عنوان باید حداقل ۳ کاراکتر باشد").max(255),
   excerpt: z.string().trim().max(500).optional(),
@@ -58,6 +62,7 @@ export const CreateArticleSchema = z.object(articleBodyFields);
 export const UpdateArticleSchema = CreateArticleSchema.partial();
 
 export type ArticleFeedQuerySchemaType = z.infer<typeof ArticleFeedQuerySchema>;
+export type ArticleBreakingNewsQuerySchemaType = z.infer<typeof ArticleBreakingNewsQuerySchema>;
 export type ArticleMineQuerySchemaType = z.infer<typeof ArticleMineQuerySchema>;
 export type CreateArticleSchemaType = z.infer<typeof CreateArticleSchema>;
 export type UpdateArticleSchemaType = z.infer<typeof UpdateArticleSchema>;

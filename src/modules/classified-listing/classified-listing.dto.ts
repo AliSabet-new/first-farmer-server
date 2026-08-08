@@ -46,7 +46,7 @@ export const CreateClassifiedListingBaseSchema = z.object({
     .trim()
     .min(10, "توضیحات باید حداقل ۱۰ کاراکتر باشد")
     .max(5000, "توضیحات نباید بیشتر از ۵۰۰۰ کاراکتر باشد"),
-  listingType: z.enum(LISTING_TYPES).default("SALE"),
+  listingType: z.enum(LISTING_TYPES).default("SELL"),
   price: optionalDecimal,
   isFixedPrice: formBoolean.default(false),
   isNegotiable: formBoolean.default(false),

@@ -38,6 +38,7 @@ import {
   publishableFeedWhere,
   publishedWithinWhere,
 } from "@modules/listing/listing-feed.utils";
+import { listingTypeFeedWhere } from "@modules/listing/listing-type.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import { fetchSellerBadgesByUserIds, fetchSellerBusinessByUserIds } from "@modules/business/seller-badge.utils";
 
@@ -63,7 +64,7 @@ export class ClassifiedListingService {
       categoryId ? eq(classifiedListings.categoryId, categoryId) : undefined,
       provinceId ? eq(classifiedListings.provinceId, provinceId) : undefined,
       cityId ? eq(classifiedListings.cityId, cityId) : undefined,
-      listingType ? eq(classifiedListings.listingType, listingType) : undefined,
+      listingType ? listingTypeFeedWhere(classifiedListings.listingType, listingType) : undefined,
       publishedWithinWhere(classifiedListings.publishedAt, publishedWithin),
       promotion === "quick_sale"
         ? quickSaleWhere(classifiedListings)

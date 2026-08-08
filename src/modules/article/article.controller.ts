@@ -4,6 +4,7 @@ import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { articleServiceInstance, ArticleService } from "@modules/article/article.service";
 import type {
+  ArticleBreakingNewsQuerySchemaType,
   ArticleFeedQuerySchemaType,
   ArticleMineQuerySchemaType,
   CreateArticleSchemaType,
@@ -20,6 +21,12 @@ export class ArticleController {
     const query = req.validatedQuery as ArticleFeedQuerySchemaType;
     const result = await this.service.listFeed(query);
     res.json(ApiResponse.success(result, "فهرست مقالات"));
+  });
+
+  listBreakingNews = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as ArticleBreakingNewsQuerySchemaType;
+    const items = await this.service.listBreakingNews(query.limit);
+    res.json(ApiResponse.success({ items }, "اخبار فوری"));
   });
 
   getPublicById = catchAsync(async (req, res) => {

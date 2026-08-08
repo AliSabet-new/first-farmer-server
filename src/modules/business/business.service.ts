@@ -443,11 +443,7 @@ export class BusinessService {
             avatar: row.ownerAvatar,
             isVerified: row.ownerIsVerified,
           },
-          products: (productsEntry?.items ?? []).map((item) => ({
-            id: item.id,
-            title: item.title,
-            coverImage: item.coverImage ?? null,
-          })),
+          products: productsEntry?.items ?? [],
           productsCount: productsEntry?.count ?? 0,
           stats: {
             reviewsCount: reviewStats.reviewsCount,
@@ -979,6 +975,7 @@ export class BusinessService {
         title: supplierProducts.title,
         unit: supplierProducts.unit,
         basePrice: supplierProducts.basePrice,
+        minOrderQty: supplierProducts.minOrderQty,
         capacityAmount: supplierProducts.capacityAmount,
         capacityUnit: supplierProducts.capacityUnit,
         capacityPeriod: supplierProducts.capacityPeriod,
@@ -1004,6 +1001,7 @@ export class BusinessService {
       createdAt: row.createdAt,
       unit: row.unit,
       basePrice: row.basePrice,
+      minOrderQty: row.minOrderQty,
       capacityAmount: row.capacityAmount,
       capacityUnit: row.capacityUnit,
       capacityPeriod: row.capacityPeriod,
@@ -1069,6 +1067,7 @@ export class BusinessService {
           priceOnRequest?: boolean;
           unit?: string | null;
           basePrice?: string | null;
+          minOrderQty?: string | null;
           capacityAmount?: string | null;
           capacityUnit?: string | null;
           capacityPeriod?: string | null;
@@ -1086,6 +1085,7 @@ export class BusinessService {
         title: supplierProducts.title,
         unit: supplierProducts.unit,
         basePrice: supplierProducts.basePrice,
+        minOrderQty: supplierProducts.minOrderQty,
         capacityAmount: supplierProducts.capacityAmount,
         capacityUnit: supplierProducts.capacityUnit,
         capacityPeriod: supplierProducts.capacityPeriod,
@@ -1117,6 +1117,7 @@ export class BusinessService {
           priceOnRequest: true,
           unit: row.unit,
           basePrice: row.basePrice,
+          minOrderQty: row.minOrderQty,
           capacityAmount: row.capacityAmount,
           capacityUnit: row.capacityUnit,
           capacityPeriod: row.capacityPeriod,

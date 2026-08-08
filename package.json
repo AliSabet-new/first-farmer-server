@@ -18,6 +18,7 @@
     "db:seed:ads": "bun scripts/seed-classified-ads-sample.ts",
     "db:seed:notification": "bun scripts/seed-notification-public.ts",
     "db:seed:channel": "bun scripts/seed-official-channel.ts",
+    "db:seed:data-new": "bun scripts/import-data-new-sql.ts",
     "db:setup:videos": "bun scripts/create-videos-table.ts",
     "db:ensure:tag-display": "bun scripts/ensure-tag-display-style.ts"
   },

@@ -4,6 +4,7 @@ import { authMiddlewareInstance, validate } from "@/core";
 
 import { articleControllerInstance, articleCoverUpload } from "@modules/article/article.controller";
 import {
+  ArticleBreakingNewsQuerySchema,
   ArticleFeedQuerySchema,
   ArticleIdParamSchema,
   ArticleMineQuerySchema,
@@ -15,6 +16,11 @@ import {
 const router = Router();
 
 router.get("/", validate({ query: ArticleFeedQuerySchema }), articleControllerInstance.listFeed);
+router.get(
+  "/breaking-news",
+  validate({ query: ArticleBreakingNewsQuerySchema }),
+  articleControllerInstance.listBreakingNews,
+);
 router.get("/slug/:slug", validate({ params: ArticleSlugParamSchema }), articleControllerInstance.getPublicBySlug);
 
 router.get(

@@ -1,13 +1,13 @@
 import { z } from "zod";
 
 import { PROMOTION_STYLE_BADGE_ICON_KEYS } from "@/config/schema/enums";
+import { slugifyPromotionStyleBadge } from "@modules/promotion-style-badge/promotion-style-badge.utils";
 
-const slugSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(64)
-  .regex(/^[A-Z0-9_]+$/, "اسلاگ فقط می‌تواند شامل حروف بزرگ انگلیسی، اعداد و خط زیر باشد");
+const optionalSlugSchema = z.preprocess((value) => {
+  if (value == null || value === "") return undefined;
+  const normalized = slugifyPromotionStyleBadge(String(value));
+  return normalized || undefined;
+}, z.string().min(1).max(64).regex(/^[A-Z0-9_]+$/).optional());
 
 const formBoolean = z.preprocess((value) => {
   if (value === true || value === "true" || value === "1" || value === 1) return true;
@@ -18,7 +18,7 @@ const formBoolean = z.preprocess((value) => {
 
 const badgeFields = {
   label: z.string().trim().min(1).max(255),
-  slug: slugSchema.optional(),
+  slug: optionalSlugSchema,
   iconKey: z.enum(PROMOTION_STYLE_BADGE_ICON_KEYS),
   className: z.string().trim().min(1).max(255),
   sortOrder: z.coerce.number().int().min(0).max(9999).optional(),

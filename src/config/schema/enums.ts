@@ -5,7 +5,7 @@ export const USER_RESPONSE_STATUSES = ["AVAILABLE", "BUSY"] as const;
 export const APPROVAL_STATUSES = ["APPROVED", "PENDING", "REJECTED"] as const;
 export const CATEGORY_DOMAINS = ["CLASSIFIED", "OWNER_PRODUCT", "EVENT"] as const;
 
-export const LISTING_TYPES = ["SALE", "RENTAL", "WANTED", "SERVICE"] as const;
+export const LISTING_TYPES = ["SALE", "SELL", "RENTAL", "WANTED", "SERVICE"] as const;
 export const LISTING_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT", "BUSINESS"] as const;
 export const PROMOTABLE_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT", "BUSINESS", "EQUIPMENT_OFFERING"] as const;
 export type PromotableEntityType = (typeof PROMOTABLE_ENTITY_TYPES)[number];

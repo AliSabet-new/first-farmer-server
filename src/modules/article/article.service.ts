@@ -14,6 +14,7 @@ import {
 } from "@modules/article/article-image.utils";
 import { mergeArticleWhere, publishableArticleWhere } from "@modules/article/article-feed.utils";
 import { resolveUniqueArticleSlug } from "@modules/article/article.utils";
+import { BLOG_PRIORITY } from "@modules/blog/blog.constants";
 import { tagServiceInstance } from "@modules/tag";
 import type {
   ArticleFeedQuerySchemaType,
@@ -85,6 +86,29 @@ export class ArticleService {
       ...row,
       tag: tagMap.get(row.id)?.[0] ?? null,
     }));
+  }
+
+  async listBreakingNews(limit = 8) {
+    const where = mergeArticleWhere(
+      publishableArticleWhere(articles),
+      eq(articles.blogPriority, BLOG_PRIORITY.BREAKING),
+    );
+
+    const rows = await this.db.instance
+      .select(ARTICLE_LIST_SELECT)
+      .from(articles)
+      .where(where)
+      .orderBy(desc(articles.publishedAt), desc(articles.id))
+      .limit(limit);
+
+    const tagMap = await tagServiceInstance.getTagsForArticles(rows.map((row) => row.id));
+
+    return rows
+      .filter((row) => Boolean(row.title?.trim()))
+      .map((row) => ({
+        ...row,
+        tags: tagMap.get(row.id) ?? [],
+      }));
   }
 
   async getPublicById(id: number) {

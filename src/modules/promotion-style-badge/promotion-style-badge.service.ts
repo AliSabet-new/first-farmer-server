@@ -9,14 +9,7 @@ import type {
   AdminPromotionStyleBadgeUpdateBodyType,
   PromotionStyleBadgeListQueryType,
 } from "@modules/promotion-style-badge/promotion-style-badge.dto";
-
-const toSlug = (label: string) =>
-  label
-    .trim()
-    .toUpperCase()
-    .replace(/[^\w\u0600-\u06FF]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 64) || `BADGE_${Date.now()}`;
+import { slugifyPromotionStyleBadge } from "@modules/promotion-style-badge/promotion-style-badge.utils";
 
 export class PromotionStyleBadgeService {
   constructor(private readonly db: DBService) {}
@@ -53,7 +46,7 @@ export class PromotionStyleBadgeService {
   }
 
   async create(data: AdminPromotionStyleBadgeCreateBodyType) {
-    const slug = (data.slug?.trim() || toSlug(data.label)).toUpperCase();
+    const slug = data.slug?.trim() || slugifyPromotionStyleBadge(data.label);
     await this.assertSlugAvailable(slug);
 
     const [inserted] = await this.db.instance
@@ -73,7 +66,10 @@ export class PromotionStyleBadgeService {
 
   async update(id: number, data: AdminPromotionStyleBadgeUpdateBodyType) {
     const current = await this.findOne(id);
-    const nextSlug = data.slug?.trim().toUpperCase() ?? current.slug;
+    const nextSlug =
+      data.slug != null
+        ? data.slug.trim() || slugifyPromotionStyleBadge(data.label ?? current.label, current.slug)
+        : current.slug;
 
     if (nextSlug !== current.slug) {
       await this.assertSlugAvailable(nextSlug, id);

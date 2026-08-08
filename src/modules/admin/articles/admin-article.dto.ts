@@ -57,7 +57,7 @@ const articleFields = {
   body: z.string().trim().min(10).max(50000),
   tagIds: jsonNumberArray,
   tagSlugs: jsonStringArray,
-  blogPriority: z.coerce.number().int().min(1).max(2).optional().nullable(),
+  blogPriority: z.coerce.number().int().min(1).max(3).optional().nullable(),
   slug: z
     .string()
     .trim()
