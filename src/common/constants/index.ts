@@ -93,7 +93,11 @@ export const OTP_EXPIRY_MS = 1000 * 60 * 2;
 /** Must be `/` so the browser sends the refresh cookie on app pages (middleware, RSC), not only `/api/v1/auth/*`. */
 export const REFRESH_COOKIE_PATH = "/";
 /** Comma-separated browser origins allowed in production (e.g. `http://192.168.1.2:3000,http://localhost:3000`). */
-export const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:3000";
+/** Browser app origin for SMS deep links (adds https:// when missing). */
+export const CLIENT_URL = (() => {
+  const raw = (process.env.CLIENT_URL || "http://localhost:3000").trim().replace(/\/$/, "");
+  return /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+})();
 export const DOMAIN = process.env.DOMAIN;
 
 export const RATE_LIMIT_WINDOW_MS = parseInt(process.env.RATE_LIMIT_WINDOW_MS || "15 * 60 * 1000", 10);

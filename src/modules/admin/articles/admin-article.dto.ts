@@ -40,6 +40,24 @@ const jsonNumberArray = z.preprocess((value) => {
   return value;
 }, z.array(z.coerce.number().int().positive()).max(20).optional());
 
+const optionalNullableDate = z.preprocess((value) => {
+  if (value === undefined) return undefined;
+  if (value === null || value === "" || value === "null") return null;
+  return value;
+}, z.coerce.date().optional().nullable());
+
+const optionalNullableBlogPriority = z.preprocess((value) => {
+  if (value === undefined) return undefined;
+  if (value === null || value === "" || value === "null") return null;
+  return value;
+}, z.coerce.number().int().min(1).max(3).optional().nullable());
+
+const optionalNullableExcerpt = z.preprocess((value) => {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  return value;
+}, z.string().trim().max(500).optional().nullable());
+
 export const AdminArticleListQuery = z.object({
   page: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -53,11 +71,11 @@ export const AdminArticleListQuery = z.object({
 
 const articleFields = {
   title: z.string().trim().min(3).max(255),
-  excerpt: z.string().trim().max(500).optional().nullable(),
+  excerpt: optionalNullableExcerpt,
   body: z.string().trim().min(10).max(50000),
   tagIds: jsonNumberArray,
   tagSlugs: jsonStringArray,
-  blogPriority: z.coerce.number().int().min(1).max(3).optional().nullable(),
+  blogPriority: optionalNullableBlogPriority,
   slug: z
     .string()
     .trim()
@@ -66,7 +84,7 @@ const articleFields = {
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
     .optional(),
   status: z.enum(CONTENT_STATUSES).optional(),
-  publishedAt: z.coerce.date().optional().nullable(),
+  publishedAt: optionalNullableDate,
 };
 
 export const AdminArticleCreateBody = z.object({

@@ -306,11 +306,23 @@ export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => 
       row.minPrice,
       row.maxPrice,
       row.referencePrice,
-      row.effectiveDate,
+      // Keep as text so Excel doesn't convert to serial and shift the day.
+      String(row.effectiveDate),
     ]),
   ];
 
   const sheet = XLSX.utils.aoa_to_sheet(data);
+
+  // Force effectiveDate column (I) as text.
+  for (let index = 1; index <= rows.length; index += 1) {
+    const cell = sheet[`I${index + 1}`];
+    if (cell) {
+      cell.t = "s";
+      cell.z = "@";
+      cell.v = String(rows[index - 1]?.effectiveDate ?? "");
+    }
+  }
+
   sheet["!cols"] = [
     { wch: 10 },
     { wch: 24 },
@@ -333,4 +345,21 @@ export const toDateOnlyString = (date: Date): string => {
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+};
+
+/** Normalize MySQL DATE / Date / ISO string to YYYY-MM-DD without UTC shift. */
+export const normalizeSnapshotDay = (value: string | Date): string => {
+  if (value instanceof Date) {
+    const y = value.getUTCFullYear();
+    const m = String(value.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(value.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  const matched = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value).trim());
+  if (matched) return `${matched[1]}-${matched[2]}-${matched[3]}`;
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return String(value).slice(0, 10);
+  return normalizeSnapshotDay(parsed);
 };

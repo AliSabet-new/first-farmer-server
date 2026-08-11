@@ -1,11 +1,10 @@
-import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull } from "drizzle-orm";
 
 import { categories, classifiedListingMedia, classifiedListings, users } from "@/config";
 import { createError, Errors, patchPayload } from "@/common";
 import { normalizeIranPhone } from "@/common/utils/phone";
 import { DBService, dbServiceInstance } from "@/core";
 import { LocationService, locationServiceInstance } from "@modules/location";
-import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { classifiedListingServiceInstance } from "@modules/classified-listing/classified-listing.service";
 import { videoServiceInstance } from "@modules/video";
 
@@ -24,7 +23,12 @@ import {
   resolvePublishedAtOnApprove,
 } from "@modules/admin/listings/admin-listing-approval.utils";
 import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
-import { maybeSendAdminListingCreatedSms } from "@modules/admin/listings/admin-listing-sms.utils";
+import { buildAdminListingOwnerSearch } from "@modules/admin/listings/admin-listing-search.utils";
+import { adminListingUnpublishedFirst } from "@modules/admin/listings/admin-listing-order.utils";
+import {
+  notifyAdminListingApprovalUpdated,
+  notifyAdminListingCreated,
+} from "@modules/admin/listings/admin-listing-notify.utils";
 
 const SORT_MAP = {
   createdAt: classifiedListings.createdAt,
@@ -42,7 +46,7 @@ export class AdminClassifiedListingService {
   async find(query: AdminClassifiedListQueryType) {
     const { page, limit, sort, order } = query;
     const where = this.buildFilters(query);
-    const orderBy = order === "asc" ? asc(SORT_MAP[sort]) : desc(SORT_MAP[sort]);
+    const sortOrder = order === "asc" ? asc(SORT_MAP[sort]) : desc(SORT_MAP[sort]);
 
     const [data, [{ total }]] = await Promise.all([
       this.db.instance
@@ -51,10 +55,19 @@ export class AdminClassifiedListingService {
         .innerJoin(users, eq(classifiedListings.userId, users.id))
         .leftJoin(categories, eq(classifiedListings.categoryId, categories.id))
         .where(where)
-        .orderBy(orderBy)
+        .orderBy(
+          adminListingUnpublishedFirst(classifiedListings.publishedAt),
+          desc(classifiedListings.promotionTier),
+          sortOrder,
+          desc(classifiedListings.id),
+        )
         .limit(limit)
         .offset(page * limit),
-      this.db.instance.select({ total: count() }).from(classifiedListings).where(where),
+      this.db.instance
+        .select({ total: count() })
+        .from(classifiedListings)
+        .innerJoin(users, eq(classifiedListings.userId, users.id))
+        .where(where),
     ]);
 
     const labels = await this.location.getLabelsByCityIds(
@@ -175,13 +188,15 @@ export class AdminClassifiedListingService {
         updatedAt: new Date(),
       })
       .where(eq(classifiedListings.id, created.id));
-    await maybeSendAdminListingCreatedSms({
+    await notifyAdminListingCreated({
       db: this.db.instance,
       userId,
       listingId: created.id,
       title: created.title ?? listing.title,
       kind: "classified",
       sendSms,
+      publishedAt: listing.publishedAt ?? created.publishedAt ?? new Date(),
+      contactPhone: listing.contactPhone ?? ownerPhone ?? null,
     });
     return this.findOne(created.id);
   }
@@ -279,15 +294,14 @@ export class AdminClassifiedListingService {
         .limit(1);
 
       if (owner) {
-        const rejectReason = data.approvalRejectReason?.trim();
-        void notificationServiceInstance.createForUser(owner.userId, {
-          type: data.approvalStatus === "APPROVED" ? "LISTING_APPROVAL" : "SYSTEM",
-          title: data.approvalStatus === "APPROVED" ? "آگهی شما تایید شد" : "آگهی شما رد شد",
-          message:
-            data.approvalStatus === "APPROVED"
-              ? `آگهی «${owner.title}» توسط ادمین تأیید شد.`
-              : `آگهی «${owner.title}» تایید نشد.${rejectReason ? `\nدلیل: ${rejectReason}` : ""}`,
-          actionUrl: `/profile/ads/${id}`,
+        await notifyAdminListingApprovalUpdated({
+          userId: owner.userId,
+          listingId: id,
+          title: owner.title ?? "",
+          kind: "classified",
+          approvalStatus: data.approvalStatus,
+          previousStatus: before?.approvalStatus,
+          rejectReason: data.approvalRejectReason,
         });
       }
     }
@@ -357,9 +371,7 @@ export class AdminClassifiedListingService {
       provinceId ? eq(classifiedListings.provinceId, provinceId) : undefined,
       userId ? eq(classifiedListings.userId, userId) : undefined,
       listingType ? eq(classifiedListings.listingType, listingType) : undefined,
-      search
-        ? or(like(classifiedListings.title, `%${search}%`), like(classifiedListings.description, `%${search}%`))
-        : undefined,
+      buildAdminListingOwnerSearch(search, classifiedListings.title, classifiedListings.description),
     );
   }
 

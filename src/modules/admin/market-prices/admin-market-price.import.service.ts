@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import {
   marketHubs,
@@ -17,6 +17,7 @@ import {
   buildImportWorkbookBuffer,
   parseSpreadsheetBuffer,
   toDateOnlyString,
+  normalizeSnapshotDay,
   type ImportRowError,
   type ImportTemplateRow,
   type ParsedImportRow,
@@ -31,6 +32,31 @@ export type ImportMarketPricesResult = {
   updated: number;
   skipped: number;
   errors: ImportRowError[];
+};
+
+const snapshotPricesEqual = (
+  left: {
+    minPrice: string | number | null | undefined;
+    maxPrice: string | number | null | undefined;
+    referencePrice?: string | number | null | undefined;
+  },
+  right: {
+    minPrice: string | number | null | undefined;
+    maxPrice: string | number | null | undefined;
+    referencePrice?: string | number | null | undefined;
+  },
+) => {
+  const norm = (value: string | number | null | undefined) => {
+    if (value == null || value === "") return null;
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : null;
+  };
+
+  return (
+    norm(left.minPrice) === norm(right.minPrice) &&
+    norm(left.maxPrice) === norm(right.maxPrice) &&
+    norm(left.referencePrice) === norm(right.referencePrice)
+  );
 };
 
 export class AdminMarketPriceImportService {
@@ -66,7 +92,8 @@ export class AdminMarketPriceImportService {
       try {
         const outcome = await this.upsertRow(row, userId);
         if (outcome === "created") created += 1;
-        else updated += 1;
+        else if (outcome === "updated") updated += 1;
+        else skipped += 1;
       } catch (error) {
         const message =
           error instanceof AppError
@@ -99,11 +126,33 @@ export class AdminMarketPriceImportService {
     };
   }
 
-  private async upsertRow(row: ParsedImportRow, userId?: number): Promise<"created" | "updated"> {
+  private async upsertRow(
+    row: ParsedImportRow,
+    userId?: number,
+  ): Promise<"created" | "updated" | "skipped"> {
+    const variantId = row.variantId ?? null;
+    const effectiveDateValue = toDateOnlyString(row.effectiveDate);
+
+    const latest = await this.findLatestSnapshot(row.hubId, row.commodityId, variantId);
+    const incoming = {
+      minPrice: row.minPrice,
+      maxPrice: row.maxPrice,
+      referencePrice: row.referencePrice ?? null,
+    };
+
+    // Template prefills yesterday's prices onto today. Writing identical days
+    // makes changePercent always 0 — skip no-op rows so only real changes land.
+    if (latest && snapshotPricesEqual(latest, incoming)) {
+      const latestDay = normalizeSnapshotDay(latest.effectiveDate);
+      if (latestDay <= effectiveDateValue) {
+        return "skipped";
+      }
+    }
+
     const existing = await this.findExistingSnapshot(
       row.hubId,
       row.commodityId,
-      row.variantId ?? null,
+      variantId,
       row.effectiveDate,
     );
 
@@ -111,7 +160,7 @@ export class AdminMarketPriceImportService {
       {
         hubId: row.hubId,
         commodityId: row.commodityId,
-        variantId: row.variantId ?? null,
+        variantId,
         minPrice: row.minPrice,
         maxPrice: row.maxPrice,
         referencePrice: row.referencePrice ?? null,
@@ -123,6 +172,35 @@ export class AdminMarketPriceImportService {
     );
 
     return existing ? "updated" : "created";
+  }
+
+  private async findLatestSnapshot(
+    hubId: number,
+    commodityId: number,
+    variantId: number | null,
+  ) {
+    const [row] = await this.db.instance
+      .select({
+        id: marketPriceSnapshots.id,
+        minPrice: marketPriceSnapshots.minPrice,
+        maxPrice: marketPriceSnapshots.maxPrice,
+        referencePrice: marketPriceSnapshots.referencePrice,
+        effectiveDate: marketPriceSnapshots.effectiveDate,
+      })
+      .from(marketPriceSnapshots)
+      .where(
+        and(
+          eq(marketPriceSnapshots.hubId, hubId),
+          eq(marketPriceSnapshots.commodityId, commodityId),
+          variantId != null
+            ? eq(marketPriceSnapshots.variantId, variantId)
+            : isNull(marketPriceSnapshots.variantId),
+        ),
+      )
+      .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id))
+      .limit(1);
+
+    return row ?? null;
   }
 
   private async findExistingSnapshot(
@@ -142,7 +220,8 @@ export class AdminMarketPriceImportService {
           variantId != null
             ? eq(marketPriceSnapshots.variantId, variantId)
             : isNull(marketPriceSnapshots.variantId),
-          eq(marketPriceSnapshots.effectiveDate, effectiveDateValue as unknown as Date),
+          // DATE() avoids driver timezone mismatches on MySQL DATE columns.
+          sql`DATE(${marketPriceSnapshots.effectiveDate}) = ${effectiveDateValue}`,
         ),
       )
       .limit(1);

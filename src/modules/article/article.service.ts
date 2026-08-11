@@ -11,6 +11,7 @@ import { ARTICLE_DETAIL_SELECT, ARTICLE_LIST_SELECT } from "@modules/article/art
 import {
   cleanupDeletedArticleImages,
   collectArticleImagePaths,
+  normalizeUploadedArticleImagePath,
 } from "@modules/article/article-image.utils";
 import { mergeArticleWhere, publishableArticleWhere } from "@modules/article/article-feed.utils";
 import { resolveUniqueArticleSlug } from "@modules/article/article.utils";
@@ -169,7 +170,7 @@ export class ArticleService {
           excerpt: data.excerpt,
           body: data.body,
           kind: "ARTICLE",
-          coverImagePath: coverPath ?? null,
+          coverImagePath: coverPath ? normalizeUploadedArticleImagePath(coverPath) : null,
           status: "DRAFT",
           approvalStatus: "PENDING",
         })
@@ -208,7 +209,7 @@ export class ArticleService {
         excerpt: data.excerpt,
         body: data.body,
         slug,
-        coverImagePath: coverPath,
+        coverImagePath: coverPath ? normalizeUploadedArticleImagePath(coverPath) : undefined,
         status: "DRAFT" as const,
         approvalStatus: "PENDING" as const,
       });

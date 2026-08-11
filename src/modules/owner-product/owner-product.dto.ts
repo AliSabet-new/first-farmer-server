@@ -10,6 +10,11 @@ import {
   ListingMineQuerySchema,
 } from "@modules/listing/listing-feed.dto";
 import { keptMediaIdsField } from "@modules/listing/listing-update-media.dto";
+import {
+  PRE_SALE_DAYS_MAX,
+  PRE_SALE_DAYS_MIN,
+  normalizePreSaleDays,
+} from "@modules/owner-product/owner-product-pre-sale.utils";
 
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
 
@@ -41,6 +46,25 @@ export const refineProcessStatusHarvestDate = (
       code: "custom",
       path: ["harvestedAt"],
       message: "برای وضعیت قبل از برداشت، تاریخ برداشت الزامی است.",
+    });
+  }
+};
+
+export const refineProcessStatusPreSaleDays = (
+  data: {
+    processStatus?: (typeof OWNER_PRODUCT_PROCESS_STATUSES)[number] | null;
+    preSaleDays?: number | null;
+  },
+  ctx: z.RefinementCtx,
+) => {
+  if (data.processStatus !== "PRE_SALE") return;
+  if (data.preSaleDays == null) return;
+  const days = normalizePreSaleDays(data.preSaleDays);
+  if (days !== data.preSaleDays) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["preSaleDays"],
+      message: `مدت پیش‌فروش باید بین ${PRE_SALE_DAYS_MIN} تا ${PRE_SALE_DAYS_MAX} روز باشد.`,
     });
   }
 };
@@ -104,6 +128,14 @@ export const CreateOwnerProductBaseSchema = z.object({
   plantedAt: z.coerce.date().nullish(),
   harvestedAt: z.coerce.date().nullish(),
   processStatus: OwnerProductProcessStatusSchema,
+  /** PRE_SALE only: days until stock-inquiry (15–30, default 15). */
+  preSaleDays: z.coerce
+    .number()
+    .int()
+    .min(PRE_SALE_DAYS_MIN)
+    .max(PRE_SALE_DAYS_MAX)
+    .optional()
+    .default(PRE_SALE_DAYS_MIN),
   /** Optional Arvan VOD video (already uploaded via the video module) to attach on create. */
   videoPublicId: z.string().trim().uuid().optional(),
   businessId: positiveInt("شناسه کسب‌وکار نامعتبر است").optional(),
@@ -112,6 +144,7 @@ export const CreateOwnerProductBaseSchema = z.object({
 export const CreateOwnerProductSchema = CreateOwnerProductBaseSchema.superRefine((data, ctx) => {
   refineNegotiablePrice(data, ctx);
   refineProcessStatusHarvestDate(data, ctx);
+  refineProcessStatusPreSaleDays(data, ctx);
   refineProcessStatusMapLocation(data, ctx);
 });
 export type CreateOwnerProductSchemaType = z.infer<typeof CreateOwnerProductSchema>;
@@ -127,6 +160,12 @@ export const UpdateOwnerProductSchema = CreateOwnerProductBaseSchema.partial()
     weight: z.coerce.number().positive("مقدار باید بیشتر از صفر باشد").nullish(),
     weightUnit: z.enum(OWNER_PRODUCT_WEIGHT_UNITS).nullish(),
     processStatus: OwnerProductProcessStatusSchema.nullish(),
+    preSaleDays: z.coerce
+      .number()
+      .int()
+      .min(PRE_SALE_DAYS_MIN)
+      .max(PRE_SALE_DAYS_MAX)
+      .nullish(),
     phone: iranPhoneSchema.nullish(),
     keptMediaIds: keptMediaIdsField,
   })
@@ -139,6 +178,15 @@ export const UpdateOwnerProductSchema = CreateOwnerProductBaseSchema.partial()
         {
           processStatus: data.processStatus,
           harvestedAt: data.harvestedAt,
+        },
+        ctx,
+      );
+    }
+    if (data.processStatus !== undefined || data.preSaleDays !== undefined) {
+      refineProcessStatusPreSaleDays(
+        {
+          processStatus: data.processStatus,
+          preSaleDays: data.preSaleDays,
         },
         ctx,
       );

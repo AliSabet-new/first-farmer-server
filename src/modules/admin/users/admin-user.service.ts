@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
 
 import { users, wallets } from "@/config";
 import { createError, Errors, patchPayload } from "@/common";
+import { toLatinDigits } from "@/common/utils/phone";
 import { DBService, dbServiceInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
@@ -160,6 +161,7 @@ export class AdminUserService {
 
   private buildFilters(query: FindUsersQueryType) {
     const { search, role, status, isVerified, isBanned } = query;
+    const normalizedSearch = search ? this.normalizeUserSearch(search) : undefined;
 
     return and(
       isNull(users.deletedAt),
@@ -167,16 +169,27 @@ export class AdminUserService {
       status ? eq(users.status, status) : undefined,
       isVerified != null ? eq(users.isVerified, isVerified) : undefined,
       isBanned != null ? eq(users.isBanned, isBanned) : undefined,
-      search
+      normalizedSearch
         ? or(
-            like(users.phone, `%${search}%`),
-            like(users.firstName, `%${search}%`),
-            like(users.lastName, `%${search}%`),
-            like(users.username, `%${search}%`),
-            like(users.email, `%${search}%`),
+            like(users.phone, `%${normalizedSearch}%`),
+            like(users.firstName, `%${normalizedSearch}%`),
+            like(users.lastName, `%${normalizedSearch}%`),
+            like(users.username, `%${normalizedSearch}%`),
+            like(users.email, `%${normalizedSearch}%`),
           )
         : undefined,
     );
+  }
+
+  private normalizeUserSearch(search: string) {
+    const latin = toLatinDigits(search.trim());
+    const digitsOnly = latin.replace(/\D/g, "");
+
+    if (digitsOnly.length >= 3 && /^[\d\s+\-()]+$/.test(latin)) {
+      return digitsOnly;
+    }
+
+    return latin;
   }
 
   private async assertExists(id: number) {

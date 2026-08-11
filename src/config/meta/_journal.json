@@ -260,6 +260,41 @@
       "when": 1784533000000,
       "tag": "0036_listing_type_sell",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "5",
+      "when": 1784534000000,
+      "tag": "0037_owner_product_price_precision",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "5",
+      "when": 1784535000000,
+      "tag": "0038_owner_product_price_precision_18",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "5",
+      "when": 1784536000000,
+      "tag": "0039_supplier_product_price_min_order_units",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "5",
+      "when": 1784537000000,
+      "tag": "0040_market_hub_tracked_item_active",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "5",
+      "when": 1784538000000,
+      "tag": "0041_owner_product_pre_sale_days",
+      "breakpoints": true
     }
   ]
 }

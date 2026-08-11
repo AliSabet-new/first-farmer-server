@@ -5,7 +5,10 @@ import {
   EQUIPMENT_OFFERING_KINDS,
   SUPPLIER_ACTIVITY_SCOPES,
   SUPPLIER_APPLICATION_CATEGORIES,
+  SUPPLIER_COOPERATION_TYPES,
+  SUPPLIER_PAYMENT_TERMS,
   SUPPLIER_ROLES,
+  SUPPLIER_TRANSACTION_TYPES,
 } from "@/config/schema/enums";
 
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
@@ -132,6 +135,9 @@ const applicationFields = {
   coverageExport: boolish,
   interestTags: jsonStringArray,
   supplierRoles: jsonEnumArray(SUPPLIER_ROLES, 2),
+  transactionTypes: jsonEnumArray(SUPPLIER_TRANSACTION_TYPES),
+  cooperationTypes: jsonEnumArray(SUPPLIER_COOPERATION_TYPES),
+  paymentTerms: jsonEnumArray(SUPPLIER_PAYMENT_TERMS),
   activityScopes: jsonEnumArray(SUPPLIER_ACTIVITY_SCOPES),
   termsAccepted: boolish,
   /** Arvan video public UUID (upload via POST /videos/init with channel=general). */
@@ -172,11 +178,17 @@ export const CreateSupplierApplicationSchema = z
           path: ["supplierRoles"],
         });
       }
-      if (!data.activityScopes?.length) {
+
+      const hasTransactionTypes = (data.transactionTypes?.length ?? 0) > 0;
+      const hasCooperationTypes = (data.cooperationTypes?.length ?? 0) > 0;
+      const hasPaymentTerms = (data.paymentTerms?.length ?? 0) > 0;
+      const hasLegacyScopes = (data.activityScopes?.length ?? 0) > 0;
+
+      if (!hasTransactionTypes && !hasCooperationTypes && !hasPaymentTerms && !hasLegacyScopes) {
         ctx.addIssue({
           code: "custom",
-          message: "حداقل یک نوع همکاری را انتخاب کنید",
-          path: ["activityScopes"],
+          message: "حداقل یک مورد از نوع معامله، نوع همکاری یا شرایط پرداخت را انتخاب کنید",
+          path: ["transactionTypes"],
         });
       }
       if (!data.interestTags?.length) {

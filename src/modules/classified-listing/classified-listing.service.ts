@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, sql 
 
 import { categories, classifiedListings, classifiedListingMedia, listingReviews, users } from "@/config";
 import { assertFound, ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
+import { resolveListingContactPhone } from "@/common/utils/phone";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -32,6 +33,7 @@ import {
 import { allocateListingOrderCode } from "@modules/listing/listing-order-code.utils";
 import { videoServiceInstance } from "@modules/video";
 import {
+  listingCategoryWhere,
   listingSearchWhere,
   listingVisibilityWhere,
   mergeWhere,
@@ -39,6 +41,7 @@ import {
   publishedWithinWhere,
 } from "@modules/listing/listing-feed.utils";
 import { listingTypeFeedWhere } from "@modules/listing/listing-type.utils";
+import { resolveCategorySubtreeIds } from "@modules/category/category-subtree.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import { fetchSellerBadgesByUserIds, fetchSellerBusinessByUserIds } from "@modules/business/seller-badge.utils";
 
@@ -55,13 +58,17 @@ export class ClassifiedListingService {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const now = new Date();
 
+    const categoryIds = categoryId
+      ? await resolveCategorySubtreeIds(this.db.instance, "CLASSIFIED", categoryId)
+      : undefined;
+
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),
       listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
       ids ? inArray(classifiedListings.id, ids) : undefined,
       userId ? eq(classifiedListings.userId, userId) : undefined,
       listingSearchWhere(classifiedListings.title, search),
-      categoryId ? eq(classifiedListings.categoryId, categoryId) : undefined,
+      listingCategoryWhere(classifiedListings.categoryId, categoryIds),
       provinceId ? eq(classifiedListings.provinceId, provinceId) : undefined,
       cityId ? eq(classifiedListings.cityId, cityId) : undefined,
       listingType ? listingTypeFeedWhere(classifiedListings.listingType, listingType) : undefined,
@@ -596,6 +603,7 @@ export class ClassifiedListingService {
       .select({
         ...CLASSIFIED_DETAIL_SELECT,
         sellerResponseStatus: users.responseStatus,
+        ownerPhone: users.phone,
         ownerFirstName: users.firstName,
         ownerLastName: users.lastName,
         ownerAvatar: users.avatar,
@@ -760,16 +768,32 @@ export class ClassifiedListingService {
       ownerLastName?: string | null;
       ownerAvatar?: string | null;
       ownerIsVerified?: boolean | null;
+      ownerPhone?: string | null;
       sellerResponseStatus?: string | null;
     };
 
-    const { ownerFirstName, ownerLastName, ownerAvatar, ownerIsVerified, ...rest } = ownerRow;
+    const {
+      ownerFirstName,
+      ownerLastName,
+      ownerAvatar,
+      ownerIsVerified,
+      ownerPhone,
+      sellerResponseStatus,
+      ...rest
+    } = ownerRow;
     const sellerBusiness =
       ownerRow.userId != null ? (sellerBusinessByUser.get(ownerRow.userId) ?? null) : null;
     const sellerBadges = sellerBusiness?.badges ?? [];
+    const ownerContactPhone = resolveListingContactPhone(
+      rest.contactPhone,
+      ownerPhone,
+      sellerBusiness?.contactPhone,
+    );
 
     return {
       ...rest,
+      contactPhone: ownerContactPhone,
+      sellerResponseStatus: sellerResponseStatus ?? null,
       media,
       video,
       cityName: location?.cityName ?? null,
@@ -785,7 +809,8 @@ export class ClassifiedListingService {
               lastName: ownerLastName ?? null,
               avatar: ownerAvatar ?? null,
               isVerified: Boolean(ownerIsVerified),
-              responseStatus: ownerRow.sellerResponseStatus ?? null,
+              responseStatus: sellerResponseStatus ?? null,
+              phone: ownerContactPhone,
               sellerBadges,
             }
           : null,

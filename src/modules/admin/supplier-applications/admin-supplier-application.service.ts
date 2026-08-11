@@ -26,7 +26,7 @@ import type {
   AdminSupplierApplicationReviewBodyType,
 } from "@modules/admin/supplier-applications/admin-supplier-application.dto";
 import { businessTypeSlugForKind, equipmentCapabilitiesForKind, type BusinessKind } from "@modules/business/business-kind.utils";
-import { parseActivityScopes, parseIdArray, parseSupplierRoles } from "@modules/supplier-application/supplier-application.utils";
+import { parseActivityScopes, parseIdArray, parseSupplierRoles, splitActivityScopes } from "@modules/supplier-application/supplier-application.utils";
 
 const SORT_MAP: Record<string, AnyColumn> = {
   createdAt: supplierApplications.createdAt,
@@ -116,6 +116,7 @@ export class AdminSupplierApplicationService {
       interestTags: parseStringArray(application.interestTags),
       supplierRoles: parseSupplierRoles(application.supplierRoles),
       activityScopes: parseActivityScopes(application.activityScopes),
+      ...splitActivityScopes(parseActivityScopes(application.activityScopes)),
       coverageProvinceIds: parseIdArray(application.coverageProvinceIds),
       coverageNationwide: Boolean(application.coverageNationwide),
       coverageExport: Boolean(application.coverageExport),

@@ -77,7 +77,10 @@ export const UpdateClassifiedListingSchema = CreateClassifiedListingBaseSchema.p
       .min(10, "توضیحات باید حداقل ۱۰ کاراکتر باشد")
       .max(5000)
       .nullish(),
-    contactPhone: iranPhoneSchema.nullish(),
+    contactPhone: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      iranPhoneSchema.nullish(),
+    ),
     keptMediaIds: keptMediaIdsField,
   })
   .superRefine((data, ctx) => {

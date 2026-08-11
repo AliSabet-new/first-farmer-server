@@ -7,6 +7,7 @@ export interface AppEventMap {
     title: string;
     id: number;
     kind: "owner-product" | "classified";
+    scheduledAt?: string;
   };
   "auth.activity": {
     userId: number;

@@ -54,8 +54,11 @@ export function getEffectivePromotionDiscount(row: PromotionListingRow, now = ne
 
   if (tier === PROMOTION_TIER.SPECIAL_SALE) {
     if (!isActiveSpecialSale(row, now)) return 0;
-    const raw = Number(row.promotionDiscountPercent ?? 0);
-    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+    const promoRaw = Number(row.promotionDiscountPercent ?? 0);
+    const listingRaw = Number(row.discount ?? 0);
+    if (Number.isFinite(promoRaw) && promoRaw > 0) return promoRaw;
+    if (Number.isFinite(listingRaw) && listingRaw > 0) return listingRaw;
+    return 0;
   }
 
   const raw = Number(row.promotionDiscountPercent ?? row.discount ?? 0);

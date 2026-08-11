@@ -8,6 +8,7 @@ import { DBService, dbServiceInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { CATEGORY_DETAIL_SELECT, CATEGORY_LIST_SELECT } from "@modules/category/category.constants";
+import { invalidateCategorySubtreeCache } from "@modules/category/category-subtree.utils";
 import { resolveUniqueCategorySlug, type CategoryDomain } from "@modules/category/category.utils";
 
 import type {
@@ -76,7 +77,7 @@ export class AdminCategoryService {
       } catch (error) {
         this.throwWriteError(error);
       }
-    });
+    }).finally(() => invalidateCategorySubtreeCache(data.domain));
   }
 
   async update(id: number, data: AdminCategoryUpdateBodyType, images: ImagePayload = {}) {
@@ -137,12 +138,19 @@ export class AdminCategoryService {
       } catch (error) {
         this.throwWriteError(error);
       }
-    });
+    }).finally(() => invalidateCategorySubtreeCache(domain));
   }
 
   async remove(id: number) {
+    const [current] = await this.db.instance
+      .select({ domain: categories.domain })
+      .from(categories)
+      .where(eq(categories.id, id))
+      .limit(1);
+
     await this.assertExists(id);
     await this.db.instance.update(categories).set({ deletedAt: new Date() }).where(eq(categories.id, id));
+    if (current) invalidateCategorySubtreeCache(current.domain as CategoryDomain);
     return { id, deleted: true };
   }
 

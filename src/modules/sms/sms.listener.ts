@@ -8,6 +8,7 @@ import {
   FARAZ_SMS_OTP_PATTERN_ID,
   FARAZ_SMS_PROP_PATTERN_ID,
 } from "@/common/constants";
+import { publicActionUrl } from "@modules/admin/listings/admin-listing-notify.utils";
 import { httpClientInstance } from "@/modules/sms/http/http-client";
 
 const NUMBER1 = FARAZ_SMS_NUMBER1;
@@ -60,7 +61,7 @@ class SmsService {
         recipient: phone,
         variable: {
           title: truncateTitle(title),
-          link: `${CLIENT_URL.replace(/\/$/, "")}/products/${id}`,
+          link: `${CLIENT_URL}${publicActionUrl("owner-product", id)}`,
         },
       });
     } catch (error) {
@@ -84,7 +85,7 @@ class SmsService {
         recipient: phone,
         variable: {
           title: truncateTitle(title),
-          link: `${CLIENT_URL.replace(/\/$/, "")}/ads/${id}`,
+          link: `${CLIENT_URL}${publicActionUrl("classified", id)}`,
         },
       });
     } catch (error) {

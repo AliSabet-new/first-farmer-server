@@ -29,34 +29,111 @@ import type {
   AdminMarketPriceVariantUpdateType,
 } from "@modules/admin/market-prices/admin-market-price.dto";
 
-type ImagePayload = { icon?: string | null };
+type SnapshotPriceFields = {
+  minPrice: string | number | null | undefined;
+  maxPrice: string | number | null | undefined;
+  referencePrice?: string | number | null | undefined;
+};
+
+const toSnapshotDecimal = (value: number | null | undefined) => {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  return toDecimalString(value, 2)!;
+};
+
+const pricesEqual = (left: SnapshotPriceFields, right: SnapshotPriceFields) => {
+  const norm = (value: string | number | null | undefined) => {
+    if (value == null || value === "") return null;
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : null;
+  };
+
+  return (
+    norm(left.minPrice) === norm(right.minPrice) &&
+    norm(left.maxPrice) === norm(right.maxPrice) &&
+    norm(left.referencePrice) === norm(right.referencePrice)
+  );
+};
+
+const previousCalendarDateValue = (effectiveDateValue: string) => {
+  const [y, m, d] = effectiveDateValue.split("-").map(Number);
+  const previous = new Date(y!, (m ?? 1) - 1, (d ?? 1) - 1);
+  const py = previous.getFullYear();
+  const pm = String(previous.getMonth() + 1).padStart(2, "0");
+  const pd = String(previous.getDate()).padStart(2, "0");
+  return `${py}-${pm}-${pd}`;
+};
+
+const toEffectiveDateValue = (value: Date | string) => {
+  if (value instanceof Date) {
+    const y = value.getFullYear();
+    const m = String(value.getMonth() + 1).padStart(2, "0");
+    const d = String(value.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  const matched = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value).trim());
+  if (matched) return `${matched[1]}-${matched[2]}-${matched[3]}`;
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    throw createErrorWithMessage(Errors.BadRequest, "تاریخ اعمال نامعتبر است.");
+  }
+  return toEffectiveDateValue(parsed);
+};
 
 function resolveComparablePrice(rule: {
   minPrice: string;
   maxPrice: string;
   referencePrice: string | null;
 }): number | null {
-  // Change rate is based on max field price (same as landing + /prices).
   const max = Number(rule.maxPrice);
   if (Number.isFinite(max) && max > 0) return max;
+  const reference = Number(rule.referencePrice);
+  if (Number.isFinite(reference) && reference > 0) return reference;
   return null;
 }
 
 function computePriceChangePercent(
-  currentPrice: number | null,
-  previousPrice: number | null,
+  current: { minPrice: string; maxPrice: string; referencePrice: string | null },
+  previous: { minPrice: string; maxPrice: string; referencePrice: string | null } | null,
 ): { percent: number | null; direction: "up" | "down" | "neutral" } {
-  if (
-    currentPrice == null ||
-    previousPrice == null ||
-    !Number.isFinite(currentPrice) ||
-    !Number.isFinite(previousPrice) ||
-    previousPrice <= 0
+  if (!previous) return { percent: null, direction: "neutral" };
+
+  const currentMax = Number(current.maxPrice);
+  const previousMax = Number(previous.maxPrice);
+  const currentRef = Number(current.referencePrice);
+  const previousRef = Number(previous.referencePrice);
+
+  let delta: number | null = null;
+
+  if (Number.isFinite(currentMax) && currentMax > 0 && Number.isFinite(previousMax) && previousMax > 0) {
+    if (currentMax !== previousMax) {
+      delta = ((currentMax - previousMax) / previousMax) * 100;
+    } else if (
+      Number.isFinite(currentRef) &&
+      currentRef > 0 &&
+      Number.isFinite(previousRef) &&
+      previousRef > 0 &&
+      currentRef !== previousRef
+    ) {
+      delta = ((currentRef - previousRef) / previousRef) * 100;
+    } else {
+      delta = 0;
+    }
+  } else if (
+    Number.isFinite(currentRef) &&
+    currentRef > 0 &&
+    Number.isFinite(previousRef) &&
+    previousRef > 0
   ) {
+    delta = ((currentRef - previousRef) / previousRef) * 100;
+  }
+
+  if (delta == null || !Number.isFinite(delta)) {
     return { percent: null, direction: "neutral" };
   }
 
-  const delta = ((currentPrice - previousPrice) / previousPrice) * 100;
   const percent = Math.round(Math.abs(delta));
   if (percent === 0) return { percent: 0, direction: "neutral" };
   return { percent, direction: delta > 0 ? "up" : "down" };
@@ -332,6 +409,7 @@ export class AdminMarketPriceService {
         variantId: marketHubTrackedItems.variantId,
         displayOrder: marketHubTrackedItems.displayOrder,
         isFeatured: marketHubTrackedItems.isFeatured,
+        isActive: marketHubTrackedItems.isActive,
         commodityName: priceCommodities.name,
         commodityIcon: priceCommodities.icon,
         variantName: priceCommodityVariants.name,
@@ -419,10 +497,9 @@ export class AdminMarketPriceService {
       .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id));
 
     const entries = rows.map((row, index) => {
+      const older = rows[index + 1] ?? null;
+      const change = computePriceChangePercent(row, older);
       const price = resolveComparablePrice(row);
-      const older = rows[index + 1];
-      const previousPrice = older ? resolveComparablePrice(older) : null;
-      const change = computePriceChangePercent(price, previousPrice);
 
       return {
         ...row,
@@ -470,6 +547,7 @@ export class AdminMarketPriceService {
           variantId: data.variantId ?? null,
           displayOrder: data.displayOrder ?? 0,
           isFeatured: data.isFeatured ?? false,
+          isActive: data.isActive ?? true,
         })
         .$returningId();
 
@@ -493,6 +571,7 @@ export class AdminMarketPriceService {
       variantId: data.variantId,
       displayOrder: data.displayOrder,
       isFeatured: data.isFeatured,
+      isActive: data.isActive,
     });
 
     if (Object.keys(payload).length > 0) {
@@ -538,16 +617,13 @@ export class AdminMarketPriceService {
     await this.getHub(data.hubId);
     await this.getCommodity(data.commodityId);
 
-    const effectiveDate =
-      data.effectiveDate instanceof Date ? data.effectiveDate : new Date(data.effectiveDate);
-    // Persist as YYYY-MM-DD so MySQL DATE never shifts by timezone.
-    const effectiveDateValue = `${effectiveDate.getFullYear()}-${String(effectiveDate.getMonth() + 1).padStart(2, "0")}-${String(effectiveDate.getDate()).padStart(2, "0")}`;
-
-    const minPrice = toDecimalString(data.minPrice)!;
-    const maxPrice = toDecimalString(data.maxPrice)!;
+    const effectiveDateValue = toEffectiveDateValue(data.effectiveDate);
+    const minPrice = toSnapshotDecimal(data.minPrice)!;
+    const maxPrice = toSnapshotDecimal(data.maxPrice)!;
     const referencePrice =
-      data.referencePrice != null ? toDecimalString(data.referencePrice)! : null;
+      data.referencePrice != null ? toSnapshotDecimal(data.referencePrice)! : null;
     const variantId = data.variantId ?? null;
+    const incoming = { minPrice, maxPrice, referencePrice };
 
     const scopeWhere = and(
       eq(marketPriceSnapshots.hubId, data.hubId),
@@ -557,65 +633,77 @@ export class AdminMarketPriceService {
         : isNull(marketPriceSnapshots.variantId),
     );
 
-    // MySQL UNIQUE treats NULL variant_id as distinct — never rely on ON DUPLICATE alone.
+    // Compare DATE values as strings — avoids driver Date/timezone mismatches.
     const sameDayRows = await this.db.instance
       .select()
       .from(marketPriceSnapshots)
-      .where(and(scopeWhere, eq(marketPriceSnapshots.effectiveDate, effectiveDateValue as unknown as Date)))
+      .where(
+        and(scopeWhere, sql`DATE(${marketPriceSnapshots.effectiveDate}) = ${effectiveDateValue}`),
+      )
       .orderBy(desc(marketPriceSnapshots.id));
 
     const existing = sameDayRows[0] ?? null;
 
-    // Collapse accidental same-day duplicates (NULL variant UNIQUE holes).
-    if (sameDayRows.length > 1) {
-      const duplicateIds = sameDayRows.slice(1).map((row) => row.id);
-      await this.db.instance
-        .delete(marketPriceSnapshots)
-        .where(inArray(marketPriceSnapshots.id, duplicateIds));
-    }
+    // Keep older same-day rows until we've preserved their prices as baseline.
+    const [older] = await this.db.instance
+      .select()
+      .from(marketPriceSnapshots)
+      .where(
+        and(scopeWhere, sql`DATE(${marketPriceSnapshots.effectiveDate}) < ${effectiveDateValue}`),
+      )
+      .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id))
+      .limit(1);
+
+    const ensureBaseline = async (baseline: SnapshotPriceFields) => {
+      if (!older) {
+        const previousDateValue = previousCalendarDateValue(effectiveDateValue);
+        await this.db.instance.insert(marketPriceSnapshots).values({
+          hubId: data.hubId,
+          commodityId: data.commodityId,
+          variantId,
+          minPrice: String(baseline.minPrice),
+          maxPrice: String(baseline.maxPrice),
+          referencePrice:
+            baseline.referencePrice == null ? null : String(baseline.referencePrice),
+          effectiveDate: previousDateValue as unknown as Date,
+          source: data.source ?? "MANUAL",
+          note: "archived-before-update",
+          createdByUserId: userId ?? null,
+        });
+        return;
+      }
+
+      // Previous day already has the incoming (new) prices — it was overwritten.
+      // Restore true baseline from the pre-change same-day values.
+      if (pricesEqual(older, incoming) && !pricesEqual(baseline, incoming)) {
+        await this.db.instance
+          .update(marketPriceSnapshots)
+          .set({
+            minPrice: String(baseline.minPrice),
+            maxPrice: String(baseline.maxPrice),
+            referencePrice:
+              baseline.referencePrice == null ? null : String(baseline.referencePrice),
+            note: older.note ?? "restored-baseline-before-update",
+          })
+          .where(eq(marketPriceSnapshots.id, older.id));
+      }
+    };
 
     if (existing) {
-      const priceChanged =
-        String(existing.minPrice) !== String(minPrice) ||
-        String(existing.maxPrice) !== String(maxPrice) ||
-        String(existing.referencePrice ?? "") !== String(referencePrice ?? "");
+      const priceChanged = !pricesEqual(existing, incoming);
 
       if (priceChanged) {
-        // Keep prior max for change %: archive old values to previous calendar day
-        // when no older snapshot exists yet.
-        const [older] = await this.db.instance
-          .select({ id: marketPriceSnapshots.id })
-          .from(marketPriceSnapshots)
-          .where(
-            and(
-              scopeWhere,
-              sql`${marketPriceSnapshots.effectiveDate} < ${effectiveDateValue}`,
-            ),
-          )
-          .limit(1);
+        // Prefer an older same-day duplicate as baseline when present (pre-collapse).
+        const sameDayBaseline =
+          sameDayRows.find((row) => !pricesEqual(row, incoming)) ?? existing;
+        await ensureBaseline(sameDayBaseline);
+      }
 
-        if (!older) {
-          const previous = new Date(
-            effectiveDate.getFullYear(),
-            effectiveDate.getMonth(),
-            effectiveDate.getDate() - 1,
-          );
-          const previousDateValue = `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, "0")}-${String(previous.getDate()).padStart(2, "0")}`;
-
-          await this.db.instance.insert(marketPriceSnapshots).values({
-            hubId: existing.hubId,
-            commodityId: existing.commodityId,
-            variantId: existing.variantId,
-            minPrice: existing.minPrice,
-            maxPrice: existing.maxPrice,
-            referencePrice: existing.referencePrice,
-            currencyCode: existing.currencyCode,
-            effectiveDate: previousDateValue as unknown as Date,
-            source: existing.source,
-            note: existing.note ?? "archived-before-update",
-            createdByUserId: existing.createdByUserId,
-          });
-        }
+      if (sameDayRows.length > 1) {
+        const duplicateIds = sameDayRows.slice(1).map((row) => row.id);
+        await this.db.instance
+          .delete(marketPriceSnapshots)
+          .where(inArray(marketPriceSnapshots.id, duplicateIds));
       }
 
       await this.db.instance
@@ -638,6 +726,8 @@ export class AdminMarketPriceService {
       return row!;
     }
 
+    // New calendar day: if prices changed vs latest older day, baseline is already older.
+    // If there is no older day, first price ever — no change % until a later edit.
     await this.db.instance.insert(marketPriceSnapshots).values({
       hubId: data.hubId,
       commodityId: data.commodityId,
@@ -654,7 +744,9 @@ export class AdminMarketPriceService {
     const [row] = await this.db.instance
       .select()
       .from(marketPriceSnapshots)
-      .where(and(scopeWhere, eq(marketPriceSnapshots.effectiveDate, effectiveDateValue as unknown as Date)))
+      .where(
+        and(scopeWhere, sql`DATE(${marketPriceSnapshots.effectiveDate}) = ${effectiveDateValue}`),
+      )
       .orderBy(desc(marketPriceSnapshots.id))
       .limit(1);
 

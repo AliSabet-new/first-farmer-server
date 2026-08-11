@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 
 import {
   marketHubs,
@@ -49,17 +49,67 @@ function normalizeDate(value: string | Date) {
   return String(value).slice(0, 10);
 }
 
-/** Percent change of max field price vs previous snapshot (by recency). */
-function computeMaxPriceChangePercent(
-  history: Array<{ maxPrice: string | number | null | undefined }>,
-): number | null {
-  const today = Number(history[0]?.maxPrice);
-  const previous = Number(history[1]?.maxPrice);
-  if (!Number.isFinite(today) || !Number.isFinite(previous) || previous === 0) {
-    return null;
-  }
-  return Number((((today - previous) / previous) * 100).toFixed(2));
+function toPositivePrice(value: string | number | null | undefined): number | null {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric) || numeric <= 0) return null;
+  return numeric;
 }
+
+function roundChangePercent(current: number, previous: number): number {
+  return Number((((current - previous) / previous) * 100).toFixed(2));
+}
+
+/**
+ * Change % vs previous baseline:
+ * 1) Prefer max-price delta (field price)
+ * 2) If max is unchanged, fall back to reference/average delta (what landing shows)
+ * Invalid/zero prices never produce -100% style ghosts.
+ */
+function computePriceChangePercent(
+  current: {
+    maxPrice: string | number | null | undefined;
+    referencePrice?: string | number | null;
+  },
+  previous: {
+    maxPrice: string | number | null | undefined;
+    referencePrice?: string | number | null;
+  } | null,
+): number | null {
+  if (!previous) return null;
+
+  const currentMax = toPositivePrice(current.maxPrice);
+  const previousMax = toPositivePrice(previous.maxPrice);
+
+  if (currentMax != null && previousMax != null) {
+    if (currentMax !== previousMax) {
+      return roundChangePercent(currentMax, previousMax);
+    }
+
+    const currentRef = toPositivePrice(current.referencePrice);
+    const previousRef = toPositivePrice(previous.referencePrice);
+    if (currentRef != null && previousRef != null && currentRef !== previousRef) {
+      return roundChangePercent(currentRef, previousRef);
+    }
+
+    return 0;
+  }
+
+  const currentRef = toPositivePrice(current.referencePrice);
+  const previousRef = toPositivePrice(previous.referencePrice);
+  if (currentRef != null && previousRef != null) {
+    return roundChangePercent(currentRef, previousRef);
+  }
+
+  return null;
+}
+
+const publicTrackedItemFilters = () =>
+  and(
+    eq(marketHubTrackedItems.isActive, true),
+    eq(priceCommodities.isActive, true),
+    isNull(priceCommodities.deletedAt),
+    or(isNull(marketHubTrackedItems.variantId), eq(priceCommodityVariants.isActive, true)),
+  );
 
 function resolveLandingConfig(
   query: MarketPriceLandingQuerySchemaType,
@@ -75,21 +125,67 @@ function resolveLandingConfig(
   });
 }
 
-/**
- * Latest snapshots for a hub/commodity/variant — by effectiveDate then id.
- * Takes consecutive versions (not only distinct calendar days) so a max-price
- * edit still yields a change % when prior rows exist.
- */
-function pickRecentSnapshots(rows: SnapshotRow[], key: SnapshotKey, limit = 2) {
-  const picked: SnapshotRow[] = [];
+/** All snapshots for a key (rows must already be ordered by effectiveDate DESC, id DESC). */
+function matchingSnapshots(rows: SnapshotRow[], key: SnapshotKey) {
+  return rows.filter(
+    (row) => snapshotKey(row.hubId, row.commodityId, row.variantId) === key,
+  );
+}
 
-  for (const row of rows) {
-    if (snapshotKey(row.hubId, row.commodityId, row.variantId) !== key) continue;
+/**
+ * One snapshot per calendar day (latest id wins). Avoids same-day duplicates
+ * masking the real previous day when computing change %.
+ */
+function pickDistinctDaySnapshots(rows: SnapshotRow[], key: SnapshotKey, limit = 14) {
+  const picked: SnapshotRow[] = [];
+  const seenDates = new Set<string>();
+
+  for (const row of matchingSnapshots(rows, key)) {
+    const day = normalizeDate(row.effectiveDate);
+    if (seenDates.has(day)) continue;
+    seenDates.add(day);
     picked.push(row);
     if (picked.length >= limit) break;
   }
 
   return picked;
+}
+
+/**
+ * Baseline for change %: previous distinct calendar day with a usable price,
+ * otherwise the previous raw snapshot (covers same-day max edits / archives).
+ */
+function pickChangeBaseline(rows: SnapshotRow[], key: SnapshotKey): {
+  current: SnapshotRow;
+  previous: SnapshotRow | null;
+  history: SnapshotRow[];
+} | null {
+  const matching = matchingSnapshots(rows, key);
+  if (matching.length === 0) return null;
+
+  const history = pickDistinctDaySnapshots(rows, key);
+  const current = history[0] ?? matching[0]!;
+  if (!toPositivePrice(current.maxPrice) && !toPositivePrice(current.referencePrice)) {
+    return null;
+  }
+
+  const currentDay = normalizeDate(current.effectiveDate);
+
+  for (const row of history) {
+    if (normalizeDate(row.effectiveDate) === currentDay) continue;
+    if (toPositivePrice(row.maxPrice) != null || toPositivePrice(row.referencePrice) != null) {
+      return { current, previous: row, history };
+    }
+  }
+
+  for (const row of matching) {
+    if (row === current) continue;
+    if (toPositivePrice(row.maxPrice) != null || toPositivePrice(row.referencePrice) != null) {
+      return { current, previous: row, history };
+    }
+  }
+
+  return { current, previous: null, history };
 }
 
 export class MarketPriceService {
@@ -145,13 +241,7 @@ export class MarketPriceService {
       .from(marketHubTrackedItems)
       .innerJoin(priceCommodities, eq(priceCommodities.id, marketHubTrackedItems.commodityId))
       .leftJoin(priceCommodityVariants, eq(priceCommodityVariants.id, marketHubTrackedItems.variantId))
-      .where(
-        and(
-          inArray(marketHubTrackedItems.hubId, hubIds),
-          eq(priceCommodities.isActive, true),
-          isNull(priceCommodities.deletedAt),
-        ),
-      )
+      .where(and(inArray(marketHubTrackedItems.hubId, hubIds), publicTrackedItemFilters()))
       .orderBy(desc(marketHubTrackedItems.isFeatured), asc(marketHubTrackedItems.displayOrder));
 
     const snapshots = await this.db.instance
@@ -170,9 +260,8 @@ export class MarketPriceService {
 
     const hasPricedSnapshot = (hubId: number, commodityId: number, variantId: number | null) => {
       const key = snapshotKey(hubId, commodityId, variantId);
-      const history = pickRecentSnapshots(snapshots, key, 1);
-      const latest = history[0];
-      return Boolean(latest?.minPrice && latest?.maxPrice);
+      const baseline = pickChangeBaseline(snapshots, key);
+      return baseline != null && toPositivePrice(baseline.current.maxPrice) != null;
     };
 
     const trackedByHub = new Map<number, typeof trackedRows>();
@@ -218,12 +307,12 @@ export class MarketPriceService {
         .slice(0, config.itemsPerHub)
         .map((item) => {
           const key = snapshotKey(hub.id, item.commodityId, item.variantId);
-          const history = pickRecentSnapshots(snapshots, key);
-          const latest = history[0];
+          const baseline = pickChangeBaseline(snapshots, key);
+          const latest = baseline?.current;
 
-          if (!latest?.minPrice || !latest?.maxPrice) return null;
+          if (!latest || toPositivePrice(latest.maxPrice) == null) return null;
 
-          const priceHistory = history.map((entry) => ({
+          const priceHistory = (baseline?.history ?? [latest]).slice(0, 2).map((entry) => ({
             minPrice: entry.minPrice,
             maxPrice: entry.maxPrice,
             referencePrice: entry.referencePrice,
@@ -245,7 +334,7 @@ export class MarketPriceService {
             maxPrice: latest.maxPrice,
             referencePrice: latest.referencePrice,
             effectiveDate: normalizeDate(latest.effectiveDate),
-            changePercent: computeMaxPriceChangePercent(priceHistory),
+            changePercent: computePriceChangePercent(latest, baseline?.previous ?? null),
             priceHistory,
           };
 
@@ -288,13 +377,7 @@ export class MarketPriceService {
       .from(marketHubTrackedItems)
       .innerJoin(priceCommodities, eq(priceCommodities.id, marketHubTrackedItems.commodityId))
       .leftJoin(priceCommodityVariants, eq(priceCommodityVariants.id, marketHubTrackedItems.variantId))
-      .where(
-        and(
-          eq(marketHubTrackedItems.hubId, hubId),
-          eq(priceCommodities.isActive, true),
-          isNull(priceCommodities.deletedAt),
-        ),
-      )
+      .where(and(eq(marketHubTrackedItems.hubId, hubId), publicTrackedItemFilters()))
       .orderBy(desc(marketHubTrackedItems.isFeatured), asc(marketHubTrackedItems.displayOrder));
 
     const snapshots = await this.db.instance
@@ -341,16 +424,16 @@ export class MarketPriceService {
       if (normalizedSearch && !row.commodityName.toLowerCase().includes(normalizedSearch)) continue;
 
       const key = snapshotKey(hubId, row.commodityId, row.variantId);
-      const history = pickRecentSnapshots(snapshots, key);
-      const latest = history[0];
+      const baseline = pickChangeBaseline(snapshots, key);
+      const latest = baseline?.current;
 
-      if (!latest?.minPrice || !latest?.maxPrice) continue;
+      if (!latest || toPositivePrice(latest.maxPrice) == null) continue;
 
       if (row.commodityParentId != null) {
         parentIds.add(row.commodityParentId);
       }
 
-      const priceHistory = history.map((entry) => ({
+      const priceHistory = (baseline?.history ?? [latest]).slice(0, 2).map((entry) => ({
         minPrice: entry.minPrice,
         maxPrice: entry.maxPrice,
         referencePrice: entry.referencePrice,
@@ -372,7 +455,7 @@ export class MarketPriceService {
         maxPrice: latest.maxPrice,
         referencePrice: latest.referencePrice,
         effectiveDate: normalizeDate(latest.effectiveDate),
-        changePercent: computeMaxPriceChangePercent(priceHistory),
+        changePercent: computePriceChangePercent(latest, baseline?.previous ?? null),
         priceHistory,
       });
     }

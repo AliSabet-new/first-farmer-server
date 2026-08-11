@@ -69,8 +69,8 @@ export class MarketplaceService {
         referenceImagePath: referenceImagePath ?? null,
         quantity: toDecimalString(data.quantity)!,
         unit: data.unit,
-        provinceId: data.provinceId,
-        cityId: data.cityId,
+        provinceId: data.provinceId ?? null,
+        cityId: data.cityId ?? null,
         deliveryMode: data.deliveryMode,
         pricePreference: data.pricePreference,
         budgetPrice: data.pricePreference === "HAS_PRICE" ? toDecimalString(data.budgetPrice) ?? null : null,
@@ -112,18 +112,6 @@ export class MarketplaceService {
       data.description?.trim() ||
       `سلام، به محصول «${product.title}» علاقه‌مندم و قیمت و جزئیات بیشتر می‌خواستم. منتظر پاسخ شما هستم.`;
 
-    if (data.shareContact) {
-      const [user] = await this.db.instance
-        .select({ phone: users.phone, firstName: users.firstName, lastName: users.lastName })
-        .from(users)
-        .where(and(eq(users.id, userId), isNull(users.deletedAt)))
-        .limit(1);
-      if (user?.phone) {
-        const name = [user.firstName, user.lastName].filter(Boolean).join(" ").trim();
-        description = `${description}\n\n— تماس: ${user.phone}${name ? ` (${name})` : ""}`;
-      }
-    }
-
     const [inserted] = await this.db.instance
       .insert(marketplaceRequests)
       .values({
@@ -138,7 +126,7 @@ export class MarketplaceService {
         description,
         referenceImagePath: referenceImagePath ?? null,
         quantity: toDecimalString(data.quantity)!,
-        unit: product.unit ?? "TON",
+        unit: product.minOrderUnit ?? product.priceUnit ?? product.unit ?? "TON",
         deliveryMode: "FLEXIBLE",
         pricePreference: "AWAITING_SUPPLIER",
         expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),

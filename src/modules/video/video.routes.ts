@@ -1,4 +1,4 @@
-import { Router, raw } from "express";
+import { Router, raw, type Request } from "express";
 
 import { authMiddlewareInstance, validate } from "@/core";
 
@@ -16,10 +16,21 @@ const router = Router();
 
 // ─── TUS resumable-upload proxy (authorized by the per-upload token, NOT cookie) ─
 // Raw body so we can stream the octet chunk straight to Arvan without disk I/O.
-const rawOctet = raw({ type: "application/offset+octet-stream", limit: "24mb" });
+const tusChunkParser = raw({
+  type: (req: Request) => {
+    if (req.method !== "PATCH") return false;
+    const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
+    return (
+      contentType.includes("octet-stream") ||
+      contentType.includes("offset+octet") ||
+      contentType === ""
+    );
+  },
+  limit: "24mb",
+});
 
 router.head("/tus/:token", videoControllerInstance.headChunk);
-router.patch("/tus/:token", rawOctet, videoControllerInstance.patchChunk);
+router.patch("/tus/:token", tusChunkParser, videoControllerInstance.patchChunk);
 
 // ─── Arvan VOD webhook (public; configure in Arvan channel → point here) ─────
 // e.g. https://<your-domain>/api/v1/videos/webhook

@@ -1,4 +1,4 @@
-import { ApiResponse, catchAsync } from "@/core";
+import { ApiResponse, AppError, catchAsync } from "@/core";
 
 import { VideoService, videoServiceInstance } from "@modules/video/video.service";
 import type {
@@ -26,7 +26,9 @@ export class VideoController {
   });
 
   adminFinalizeUpload = catchAsync<FinalizeVideoUploadSchemaType>(async (req, res) => {
-    const data = await this.service.finalizeUpload(req.userId!, req.params.publicId, req.body);
+    const data = await this.service.finalizeUpload(req.userId!, req.params.publicId, req.body, {
+      isAdmin: isAdminRole(req.role),
+    });
     res.json(ApiResponse.success(data, "ویدیو در حال پردازش است"));
   });
 
@@ -126,7 +128,14 @@ export class VideoController {
   patchChunk = catchAsync(async (req, res) => {
     const { uploadUrl } = await this.service.resolveUploadTarget(req.params.token);
     const offset = Number(req.header("upload-offset") ?? "0");
-    const chunk = (req.body as Buffer | undefined) ?? Buffer.alloc(0);
+    const chunk = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+
+    if (!Number.isFinite(offset) || offset < 0) {
+      throw new AppError("آفست آپلود نامعتبر است.", 400);
+    }
+    if (chunk.length === 0) {
+      throw new AppError("بدنه درخواست آپلود خالی است.", 400);
+    }
 
     const result = await this.service.proxyPatch(uploadUrl, offset, chunk);
 

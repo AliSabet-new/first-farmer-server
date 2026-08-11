@@ -24,7 +24,7 @@ import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { fetchOwnerProductCoverMap } from "@modules/listing/listing-media.utils";
 import { enrichListingPromotion } from "@modules/listing-promotion/listing-promotion.utils";
-import { parseActivityScopes, parseSupplierRoles } from "@modules/supplier-application/supplier-application.utils";
+import { parseActivityScopes, parseSupplierRoles, splitActivityScopes } from "@modules/supplier-application/supplier-application.utils";
 import { videoServiceInstance } from "@modules/video/video.service";
 import { buildBusinessMedia } from "@modules/business/business-media.utils";
 import { touchBusinessLastActive } from "@modules/business/business-activity.utils";
@@ -133,6 +133,7 @@ export class BusinessService {
       coverageNotes: supplierExt?.coverageNotes ?? profile.coverageNotes,
       supplierRoles: parseSupplierRoles(supplierExt?.supplierRoles),
       activityScopes: parseActivityScopes(supplierExt?.activityScopes),
+      ...splitActivityScopes(parseActivityScopes(supplierExt?.activityScopes)),
       specialtyProfile: supplierExt?.specialtyProfile ?? null,
       specialtyCompletedAt: supplierExt?.specialtyCompletedAt ?? null,
       media,
@@ -523,6 +524,7 @@ export class BusinessService {
       hasVideo: media.hasVideo,
       supplierRoles: parseSupplierRoles(supplierExt?.supplierRoles),
       activityScopes: parseActivityScopes(supplierExt?.activityScopes),
+      ...splitActivityScopes(parseActivityScopes(supplierExt?.activityScopes)),
       specialtyProfile: supplierExt?.specialtyProfile ?? null,
       coverageNotes: supplierExt?.coverageNotes ?? profile.coverageNotes,
       cityName: row.cityName,
@@ -975,7 +977,9 @@ export class BusinessService {
         title: supplierProducts.title,
         unit: supplierProducts.unit,
         basePrice: supplierProducts.basePrice,
+        priceUnit: supplierProducts.priceUnit,
         minOrderQty: supplierProducts.minOrderQty,
+        minOrderUnit: supplierProducts.minOrderUnit,
         capacityAmount: supplierProducts.capacityAmount,
         capacityUnit: supplierProducts.capacityUnit,
         capacityPeriod: supplierProducts.capacityPeriod,
@@ -999,9 +1003,11 @@ export class BusinessService {
       cityName: null as string | null,
       coverImage: covers.get(row.id) ?? null,
       createdAt: row.createdAt,
-      unit: row.unit,
+      unit: row.priceUnit ?? row.unit,
+      priceUnit: row.priceUnit ?? row.unit,
       basePrice: row.basePrice,
       minOrderQty: row.minOrderQty,
+      minOrderUnit: row.minOrderUnit ?? row.unit,
       capacityAmount: row.capacityAmount,
       capacityUnit: row.capacityUnit,
       capacityPeriod: row.capacityPeriod,
@@ -1085,7 +1091,9 @@ export class BusinessService {
         title: supplierProducts.title,
         unit: supplierProducts.unit,
         basePrice: supplierProducts.basePrice,
+        priceUnit: supplierProducts.priceUnit,
         minOrderQty: supplierProducts.minOrderQty,
+        minOrderUnit: supplierProducts.minOrderUnit,
         capacityAmount: supplierProducts.capacityAmount,
         capacityUnit: supplierProducts.capacityUnit,
         capacityPeriod: supplierProducts.capacityPeriod,
@@ -1115,9 +1123,11 @@ export class BusinessService {
           cityName: null,
           kind: "SUPPLIER_CATALOG",
           priceOnRequest: true,
-          unit: row.unit,
+          unit: row.priceUnit ?? row.unit,
+          priceUnit: row.priceUnit ?? row.unit,
           basePrice: row.basePrice,
           minOrderQty: row.minOrderQty,
+          minOrderUnit: row.minOrderUnit ?? row.unit,
           capacityAmount: row.capacityAmount,
           capacityUnit: row.capacityUnit,
           capacityPeriod: row.capacityPeriod,

@@ -19,6 +19,7 @@ export const OWNER_PRODUCT_LIST_SELECT = {
   plantedAt: ownerProductRegistrations.plantedAt,
   harvestedAt: ownerProductRegistrations.harvestedAt,
   processStatus: ownerProductRegistrations.processStatus,
+  preSaleDays: ownerProductRegistrations.preSaleDays,
   createdAt: ownerProductRegistrations.createdAt,
   promotionTier: ownerProductRegistrations.promotionTier,
   promotionUntil: ownerProductRegistrations.promotionUntil,

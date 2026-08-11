@@ -42,8 +42,8 @@ export const CreateMarketplaceRequestSchema = z
       .max(5000, "شرح درخواست نباید بیشتر از ۵۰۰۰ کاراکتر باشد"),
     quantity: z.coerce.number({ error: "مقدار الزامی است" }).positive("مقدار باید بیشتر از صفر باشد"),
     unit: z.enum(PRICE_UNITS).default("TON"),
-    provinceId: positiveInt("انتخاب استان الزامی است"),
-    cityId: positiveInt("انتخاب شهر تحویل الزامی است"),
+    provinceId: positiveInt("انتخاب استان نامعتبر است").optional(),
+    cityId: positiveInt("انتخاب شهر نامعتبر است").optional(),
     deliveryMode: z.enum(MARKETPLACE_REQUEST_DELIVERY_MODES).default("FLEXIBLE"),
     deadlineAt: z.coerce.date().optional(),
     pricePreference: z.enum(MARKETPLACE_REQUEST_PRICE_PREFERENCES).default("AWAITING_SUPPLIER"),
@@ -82,12 +82,11 @@ export type CreateMarketplaceRequestSchemaType = z.infer<typeof CreateMarketplac
 export const CreatePriceInquirySchema = z.object({
   supplierProductId: positiveInt("شناسه محصول نامعتبر است"),
   quantity: z.coerce.number({ error: "مقدار الزامی است" }).positive("مقدار باید بیشتر از صفر باشد"),
-  description: z
-    .string()
-    .trim()
-    .max(2000, "توضیح نباید بیشتر از ۲۰۰۰ کاراکتر باشد")
-    .optional(),
-  shareContact: z.coerce.boolean().optional(),
+    description: z
+      .string()
+      .trim()
+      .max(2000, "توضیح نباید بیشتر از ۲۰۰۰ کاراکتر باشد")
+      .optional(),
 });
 export type CreatePriceInquirySchemaType = z.infer<typeof CreatePriceInquirySchema>;
 

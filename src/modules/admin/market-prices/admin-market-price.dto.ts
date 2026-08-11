@@ -86,6 +86,7 @@ export const AdminMarketPriceTrackedItemBodySchema = z.object({
   variantId: z.coerce.number().int().positive().optional().nullable(),
   displayOrder: z.coerce.number().int().min(0).default(0),
   isFeatured: z.coerce.boolean().default(false),
+  isActive: z.coerce.boolean().default(true),
 });
 
 export const AdminMarketPriceTrackedItemUpdateSchema = AdminMarketPriceTrackedItemBodySchema.partial().omit({

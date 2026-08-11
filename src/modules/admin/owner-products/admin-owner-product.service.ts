@@ -1,13 +1,13 @@
-import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull } from "drizzle-orm";
 
 import { ownerProductRegistrationMedia, ownerProductRegistrations, users } from "@/config";
-import { createError, Errors, patchPayload } from "@/common";
+import { createError, Errors, patchPayload, toDecimalString } from "@/common";
 import { normalizeIranPhone } from "@/common/utils/phone";
 import { DBService, dbServiceInstance } from "@/core";
 import { LocationService, locationServiceInstance } from "@modules/location";
-import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { ownerProductServiceInstance } from "@modules/owner-product/owner-product.service";
 import { shouldClearHarvestedAtForProcessStatus } from "@modules/owner-product/owner-product.dto";
+import { preSaleDaysForStorage } from "@modules/owner-product/owner-product-pre-sale.utils";
 import { videoServiceInstance } from "@modules/video";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
@@ -25,7 +25,12 @@ import {
   resolvePublishedAtOnApprove,
 } from "@modules/admin/listings/admin-listing-approval.utils";
 import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
-import { maybeSendAdminListingCreatedSms } from "@modules/admin/listings/admin-listing-sms.utils";
+import { buildAdminListingOwnerSearch } from "@modules/admin/listings/admin-listing-search.utils";
+import { adminListingUnpublishedFirst } from "@modules/admin/listings/admin-listing-order.utils";
+import {
+  notifyAdminListingApprovalUpdated,
+  notifyAdminListingCreated,
+} from "@modules/admin/listings/admin-listing-notify.utils";
 
 const SORT_MAP = {
   createdAt: ownerProductRegistrations.createdAt,
@@ -43,7 +48,7 @@ export class AdminOwnerProductService {
   async find(query: AdminOwnerProductListQueryType) {
     const { page, limit, sort, order } = query;
     const where = this.buildFilters(query);
-    const orderBy = order === "asc" ? asc(SORT_MAP[sort]) : desc(SORT_MAP[sort]);
+    const sortOrder = order === "asc" ? asc(SORT_MAP[sort]) : desc(SORT_MAP[sort]);
 
     const [data, [{ total }]] = await Promise.all([
       this.db.instance
@@ -51,10 +56,19 @@ export class AdminOwnerProductService {
         .from(ownerProductRegistrations)
         .innerJoin(users, eq(ownerProductRegistrations.userId, users.id))
         .where(where)
-        .orderBy(orderBy)
+        .orderBy(
+          adminListingUnpublishedFirst(ownerProductRegistrations.publishedAt),
+          desc(ownerProductRegistrations.promotionTier),
+          sortOrder,
+          desc(ownerProductRegistrations.id),
+        )
         .limit(limit)
         .offset(page * limit),
-      this.db.instance.select({ total: count() }).from(ownerProductRegistrations).where(where),
+      this.db.instance
+        .select({ total: count() })
+        .from(ownerProductRegistrations)
+        .innerJoin(users, eq(ownerProductRegistrations.userId, users.id))
+        .where(where),
     ]);
 
     const labels = await this.location.getLabelsByCityIds(
@@ -171,13 +185,15 @@ export class AdminOwnerProductService {
         updatedAt: new Date(),
       })
       .where(eq(ownerProductRegistrations.id, created.id));
-    await maybeSendAdminListingCreatedSms({
+    await notifyAdminListingCreated({
       db: this.db.instance,
       userId,
       listingId: created.id,
       title: created.title ?? product.title,
       kind: "owner-product",
       sendSms,
+      publishedAt: product.publishedAt ?? created.publishedAt ?? new Date(),
+      contactPhone: product.phone ?? ownerPhone ?? null,
     });
     return this.findOne(created.id);
   }
@@ -189,6 +205,8 @@ export class AdminOwnerProductService {
       .select({
         publishedAt: ownerProductRegistrations.publishedAt,
         approvalStatus: ownerProductRegistrations.approvalStatus,
+        processStatus: ownerProductRegistrations.processStatus,
+        preSaleDays: ownerProductRegistrations.preSaleDays,
       })
       .from(ownerProductRegistrations)
       .where(eq(ownerProductRegistrations.id, id))
@@ -217,7 +235,7 @@ export class AdminOwnerProductService {
           : data.price != null
             ? String(data.price)
             : undefined,
-      weight: data.weight != null ? String(data.weight) : undefined,
+      weight: data.weight != null ? toDecimalString(data.weight, 3) : undefined,
       weightUnit: data.weightUnit,
       isFixedPrice: data.isFixedPrice,
       isNegotiable: data.isNegotiable,
@@ -241,6 +259,13 @@ export class AdminOwnerProductService {
           ? null
           : data.harvestedAt,
       processStatus: data.processStatus,
+      preSaleDays:
+        data.processStatus !== undefined || data.preSaleDays !== undefined
+          ? preSaleDaysForStorage(
+              data.processStatus ?? before?.processStatus,
+              data.preSaleDays ?? before?.preSaleDays,
+            )
+          : undefined,
       userId: data.userId,
       approvalStatus: data.approvalStatus,
       approvalRejectReason: rejectReasonPatch,
@@ -282,15 +307,14 @@ export class AdminOwnerProductService {
         .limit(1);
 
       if (owner) {
-        const rejectReason = data.approvalRejectReason?.trim();
-        void notificationServiceInstance.createForUser(owner.userId, {
-          type: data.approvalStatus === "APPROVED" ? "LISTING_APPROVAL" : "SYSTEM",
-          title: data.approvalStatus === "APPROVED" ? "محصول شما تایید شد" : "محصول شما رد شد",
-          message:
-            data.approvalStatus === "APPROVED"
-              ? `ثبت «${owner.title ?? "محصول"}» توسط ادمین تأیید شد.`
-              : `ثبت «${owner.title ?? "محصول"}» تایید نشد.${rejectReason ? `\nدلیل: ${rejectReason}` : ""}`,
-          actionUrl: `/profile/products/${id}`,
+        await notifyAdminListingApprovalUpdated({
+          userId: owner.userId,
+          listingId: id,
+          title: owner.title ?? "",
+          kind: "owner-product",
+          approvalStatus: data.approvalStatus,
+          previousStatus: before?.approvalStatus,
+          rejectReason: data.approvalRejectReason,
         });
       }
     }
@@ -358,9 +382,11 @@ export class AdminOwnerProductService {
       categoryId ? eq(ownerProductRegistrations.categoryId, categoryId) : undefined,
       cityId ? eq(ownerProductRegistrations.cityId, cityId) : undefined,
       userId ? eq(ownerProductRegistrations.userId, userId) : undefined,
-      search
-        ? or(like(ownerProductRegistrations.title, `%${search}%`), like(ownerProductRegistrations.description, `%${search}%`))
-        : undefined,
+      buildAdminListingOwnerSearch(
+        search,
+        ownerProductRegistrations.title,
+        ownerProductRegistrations.description,
+      ),
     );
   }
 

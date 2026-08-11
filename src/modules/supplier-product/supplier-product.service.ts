@@ -179,6 +179,9 @@ export class SupplierProductService {
     }
     this.assertCapacityPair(data.capacityAmount, data.capacityUnit, data.capacityPeriod);
 
+    const priceUnit = data.priceUnit ?? data.unit ?? "TON";
+    const minOrderUnit = data.minOrderUnit ?? data.unit ?? priceUnit;
+
     const [inserted] = await this.db.instance
       .insert(supplierProducts)
       .values({
@@ -187,9 +190,11 @@ export class SupplierProductService {
         catalogProductId: data.catalogProductId ?? null,
         title: data.title.trim(),
         description: data.description?.trim() || null,
-        unit: data.unit,
+        unit: priceUnit,
         basePrice: toDecimalString(data.basePrice) ?? null,
+        priceUnit,
         minOrderQty: toDecimalString(data.minOrderQty) ?? null,
+        minOrderUnit,
         capacityAmount: toDecimalString(data.capacityAmount) ?? null,
         capacityUnit: data.capacityUnit ?? null,
         capacityPeriod: data.capacityPeriod ?? null,
@@ -261,18 +266,32 @@ export class SupplierProductService {
     }
 
     const clearBasePrice = data.basePrice === null;
+    const priceUnit =
+      data.priceUnit !== undefined
+        ? data.priceUnit
+        : data.unit !== undefined
+          ? data.unit
+          : undefined;
+    const minOrderUnit =
+      data.minOrderUnit !== undefined
+        ? data.minOrderUnit
+        : data.unit !== undefined
+          ? data.unit
+          : undefined;
     const payload = patchPayload({
       categoryId: data.categoryId,
       catalogProductId: data.catalogProductId,
       title: data.title?.trim(),
       description: data.description === undefined ? undefined : data.description?.trim() || null,
-      unit: data.unit,
+      unit: priceUnit,
+      priceUnit,
       basePrice: clearBasePrice
         ? null
         : data.basePrice !== undefined
           ? toDecimalString(data.basePrice)
           : undefined,
       minOrderQty: data.minOrderQty !== undefined ? toDecimalString(data.minOrderQty) : undefined,
+      minOrderUnit,
       capacityAmount: clearCapacity
         ? null
         : data.capacityAmount !== undefined
@@ -496,9 +515,12 @@ export class SupplierProductService {
         businessId: supplierProducts.businessId,
         title: supplierProducts.title,
         unit: supplierProducts.unit,
+        basePrice: supplierProducts.basePrice,
+        priceUnit: supplierProducts.priceUnit,
+        minOrderQty: supplierProducts.minOrderQty,
+        minOrderUnit: supplierProducts.minOrderUnit,
         capacityAmount: supplierProducts.capacityAmount,
         capacityUnit: supplierProducts.capacityUnit,
-        minOrderQty: supplierProducts.minOrderQty,
         status: supplierProducts.status,
       })
       .from(supplierProducts)
@@ -563,9 +585,11 @@ export class SupplierProductService {
       catalogProductId: product.catalogProductId,
       title: product.title,
       description: product.description,
-      unit: product.unit,
+      unit: product.priceUnit ?? product.unit,
+      priceUnit: product.priceUnit ?? product.unit,
       basePrice: product.basePrice,
       minOrderQty: product.minOrderQty,
+      minOrderUnit: product.minOrderUnit ?? product.unit,
       capacityAmount: product.capacityAmount,
       capacityUnit: product.capacityUnit,
       capacityPeriod: product.capacityPeriod,

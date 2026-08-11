@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, or, 
 
 import { categories, cities, listingReviews, ownerProductRegistrationMedia, ownerProductRegistrations, users } from "@/config";
 import { assertFound, ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
+import { resolveListingContactPhone } from "@/common/utils/phone";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -21,6 +22,7 @@ import type {
   UpdateOwnerProductSchemaType,
 } from "@modules/owner-product/owner-product.dto";
 import { shouldClearHarvestedAtForProcessStatus } from "@modules/owner-product/owner-product.dto";
+import { preSaleDaysForStorage } from "@modules/owner-product/owner-product-pre-sale.utils";
 import type { CreateOwnerProductReviewSchemaType } from "@modules/owner-product/owner-product-review.dto";
 import {
   fetchOwnerProductCoverMap,
@@ -33,12 +35,14 @@ import {
 import { allocateListingOrderCode } from "@modules/listing/listing-order-code.utils";
 import { videoServiceInstance } from "@modules/video";
 import {
+  listingCategoryWhere,
   listingSearchWhere,
   listingVisibilityWhere,
   mergeWhere,
   publishableFeedWhere,
   publishedWithinWhere,
 } from "@modules/listing/listing-feed.utils";
+import { resolveCategorySubtreeIds } from "@modules/category/category-subtree.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import { businessServiceInstance } from "@modules/business";
 import { fetchSellerBadgesByUserIds, fetchSellerBusinessByUserIds } from "@modules/business/seller-badge.utils";
@@ -71,6 +75,10 @@ export class OwnerProductService {
     const now = new Date();
     const ownerFilterId = userId ?? ownerUserId;
 
+    const categoryIds = categoryId
+      ? await resolveCategorySubtreeIds(this.db.instance, "OWNER_PRODUCT", categoryId)
+      : undefined;
+
     // Business profile / suppliers: show all products owned by the business owner.
     // businessId-only keeps admin/business-scoped listing.
     const businessOwnerFilter =
@@ -86,7 +94,7 @@ export class OwnerProductService {
       ids ? inArray(ownerProductRegistrations.id, ids) : undefined,
       businessOwnerFilter,
       listingSearchWhere(ownerProductRegistrations.title, search),
-      categoryId ? eq(ownerProductRegistrations.categoryId, categoryId) : undefined,
+      listingCategoryWhere(ownerProductRegistrations.categoryId, categoryIds),
       cityId ? eq(ownerProductRegistrations.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
       publishedWithinWhere(ownerProductRegistrations.publishedAt, publishedWithin),
@@ -515,7 +523,7 @@ export class OwnerProductService {
           categoryId: data.categoryId,
           cityId: city.cityId,
           price: data.isNegotiable ? "0" : (toDecimalString(data.price) ?? "0"),
-          weight: data.weight != null ? toDecimalString(data.weight) : null,
+          weight: data.weight != null ? toDecimalString(data.weight, 3) : null,
           weightUnit: data.weightUnit ?? "KG",
           isFixedPrice: data.isFixedPrice,
           isNegotiable: data.isNegotiable,
@@ -528,6 +536,7 @@ export class OwnerProductService {
           plantedAt: data.plantedAt,
           harvestedAt: shouldClearHarvestedAtForProcessStatus(data.processStatus) ? null : data.harvestedAt,
           processStatus: data.processStatus ?? null,
+          preSaleDays: preSaleDaysForStorage(data.processStatus, data.preSaleDays),
           status: "INACTIVE",
           approvalStatus: "PENDING",
           publishedAt: null,
@@ -579,7 +588,7 @@ export class OwnerProductService {
         categoryId: data.categoryId,
         cityId,
         price: data.isNegotiable === true ? "0" : data.price !== undefined ? (toDecimalString(data.price) ?? "0") : undefined,
-        weight: data.weight !== undefined ? toDecimalString(data.weight) : undefined,
+        weight: data.weight !== undefined ? toDecimalString(data.weight, 3) : undefined,
         weightUnit: data.weightUnit,
         isFixedPrice: data.isFixedPrice,
         isNegotiable: data.isNegotiable,
@@ -595,6 +604,13 @@ export class OwnerProductService {
             ? null
             : data.harvestedAt,
         processStatus: data.processStatus,
+        preSaleDays:
+          data.processStatus !== undefined || data.preSaleDays !== undefined
+            ? preSaleDaysForStorage(
+                data.processStatus ?? existing.processStatus,
+                data.preSaleDays ?? existing.preSaleDays,
+              )
+            : undefined,
         approvalStatus: "PENDING" as const,
         approvalRejectReason: null,
         publishedAt: null,
@@ -671,6 +687,7 @@ export class OwnerProductService {
       .select({
         ...OWNER_PRODUCT_DETAIL_SELECT,
         sellerResponseStatus: users.responseStatus,
+        ownerPhone: users.phone,
         ownerFirstName: users.firstName,
         ownerLastName: users.lastName,
         ownerAvatar: users.avatar,
@@ -693,8 +710,17 @@ export class OwnerProductService {
 
   private async findOwnedRow(id: number, userId: number, tx: DbOrTx = this.db.instance) {
     const [row] = await tx
-      .select(OWNER_PRODUCT_DETAIL_SELECT)
+      .select({
+        ...OWNER_PRODUCT_DETAIL_SELECT,
+        sellerResponseStatus: users.responseStatus,
+        ownerPhone: users.phone,
+        ownerFirstName: users.firstName,
+        ownerLastName: users.lastName,
+        ownerAvatar: users.avatar,
+        ownerIsVerified: users.isVerified,
+      })
       .from(ownerProductRegistrations)
+      .leftJoin(users, eq(ownerProductRegistrations.userId, users.id))
       .where(
         and(
           eq(ownerProductRegistrations.id, id),
@@ -710,8 +736,17 @@ export class OwnerProductService {
 
   private async findRowById(tx: DbOrTx, id: number) {
     const [row] = await tx
-      .select(OWNER_PRODUCT_DETAIL_SELECT)
+      .select({
+        ...OWNER_PRODUCT_DETAIL_SELECT,
+        sellerResponseStatus: users.responseStatus,
+        ownerPhone: users.phone,
+        ownerFirstName: users.firstName,
+        ownerLastName: users.lastName,
+        ownerAvatar: users.avatar,
+        ownerIsVerified: users.isVerified,
+      })
       .from(ownerProductRegistrations)
+      .leftJoin(users, eq(ownerProductRegistrations.userId, users.id))
       .where(and(eq(ownerProductRegistrations.id, id), isNull(ownerProductRegistrations.deletedAt)))
       .limit(1);
 
@@ -828,15 +863,31 @@ export class OwnerProductService {
       ownerLastName?: string | null;
       ownerAvatar?: string | null;
       ownerIsVerified?: boolean | null;
+      ownerPhone?: string | null;
       sellerResponseStatus?: string | null;
     };
 
-    const { ownerFirstName, ownerLastName, ownerAvatar, ownerIsVerified, ...rest } = ownerRow;
+    const {
+      ownerFirstName,
+      ownerLastName,
+      ownerAvatar,
+      ownerIsVerified,
+      ownerPhone,
+      sellerResponseStatus,
+      ...rest
+    } = ownerRow;
     const sellerBusiness = rest.userId != null ? (sellerBusinessByUser.get(rest.userId) ?? null) : null;
     const sellerBadges = sellerBusiness?.badges ?? [];
+    const ownerContactPhone = resolveListingContactPhone(
+      rest.phone,
+      ownerPhone,
+      sellerBusiness?.contactPhone,
+    );
 
     return {
       ...rest,
+      phone: ownerContactPhone,
+      sellerResponseStatus: sellerResponseStatus ?? null,
       media,
       video,
       cityName: location?.cityName ?? null,
@@ -853,7 +904,8 @@ export class OwnerProductService {
               lastName: ownerLastName ?? null,
               avatar: ownerAvatar ?? null,
               isVerified: Boolean(ownerIsVerified),
-              responseStatus: ownerRow.sellerResponseStatus ?? null,
+              responseStatus: sellerResponseStatus ?? null,
+              phone: ownerContactPhone,
               sellerBadges,
             }
           : null,

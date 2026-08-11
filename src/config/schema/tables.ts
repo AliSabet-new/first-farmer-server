@@ -334,7 +334,7 @@ export const ownerProductRegistrations = mysqlTable(
     phone: varchar("phone", { length: 20 }),
     orderCode: varchar("order_code", { length: 12 }).notNull(),
     businessId: bigint("business_id", { mode: "number", unsigned: true }),
-    price: decimal("price", { precision: 12, scale: 2 }).notNull().default("0"),
+    price: decimal("price", { precision: 18, scale: 2 }).notNull().default("0"),
     weight: decimal("weight", { precision: 12, scale: 3 }),
     weightUnit: mysqlEnum("weight_unit", OWNER_PRODUCT_WEIGHT_UNITS).notNull().default("KG"),
     latitude: decimal("latitude", { precision: 10, scale: 7 }),
@@ -344,6 +344,8 @@ export const ownerProductRegistrations = mysqlTable(
     plantedAt: timestamp("planted_at", { fsp: 3, mode: "date" }),
     harvestedAt: timestamp("harvested_at", { fsp: 3, mode: "date" }),
     processStatus: mysqlEnum("process_status", OWNER_PRODUCT_PROCESS_STATUSES),
+    /** PRE_SALE only: 15–30 days until stock-inquiry display (default 15). */
+    preSaleDays: tinyint("pre_sale_days", { unsigned: true }),
     isFixedPrice: boolean("is_fixed_price").notNull().default(true),
     isNegotiable: boolean("is_negotiable").notNull().default(false),
     isExchangeable: boolean("is_exchangeable").notNull().default(false),
@@ -1204,6 +1206,7 @@ export const marketHubTrackedItems = mysqlTable(
     variantId: int("variant_id", { unsigned: true }),
     displayOrder: int("display_order").notNull().default(0),
     isFeatured: boolean("is_featured").notNull().default(false),
+    isActive: boolean("is_active").notNull().default(true),
     createdAt: createdAtCol(),
   },
   (t) => [
@@ -1937,7 +1940,9 @@ export const supplierProducts = mysqlTable(
     unit: mysqlEnum("unit", PRICE_UNITS).notNull().default("TON"),
     /** Optional starting price hint shown as «قیمت از». Final deal via quote. */
     basePrice: decimal("base_price", { precision: 15, scale: 2 }),
+    priceUnit: mysqlEnum("price_unit", PRICE_UNITS),
     minOrderQty: decimal("min_order_qty", { precision: 15, scale: 2 }),
+    minOrderUnit: mysqlEnum("min_order_unit", PRICE_UNITS),
     capacityNotes: text("capacity_notes"),
     capacityAmount: decimal("capacity_amount", { precision: 15, scale: 2 }),
     capacityUnit: mysqlEnum("capacity_unit", PRICE_UNITS),

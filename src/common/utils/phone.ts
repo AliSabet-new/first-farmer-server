@@ -26,6 +26,18 @@ export function normalizeIranPhone(raw: string): string {
   return digits;
 }
 
+/** First non-empty trimmed phone from listing, owner profile, or business contact. */
+export function resolveListingContactPhone(
+  ...candidates: Array<string | null | undefined>
+): string | null {
+  for (const raw of candidates) {
+    if (raw == null) continue;
+    const trimmed = String(raw).trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
+
 export const iranPhoneSchema = z
   .string({ error: "شماره تلفن اجباری است" })
   .trim()

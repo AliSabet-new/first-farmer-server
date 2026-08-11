@@ -16,9 +16,11 @@ import {
 } from "@modules/supplier-application/supplier-application.dto";
 import {
   formatSupplierCoverageNotes,
+  mergeActivityScopes,
   parseActivityScopes,
   parseIdArray,
   parseSupplierRoles,
+  splitActivityScopes,
 } from "@modules/supplier-application/supplier-application.utils";
 
 type DocumentEntry = {
@@ -128,7 +130,7 @@ export class SupplierApplicationService {
           coverageExport: data.coverageExport ?? false,
           interestTags: data.interestTags ?? [],
           supplierRoles: data.supplierRoles ?? [],
-          activityScopes: data.activityScopes ?? [],
+          activityScopes: mergeActivityScopes(data),
           documents,
           logoPath,
           coverPath,
@@ -253,7 +255,16 @@ export class SupplierApplicationService {
           coverageExport: data.coverageExport !== undefined ? data.coverageExport : current.coverageExport,
           interestTags: data.interestTags ?? current.interestTags,
           supplierRoles: data.supplierRoles ?? current.supplierRoles,
-          activityScopes: data.activityScopes ?? current.activityScopes,
+          activityScopes: mergeActivityScopes({
+            transactionTypes: data.transactionTypes,
+            cooperationTypes: data.cooperationTypes,
+            paymentTerms: data.paymentTerms,
+            activityScopes:
+              data.activityScopes ??
+              (data.transactionTypes || data.cooperationTypes || data.paymentTerms
+                ? undefined
+                : parseActivityScopes(current.activityScopes)),
+          }),
           documents,
           logoPath: media.logo?.path ?? current.logoPath,
           coverPath: media.cover?.path ?? current.coverPath,
@@ -375,6 +386,7 @@ export class SupplierApplicationService {
       interestTags: parseStringArray(row.interestTags),
       supplierRoles: parseSupplierRoles(row.supplierRoles),
       activityScopes: parseActivityScopes(row.activityScopes),
+      ...splitActivityScopes(parseActivityScopes(row.activityScopes)),
       coverageProvinceIds: parseIdArray(row.coverageProvinceIds),
       coverageNationwide: Boolean(row.coverageNationwide),
       coverageExport: Boolean(row.coverageExport),

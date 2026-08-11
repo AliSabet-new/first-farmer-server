@@ -163,23 +163,34 @@ export const SUPPLIER_ROLES = [
   "TRADER",
   "WHOLESALE",
   "TRADING_COMPANY",
+  "DISTRIBUTOR",
+  "BROKER",
+  "EXPORTER",
+  "IMPORTER",
   "COLD_STORAGE",
   "SORTING",
   "MARKET_STALL",
-  "EXPORTER",
-  "BROKER",
   "PROCESSING_PLANT",
   "LABORATORY",
   "OTHER",
 ] as const;
 
-export const SUPPLIER_ACTIVITY_SCOPES = [
-  "BUY",
-  "SELL",
-  "EXPORT",
-  "IMPORT",
+export const SUPPLIER_TRANSACTION_TYPES = ["BUY", "SELL", "EXPORT", "IMPORT"] as const;
+
+export const SUPPLIER_COOPERATION_TYPES = [
   "CONTINUOUS_SUPPLY",
   "LONG_TERM_CONTRACT",
+  "SPOT_TRANSACTION",
+] as const;
+
+export const SUPPLIER_PAYMENT_TERMS = ["CASH", "CREDIT", "NEGOTIABLE"] as const;
+
+/** Persisted union of transaction + cooperation + payment selections. */
+export const SUPPLIER_ACTIVITY_SCOPES = [
+  ...SUPPLIER_TRANSACTION_TYPES,
+  ...SUPPLIER_COOPERATION_TYPES,
+  ...SUPPLIER_PAYMENT_TERMS,
+  /** @deprecated legacy values — normalized on read */
   "CASH_PURCHASE",
   "CREDIT_PURCHASE",
 ] as const;

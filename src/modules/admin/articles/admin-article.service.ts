@@ -263,6 +263,7 @@ export class AdminArticleService {
     data: { tagIds?: number[]; tagSlugs?: string[] },
   ) {
     if (data.tagIds !== undefined) {
+      await tagServiceInstance.assertContentTagIds(tx, data.tagIds);
       await tagServiceInstance.replaceArticleTags(tx, articleId, data.tagIds);
       return;
     }

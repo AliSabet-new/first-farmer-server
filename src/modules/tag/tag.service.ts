@@ -160,6 +160,21 @@ export class TagService {
     return [...new Set(ids)];
   }
 
+  async assertContentTagIds(tx: DbOrTx, tagIds: number[]) {
+    if (tagIds.length === 0) return;
+
+    const rows = await tx
+      .select({ id: tags.id })
+      .from(tags)
+      .where(and(inArray(tags.id, tagIds), eq(tags.scope, CONTENT_SCOPE)));
+
+    const found = new Set(rows.map((row) => row.id));
+    const missing = tagIds.filter((id) => !found.has(id));
+    if (missing.length > 0) {
+      throw new AppError("یک یا چند برچسب انتخاب‌شده معتبر نیست.", 400);
+    }
+  }
+
   async replaceArticleTags(tx: DbOrTx, articleId: number, tagIds: number[]) {
     await tx.delete(articleTags).where(eq(articleTags.articleId, articleId));
     if (tagIds.length === 0) return;

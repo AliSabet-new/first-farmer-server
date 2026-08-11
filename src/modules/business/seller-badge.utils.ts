@@ -17,6 +17,7 @@ export type SellerBusinessPreview = {
   kind: string;
   trustLevel: number;
   logoPath: string | null;
+  contactPhone: string | null;
   badges: SellerBadge[];
 };
 
@@ -62,6 +63,7 @@ type SellerBusinessRow = {
   kind: string | null;
   trustLevel: number | null;
   logoPath: string | null;
+  contactPhone: string | null;
   supplierRoles: unknown;
 };
 
@@ -78,6 +80,7 @@ const toPreview = (row: SellerBusinessRow): SellerBusinessPreview => {
     kind: row.kind ?? "SUPPLIER",
     trustLevel: row.trustLevel ?? 1,
     logoPath: logoUrl,
+    contactPhone: row.contactPhone?.trim() || null,
     badges,
   };
 };
@@ -100,6 +103,7 @@ export const fetchSellerBusinessByUserIds = async (
       kind: businessProfiles.kind,
       trustLevel: businessProfiles.trustLevel,
       logoPath: businessProfiles.logoPath,
+      contactPhone: businessProfiles.contactPhone,
       supplierRoles: businessSupplierProfiles.supplierRoles,
     })
     .from(businessProfiles)

@@ -144,11 +144,20 @@ export class VideoService {
     return { uploadUrl: row.arvanUploadUrl };
   }
 
-  async finalizeUpload(userId: number, publicId: string, opts?: FinalizeVideoUploadSchemaType) {
-    const row = await this.requireOwned(userId, publicId);
+  async finalizeUpload(
+    userId: number,
+    publicId: string,
+    opts?: FinalizeVideoUploadSchemaType,
+    access?: { isAdmin?: boolean },
+  ) {
+    const row = access?.isAdmin
+      ? await this.requireOwnedOrAdmin(publicId, { userId, isAdmin: true })
+      : await this.requireOwned(userId, publicId);
 
     if (!row.arvanFileId) throw new AppError("فایل ویدیو یافت نشد.", 400);
     if (row.status === "ready" || row.status === "converting") return toPublicVideo(row);
+
+    await this.assertUploadComplete(row);
 
     const convertInfo =
       opts?.width && opts?.height
@@ -836,6 +845,20 @@ export class VideoService {
   }
 
   // ─── Guards ─────────────────────────────────────────────────────────────────
+
+  private async assertUploadComplete(row: VideoRow) {
+    if (!row.arvanUploadUrl) return;
+
+    const { offset, length } = await this.arvan.headUpload(row.arvanUploadUrl);
+    const expected = length ?? row.sizeBytes ?? null;
+
+    if (expected != null && offset < expected) {
+      throw new AppError(
+        `آپلود ویدیو هنوز کامل نشده است (${offset.toLocaleString("fa-IR")} از ${expected.toLocaleString("fa-IR")} بایت).`,
+        400,
+      );
+    }
+  }
 
   private async requireOwned(userId: number, publicId: string): Promise<VideoRow> {
     const [row] = await this.db.instance

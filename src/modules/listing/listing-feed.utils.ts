@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, like, lte, or, type SQL } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, like, lte, or, sql, type SQL } from "drizzle-orm";
 import type { MySqlColumn } from "drizzle-orm/mysql-core";
 
 export const PUBLISHED_WITHIN = ["today", "yesterday", "older"] as const;
@@ -38,6 +38,14 @@ export function listingSearchWhere(titleCol: MySqlColumn, search?: string) {
   const term = search?.trim();
   if (!term) return undefined;
   return like(titleCol, `%${term}%`);
+}
+
+/** Match listings in any of the resolved category ids (parent + descendants). */
+export function listingCategoryWhere(categoryCol: MySqlColumn, categoryIds?: number[]) {
+  if (categoryIds == null) return undefined;
+  if (categoryIds.length === 0) return sql`0 = 1`;
+  if (categoryIds.length === 1) return eq(categoryCol, categoryIds[0]!);
+  return inArray(categoryCol, categoryIds);
 }
 
 export function publishedWithinWhere(publishedAtCol: MySqlColumn, within?: PublishedWithin) {

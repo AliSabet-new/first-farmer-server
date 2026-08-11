@@ -51,11 +51,63 @@ const authHeaders = (extra: Record<string, string> = {}): Record<string, string>
 const base64 = (value: string) => Buffer.from(value, "utf8").toString("base64");
 
 const REQUEST_TIMEOUT_MS = 20_000;
+const PATCH_UPLOAD_TIMEOUT_MS = 120_000;
 const MAX_ATTEMPTS = 6;
 /** Exponential-ish backoff (ms) between attempts to ride out flaky ISP → Arvan links. */
 const RETRY_BACKOFF_MS = [500, 1_000, 2_000, 3_000, 5_000];
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const parseArvanErrorMessage = (body: unknown): string => {
+  if (!body || typeof body !== "object") return "";
+  const record = body as Record<string, unknown>;
+  if (typeof record.message === "string" && record.message.trim()) return record.message.trim();
+  const errors = record.errors;
+  if (errors && typeof errors === "object") {
+    const parts = Object.values(errors as Record<string, unknown>)
+      .flatMap((value) => (Array.isArray(value) ? value : [value]))
+      .filter((value): value is string => typeof value === "string" && value.trim().length > 0);
+    if (parts.length > 0) return parts.join(" ");
+  }
+  return "";
+};
+
+const mapArvanCreateVideoError = (
+  status: number,
+  body: unknown,
+  meta?: { requestId?: string | null; rawBody?: string; url?: string },
+): AppError => {
+  const detail = parseArvanErrorMessage(body);
+  const upstream = {
+    status,
+    url: meta?.url,
+    requestId: meta?.requestId ?? undefined,
+    body: body ?? (meta?.rawBody ? meta.rawBody : undefined),
+  };
+
+  if (status === 403) {
+    const technical =
+      detail ||
+      `HTTP ${status}${meta?.requestId ? `, x-request-id: ${meta.requestId}` : ""}, body: ${JSON.stringify(body ?? meta?.rawBody ?? null)}`;
+    return new AppError(
+      `کلید API آروان اجازه ساخت ویدیو ندارد (POST /videos → ${status}). ${technical}`,
+      403,
+      { upstream },
+    );
+  }
+  if (status === 401) {
+    const technical =
+      detail ||
+      `HTTP ${status}${meta?.requestId ? `, x-request-id: ${meta.requestId}` : ""}, body: ${JSON.stringify(body ?? meta?.rawBody ?? null)}`;
+    return new AppError(`کلید API سرویس ویدیو آروان معتبر نیست. ${technical}`, 401, { upstream });
+  }
+  const suffix =
+    detail ||
+    `HTTP ${status}${meta?.requestId ? `, x-request-id: ${meta.requestId}` : ""}, body: ${JSON.stringify(body ?? meta?.rawBody ?? null)}`;
+  return new AppError(`ثبت ویدیو ناموفق بود. ${suffix}`.trim(), status >= 400 && status < 600 ? status : 502, {
+    upstream,
+  });
+};
 
 /**
  * fetch wrapper with a hard timeout and retries for transient network failures
@@ -171,28 +223,42 @@ export class ArvanVodClient {
   async patchUpload(params: { uploadUrl: string; offset: number; chunk: Buffer }): Promise<{ offset: number }> {
     ensureConfigured();
 
-    const res = await fetch(params.uploadUrl, {
-      method: "PATCH",
-      headers: authHeaders({
-        "Tus-Resumable": TUS_VERSION,
-        "Upload-Offset": String(params.offset),
-        "Content-Type": "application/offset+octet-stream",
-      }),
-      // Cast: the ambient BodyInit type is misresolved in this toolchain; a
-      // Node Buffer / Uint8Array is a valid fetch body at runtime.
-      body: params.chunk as unknown as BodyInit,
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PATCH_UPLOAD_TIMEOUT_MS);
 
-    if (res.status !== 204 && res.status !== 200) {
-      const detail = await res.text().catch(() => "");
-      throw new AppError(`آپلود بخش ویدیو ناموفق بود. (${res.status}) ${detail}`.trim(), 502);
+    try {
+      const res = await fetch(params.uploadUrl, {
+        method: "PATCH",
+        headers: authHeaders({
+          "Tus-Resumable": TUS_VERSION,
+          "Upload-Offset": String(params.offset),
+          "Content-Type": "application/offset+octet-stream",
+        }),
+        body: params.chunk as unknown as BodyInit,
+        signal: controller.signal,
+        keepalive: false,
+      });
+
+      if (res.status !== 204 && res.status !== 200) {
+        const detail = await res.text().catch(() => "");
+        throw new AppError(`آپلود بخش ویدیو ناموفق بود. (${res.status}) ${detail}`.trim(), 502);
+      }
+
+      const nextOffset = Number(res.headers.get("upload-offset") ?? String(params.offset + params.chunk.length));
+      return { offset: Number.isFinite(nextOffset) ? nextOffset : params.offset + params.chunk.length };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError(
+        "آپلود بخش ویدیو ناموفق بود. لطفاً اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.",
+        503,
+        error instanceof Error ? { cause: error.message } : undefined,
+      );
+    } finally {
+      clearTimeout(timer);
     }
-
-    const nextOffset = Number(res.headers.get("upload-offset") ?? String(params.offset + params.chunk.length));
-    return { offset: Number.isFinite(nextOffset) ? nextOffset : params.offset + params.chunk.length };
   }
 
-  /** Registers the uploaded file as a video and starts single-quality transcoding. */
+  /** Registers the uploaded file as a video and starts transcoding. */
   async createVideo(params: {
     channelId: string;
     fileId: string;
@@ -201,24 +267,60 @@ export class ArvanVodClient {
   }): Promise<{ videoId: string }> {
     ensureConfigured(params.channelId);
 
-    const res = await fetchWithRetry(`${ARVAN_VOD_BASE_URL}/channels/${params.channelId}/videos`, {
+    const autoPayload = {
+      title: params.title,
+      file_id: params.fileId,
+      convert_mode: "auto" as const,
+      parallel_convert: false,
+    };
+
+    const manualPayload = {
+      title: params.title,
+      file_id: params.fileId,
+      convert_mode: "manual" as const,
+      convert_info: [params.convertInfo],
+      parallel_convert: false,
+    };
+
+    try {
+      return await this.postCreateVideo(params.channelId, autoPayload);
+    } catch (error) {
+      if (!(error instanceof AppError) || error.statusCode === 403 || error.statusCode === 401) {
+        throw error;
+      }
+      return this.postCreateVideo(params.channelId, manualPayload);
+    }
+  }
+
+  private async postCreateVideo(
+    channelId: string,
+    payload: Record<string, unknown>,
+  ): Promise<{ videoId: string }> {
+    const url = `${ARVAN_VOD_BASE_URL}/channels/${channelId}/videos`;
+    const res = await fetchWithRetry(url, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
-      body: JSON.stringify({
-        title: params.title,
-        file_id: params.fileId,
-        convert_mode: "manual",
-        convert_info: [params.convertInfo],
-        parallel_convert: false,
-      }),
+      body: JSON.stringify(payload),
     });
 
-    const body = (await res.json().catch(() => null)) as { data?: { id?: string } } | null;
-    if (!res.ok || !body?.data?.id) {
-      throw new AppError(`ثبت ویدیو ناموفق بود. (${res.status})`, 502);
+    const rawBody = await res.text().catch(() => "");
+    let body: { data?: { id?: string } } | string | null = null;
+    try {
+      body = rawBody ? (JSON.parse(rawBody) as { data?: { id?: string } }) : null;
+    } catch {
+      body = rawBody;
     }
 
-    return { videoId: body.data.id };
+    const parsed = typeof body === "object" && body !== null ? body : null;
+    if (!res.ok || !parsed?.data?.id) {
+      throw mapArvanCreateVideoError(res.status, body, {
+        requestId: res.headers.get("x-request-id"),
+        rawBody,
+        url,
+      });
+    }
+
+    return { videoId: parsed.data.id };
   }
 
   /** Reads a video's current conversion state (used for status polling / self-healing). */
