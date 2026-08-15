@@ -12,6 +12,7 @@ import { locationRoutes } from "@modules/location";
 import { categoryRoutes } from "@modules/category";
 import { classifiedListingRoutes } from "@modules/classified-listing";
 import { ownerProductRoutes } from "@modules/owner-product";
+import { productAnalyticsRoutes } from "@modules/product-analytics";
 import { eventRoutes } from "@modules/event";
 import { articleRoutes } from "@modules/article";
 import { blogRoutes } from "@modules/blog";
@@ -65,6 +66,7 @@ rootRouter.use("/categories", categoryRoutes);
 // ─── Classified ads & owner products (legacy: advertisements / properties) ───
 rootRouter.use("/classified-listings", classifiedListingRoutes);
 rootRouter.use("/owner-products", ownerProductRoutes);
+rootRouter.use("/analytics", productAnalyticsRoutes);
 
 // ─── Listing promotions (upgrade, discount, quick sale, special sale) ────────
 rootRouter.use("/listing-promotions", listingPromotionRoutes);

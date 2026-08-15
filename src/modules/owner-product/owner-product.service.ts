@@ -23,6 +23,10 @@ import type {
 } from "@modules/owner-product/owner-product.dto";
 import { shouldClearHarvestedAtForProcessStatus } from "@modules/owner-product/owner-product.dto";
 import { preSaleDaysForStorage } from "@modules/owner-product/owner-product-pre-sale.utils";
+import {
+  isOwnerProductEligibleForMap,
+  resolveEffectiveOwnerProductProcessStatus,
+} from "@modules/owner-product/owner-product-process-status.utils";
 import type { CreateOwnerProductReviewSchemaType } from "@modules/owner-product/owner-product-review.dto";
 import {
   fetchOwnerProductCoverMap,
@@ -177,14 +181,26 @@ export class OwnerProductService {
   async listMapMarkers(limit = 80) {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const clamped = Math.min(Math.max(limit, 1), 500);
+    // Over-fetch: some DB statuses expire into «استعلام موجودی» and must be dropped.
+    const fetchLimit = Math.min(500, Math.max(clamped * 3, clamped));
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
       isNotNull(ownerProductRegistrations.latitude),
       isNotNull(ownerProductRegistrations.longitude),
-      // /map shows field products only while before / during harvest.
-      inArray(ownerProductRegistrations.processStatus, ["BEFORE_HARVEST", "HARVESTING"]),
+      // Candidates for map; final eligibility uses client-synced expiry/effective status.
+      or(
+        inArray(ownerProductRegistrations.processStatus, [
+          "BEFORE_HARVEST",
+          "HARVESTING",
+          "READY_TO_HARVEST",
+        ]),
+        and(
+          isNull(ownerProductRegistrations.processStatus),
+          isNotNull(ownerProductRegistrations.harvestedAt),
+        ),
+      ),
     );
 
     const rows = await this.db.instance
@@ -198,7 +214,7 @@ export class OwnerProductService {
       .from(ownerProductRegistrations)
       .where(where)
       .orderBy(desc(ownerProductRegistrations.publishedAt), desc(ownerProductRegistrations.id))
-      .limit(clamped);
+      .limit(fetchLimit);
 
     const packed = await this.packList(rows);
 
@@ -208,6 +224,18 @@ export class OwnerProductService {
         const latitude = Number(source?.latitude);
         const longitude = Number(source?.longitude);
         if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+
+        const listingDates = {
+          processStatus: source?.processStatus ?? row.processStatus ?? null,
+          harvestedAt: source?.harvestedAt ?? row.harvestedAt ?? null,
+          publishedAt: row.publishedAt ?? source?.publishedAt ?? null,
+          createdAt: row.createdAt ?? source?.createdAt ?? null,
+          preSaleDays: source?.preSaleDays ?? row.preSaleDays ?? null,
+        };
+
+        if (!isOwnerProductEligibleForMap(listingDates)) return null;
+
+        const effectiveStatus = resolveEffectiveOwnerProductProcessStatus(listingDates);
 
         return {
           id: row.id,
@@ -222,13 +250,19 @@ export class OwnerProductService {
           district: source?.district ?? null,
           latitude,
           longitude,
-          processStatus: source?.processStatus ?? row.processStatus ?? null,
-          publishedAt: row.publishedAt ?? null,
-          createdAt: row.createdAt ?? null,
+          weight: source?.weight ?? row.weight ?? null,
+          weightUnit: source?.weightUnit ?? row.weightUnit ?? null,
+          processStatus: effectiveStatus,
+          harvestedAt: listingDates.harvestedAt,
+          preSaleDays: listingDates.preSaleDays,
+          isNegotiable: Boolean(source?.isNegotiable ?? row.isNegotiable),
+          publishedAt: listingDates.publishedAt,
+          createdAt: listingDates.createdAt,
           href: `/products/${row.id}`,
         };
       })
-      .filter((item): item is NonNullable<typeof item> => item != null);
+      .filter((item): item is NonNullable<typeof item> => item != null)
+      .slice(0, clamped);
   }
 
   async listSpecialSalesForLanding(limit = 12) {
