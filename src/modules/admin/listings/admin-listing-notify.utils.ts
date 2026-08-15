@@ -13,6 +13,36 @@ const profileActionUrl = (kind: ListingKind, listingId: number) =>
 const publicActionUrl = (kind: ListingKind, listingId: number) =>
   kind === "owner-product" ? `/products/${listingId}` : `/ads/${listingId}`;
 
+function listingLabel(kind: ListingKind, title: string) {
+  const trimmed = title.trim();
+  if (trimmed) return trimmed;
+  return kind === "owner-product" ? "محصول" : "آگهی";
+}
+
+function createApproveMessage(kind: ListingKind, title: string) {
+  return kind === "owner-product"
+    ? `محصول شما «${title}» با موفقیت در اپلیکیشن اول کشاورز ثبت و منتشر شد. برای پیگیری به مدیریت محصولات من مراجعه کنید.`
+    : `آگهی شما «${title}» با موفقیت در اپلیکیشن اول کشاورز ثبت و منتشر شد. برای پیگیری به مدیریت آگهی‌های من مراجعه کنید.`;
+}
+
+function editApproveMessage(kind: ListingKind, title: string) {
+  return kind === "owner-product"
+    ? `ویرایش محصول شما «${title}» با موفقیت ثبت و منتشر شد. برای پیگیری به مدیریت محصولات من مراجعه کنید.`
+    : `ویرایش آگهی شما «${title}» با موفقیت ثبت و منتشر شد. برای پیگیری به مدیریت آگهی‌های من مراجعه کنید.`;
+}
+
+function rejectMessage(kind: ListingKind, title: string, isFirstTime: boolean, rejectReason?: string | null) {
+  const base = isFirstTime
+    ? kind === "owner-product"
+      ? `محصول شما «${title}» پس از بررسی تایید نشد. جهت مشاهده دلایل رد و اعمال اصلاحات به مدیریت محصولات من مراجعه کنید.`
+      : `آگهی شما «${title}» پس از بررسی تایید نشد. جهت مشاهده دلایل رد و اعمال اصلاحات به مدیریت آگهی‌های من مراجعه کنید.`
+    : kind === "owner-product"
+      ? `ویرایش محصول شما «${title}» پس از بررسی تایید نشد. جهت مشاهده دلایل رد به مدیریت محصولات من مراجعه کنید.`
+      : `ویرایش آگهی شما «${title}» پس از بررسی تایید نشد. جهت مشاهده دلایل رد به مدیریت آگهی‌های من مراجعه کنید.`;
+  const reason = rejectReason?.trim();
+  return reason ? `${base}\nدلیل: ${reason}` : base;
+}
+
 async function resolveOwnerPhone(
   db: DbOrTx,
   userId: number,
@@ -29,9 +59,17 @@ async function resolveOwnerPhone(
   return owner?.phone?.trim() || null;
 }
 
+function toScheduledAt(publishedAt?: Date | string | null): string | undefined {
+  if (!publishedAt) return undefined;
+  const date = publishedAt instanceof Date ? publishedAt : new Date(publishedAt);
+  if (Number.isNaN(date.getTime()) || date.getTime() <= Date.now()) return undefined;
+  return date.toISOString();
+}
+
 /**
- * Aval/main `send_message` on admin create:
- * when enabled → in-app notification + SMS (no SMS on later edits/approvals).
+ * Aval/main admin create (`send_message`):
+ * - in-app + SMS on first create
+ * - if publishedAt is in the future, send the schedule pattern (date/hour) instead of verified
  */
 export async function notifyAdminListingCreated(input: {
   db: DbOrTx;
@@ -45,17 +83,14 @@ export async function notifyAdminListingCreated(input: {
 }) {
   if (input.sendSms === false) return;
 
-  const title = input.title.trim() || (input.kind === "owner-product" ? "محصول" : "آگهی");
+  const title = listingLabel(input.kind, input.title);
   const actionUrl = profileActionUrl(input.kind, input.listingId);
 
   void notificationServiceInstance
     .createForUser(input.userId, {
       type: "LISTING_APPROVAL",
-      title: input.kind === "owner-product" ? "محصول شما ثبت شد" : "آگهی شما ثبت شد",
-      message:
-        input.kind === "owner-product"
-          ? `محصول شما «${title}» با موفقیت در اپلیکیشن اول کشاورز ثبت و منتشر شد.`
-          : `آگهی شما «${title}» با موفقیت در اپلیکیشن اول کشاورز ثبت و منتشر شد.`,
+      title: input.kind === "owner-product" ? "محصول شما تایید شد" : "آگهی شما تایید شد",
+      message: createApproveMessage(input.kind, title),
       actionUrl,
     })
     .catch(() => {});
@@ -63,69 +98,60 @@ export async function notifyAdminListingCreated(input: {
   const phone = await resolveOwnerPhone(input.db, input.userId, input.contactPhone);
   if (!phone) return;
 
-  const publishedAt =
-    input.publishedAt instanceof Date
-      ? input.publishedAt
-      : input.publishedAt
-        ? new Date(input.publishedAt)
-        : null;
-  const scheduledAt =
-    publishedAt && !Number.isNaN(publishedAt.getTime()) && publishedAt.getTime() > Date.now()
-      ? publishedAt.toISOString()
-      : undefined;
-
   eventEmitterServiceInstance.emit("sms.listingApproved", {
     phone,
     title,
     id: input.listingId,
     kind: input.kind,
-    scheduledAt,
+    scheduledAt: toScheduledAt(input.publishedAt),
   });
 }
 
-/** Admin edit / approval changes: in-app only (main `sendExternal: false`). */
-export async function notifyAdminListingApprovalUpdated(input: {
+/**
+ * Aval/main admin update: in-app only (`sendExternal: false`).
+ * SMS is never sent again after the first admin create.
+ */
+export async function notifyAdminListingChanged(input: {
   userId: number;
   listingId: number;
   title: string;
   kind: ListingKind;
-  approvalStatus: "APPROVED" | "REJECTED";
-  previousStatus?: string | null;
+  approvalStatus?: string | null;
+  previousApprovalStatus?: string | null;
   rejectReason?: string | null;
+  isFirstTime?: boolean;
 }) {
-  if (input.previousStatus === input.approvalStatus) return;
-
-  const label = input.title.trim() || (input.kind === "owner-product" ? "محصول" : "آگهی");
+  const title = listingLabel(input.kind, input.title);
   const actionUrl = profileActionUrl(input.kind, input.listingId);
+  const isFirstTime = Boolean(input.isFirstTime);
+  const rejected = input.approvalStatus === "REJECTED";
 
-  if (input.approvalStatus === "APPROVED") {
+  if (rejected) {
     void notificationServiceInstance
       .createForUser(input.userId, {
-        type: "LISTING_APPROVAL",
-        title: input.kind === "owner-product" ? "محصول شما تایید شد" : "آگهی شما تایید شد",
-        message:
-          input.kind === "owner-product"
-            ? `ویرایش محصول شما «${label}» با موفقیت ثبت و منتشر شد.`
-            : `ویرایش آگهی شما «${label}» با موفقیت ثبت و منتشر شد.`,
+        type: "SYSTEM",
+        title: input.kind === "owner-product" ? "محصول شما رد شد" : "آگهی شما رد شد",
+        message: rejectMessage(input.kind, title, isFirstTime, input.rejectReason),
         actionUrl,
       })
       .catch(() => {});
     return;
   }
 
-  const rejectReason = input.rejectReason?.trim();
   void notificationServiceInstance
     .createForUser(input.userId, {
-      type: "SYSTEM",
-      title: input.kind === "owner-product" ? "محصول شما رد شد" : "آگهی شما رد شد",
-      message:
-        input.kind === "owner-product"
-          ? `ثبت «${label}» تایید نشد.${rejectReason ? `\nدلیل: ${rejectReason}` : ""}`
-          : `آگهی «${label}» تایید نشد.${rejectReason ? `\nدلیل: ${rejectReason}` : ""}`,
+      type: "LISTING_APPROVAL",
+      title: input.kind === "owner-product" ? "محصول شما تایید شد" : "آگهی شما تایید شد",
+      message: isFirstTime
+        ? createApproveMessage(input.kind, title)
+        : editApproveMessage(input.kind, title),
       actionUrl,
     })
     .catch(() => {});
 }
+
+/** @deprecated Use notifyAdminListingChanged */
+export const notifyAdminListingApprovalUpdated = notifyAdminListingChanged;
 
 /** @deprecated Use notifyAdminListingCreated */
 export const maybeSendAdminListingCreatedSms = notifyAdminListingCreated;

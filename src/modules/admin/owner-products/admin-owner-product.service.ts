@@ -28,7 +28,7 @@ import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listi
 import { buildAdminListingOwnerSearch } from "@modules/admin/listings/admin-listing-search.utils";
 import { adminListingUnpublishedFirst } from "@modules/admin/listings/admin-listing-order.utils";
 import {
-  notifyAdminListingApprovalUpdated,
+  notifyAdminListingChanged,
   notifyAdminListingCreated,
 } from "@modules/admin/listings/admin-listing-notify.utils";
 
@@ -182,6 +182,7 @@ export class AdminOwnerProductService {
         approvalStatus: "APPROVED",
         status: "ACTIVE",
         publishedAt: product.publishedAt ?? created.publishedAt ?? new Date(),
+        firstMessage: true,
         updatedAt: new Date(),
       })
       .where(eq(ownerProductRegistrations.id, created.id));
@@ -207,6 +208,9 @@ export class AdminOwnerProductService {
         approvalStatus: ownerProductRegistrations.approvalStatus,
         processStatus: ownerProductRegistrations.processStatus,
         preSaleDays: ownerProductRegistrations.preSaleDays,
+        firstMessage: ownerProductRegistrations.firstMessage,
+        userId: ownerProductRegistrations.userId,
+        title: ownerProductRegistrations.title,
       })
       .from(ownerProductRegistrations)
       .where(eq(ownerProductRegistrations.id, id))
@@ -299,22 +303,22 @@ export class AdminOwnerProductService {
       }
     }
 
-    if (data.approvalStatus === "APPROVED" || data.approvalStatus === "REJECTED") {
-      const [owner] = await this.db.instance
-        .select({ userId: ownerProductRegistrations.userId, title: ownerProductRegistrations.title })
-        .from(ownerProductRegistrations)
-        .where(eq(ownerProductRegistrations.id, id))
-        .limit(1);
-
-      if (owner) {
-        await notifyAdminListingApprovalUpdated({
-          userId: owner.userId,
+    const patched = Object.keys(payload).length > 0;
+    const statusChanged =
+      data.approvalStatus != null && data.approvalStatus !== before?.approvalStatus;
+    if (patched || statusChanged || data.videoPublicId) {
+      const ownerUserId = data.userId ?? before?.userId;
+      const title = data.title ?? before?.title ?? "";
+      if (ownerUserId != null) {
+        await notifyAdminListingChanged({
+          userId: ownerUserId,
           listingId: id,
-          title: owner.title ?? "",
+          title,
           kind: "owner-product",
-          approvalStatus: data.approvalStatus,
-          previousStatus: before?.approvalStatus,
+          approvalStatus: data.approvalStatus ?? before?.approvalStatus,
+          previousApprovalStatus: before?.approvalStatus,
           rejectReason: data.approvalRejectReason,
+          isFirstTime: !before?.firstMessage,
         });
       }
     }

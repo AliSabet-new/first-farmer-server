@@ -279,6 +279,8 @@ export const classifiedListings = mysqlTable(
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
     approvalRejectReason: text("approval_reject_reason"),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
+    /** Aval `first_message`: SMS already sent on admin create. Later edits are in-app only. */
+    firstMessage: boolean("first_message").notNull().default(false),
     viewCount: int("view_count", { unsigned: true }).notNull().default(0),
     promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
     promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
@@ -351,6 +353,8 @@ export const ownerProductRegistrations = mysqlTable(
     isExchangeable: boolean("is_exchangeable").notNull().default(false),
     discount: decimal("discount", { precision: 5, scale: 2 }),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
+    /** Aval `first_message`: SMS already sent on admin create. Later edits are in-app only. */
+    firstMessage: boolean("first_message").notNull().default(false),
     viewCount: int("view_count", { unsigned: true }).notNull().default(0),
     status: mysqlEnum("status", STATUSES).notNull().default("INACTIVE"),
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),

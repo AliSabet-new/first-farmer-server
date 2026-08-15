@@ -18,6 +18,8 @@ declare global {
       FARAZ_SMS_OTP_PATTERN_ID?: string;
       FARAZ_SMS_PROP_PATTERN_ID?: string;
       FARAZ_SMS_ADV_PATTERN_ID?: string;
+      FARAZ_SMS_SCHEDULE_PRODUCT?: string;
+      FARAZ_SMS_SCHEDULE_ADVERTISE?: string;
       FARAZ_SMS_API_KEY?: string;
       FARAZ_SMS_NUMBER1?: string;
       FARAZ_SMS_NUMBER2?: string;

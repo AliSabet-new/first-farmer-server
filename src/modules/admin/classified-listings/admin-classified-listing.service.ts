@@ -26,7 +26,7 @@ import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listi
 import { buildAdminListingOwnerSearch } from "@modules/admin/listings/admin-listing-search.utils";
 import { adminListingUnpublishedFirst } from "@modules/admin/listings/admin-listing-order.utils";
 import {
-  notifyAdminListingApprovalUpdated,
+  notifyAdminListingChanged,
   notifyAdminListingCreated,
 } from "@modules/admin/listings/admin-listing-notify.utils";
 
@@ -185,6 +185,7 @@ export class AdminClassifiedListingService {
         approvalStatus: "APPROVED",
         status: "ACTIVE",
         publishedAt: listing.publishedAt ?? created.publishedAt ?? new Date(),
+        firstMessage: true,
         updatedAt: new Date(),
       })
       .where(eq(classifiedListings.id, created.id));
@@ -208,6 +209,9 @@ export class AdminClassifiedListingService {
       .select({
         publishedAt: classifiedListings.publishedAt,
         approvalStatus: classifiedListings.approvalStatus,
+        firstMessage: classifiedListings.firstMessage,
+        userId: classifiedListings.userId,
+        title: classifiedListings.title,
       })
       .from(classifiedListings)
       .where(eq(classifiedListings.id, id))
@@ -286,22 +290,22 @@ export class AdminClassifiedListingService {
       }
     }
 
-    if (data.approvalStatus === "APPROVED" || data.approvalStatus === "REJECTED") {
-      const [owner] = await this.db.instance
-        .select({ userId: classifiedListings.userId, title: classifiedListings.title })
-        .from(classifiedListings)
-        .where(eq(classifiedListings.id, id))
-        .limit(1);
-
-      if (owner) {
-        await notifyAdminListingApprovalUpdated({
-          userId: owner.userId,
+    const patched = Object.keys(payload).length > 0;
+    const statusChanged =
+      data.approvalStatus != null && data.approvalStatus !== before?.approvalStatus;
+    if (patched || statusChanged || data.videoPublicId) {
+      const ownerUserId = data.userId ?? before?.userId;
+      const title = data.title ?? before?.title ?? "";
+      if (ownerUserId != null) {
+        await notifyAdminListingChanged({
+          userId: ownerUserId,
           listingId: id,
-          title: owner.title ?? "",
+          title,
           kind: "classified",
-          approvalStatus: data.approvalStatus,
-          previousStatus: before?.approvalStatus,
+          approvalStatus: data.approvalStatus ?? before?.approvalStatus,
+          previousApprovalStatus: before?.approvalStatus,
           rejectReason: data.approvalRejectReason,
+          isFirstTime: !before?.firstMessage,
         });
       }
     }
