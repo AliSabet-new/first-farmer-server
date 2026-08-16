@@ -2,8 +2,8 @@ import { and, eq, isNull } from "drizzle-orm";
 
 import { users } from "@/config";
 import type { DbOrTx } from "@/common/types/db.types";
-import { eventEmitterServiceInstance } from "@/core";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
+import { smsServiceInstance } from "@/modules/sms/sms.listener";
 
 type ListingKind = "owner-product" | "classified";
 
@@ -48,15 +48,13 @@ async function resolveOwnerPhone(
   userId: number,
   contactPhone?: string | null,
 ): Promise<string | null> {
-  if (contactPhone?.trim()) return contactPhone.trim();
-
   const [owner] = await db
     .select({ phone: users.phone })
     .from(users)
     .where(and(eq(users.id, userId), isNull(users.deletedAt)))
     .limit(1);
 
-  return owner?.phone?.trim() || null;
+  return owner?.phone?.trim() || contactPhone?.trim() || null;
 }
 
 function toScheduledAt(publishedAt?: Date | string | null): string | undefined {
@@ -81,7 +79,13 @@ export async function notifyAdminListingCreated(input: {
   publishedAt?: Date | string | null;
   contactPhone?: string | null;
 }) {
-  if (input.sendSms === false) return;
+  if (input.sendSms === false) {
+    console.info("[SMS] admin create skipped: sendSms=false", {
+      kind: input.kind,
+      listingId: input.listingId,
+    });
+    return;
+  }
 
   const title = listingLabel(input.kind, input.title);
   const actionUrl = profileActionUrl(input.kind, input.listingId);
@@ -93,12 +97,21 @@ export async function notifyAdminListingCreated(input: {
       message: createApproveMessage(input.kind, title),
       actionUrl,
     })
-    .catch(() => {});
+    .catch((error) => {
+      console.error("[SMS] in-app listing notify failed:", error instanceof Error ? error.message : error);
+    });
 
   const phone = await resolveOwnerPhone(input.db, input.userId, input.contactPhone);
-  if (!phone) return;
+  if (!phone) {
+    console.warn("[SMS] admin create skipped: owner phone missing", {
+      kind: input.kind,
+      listingId: input.listingId,
+      userId: input.userId,
+    });
+    return;
+  }
 
-  eventEmitterServiceInstance.emit("sms.listingApproved", {
+  await smsServiceInstance.sendListingApproved({
     phone,
     title,
     id: input.listingId,

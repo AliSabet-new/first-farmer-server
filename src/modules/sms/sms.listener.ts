@@ -1,7 +1,7 @@
-// local modules
+import axios from "axios";
+
 import { eventEmitterServiceInstance } from "@/core";
 import {
-  CLIENT_URL,
   FARAZ_SMS_ADV_PATTERN_ID,
   FARAZ_SMS_ADV_SCHEDULE_PATTERN_ID,
   FARAZ_SMS_NUMBER1,
@@ -10,7 +10,6 @@ import {
   FARAZ_SMS_PROP_PATTERN_ID,
   FARAZ_SMS_PROP_SCHEDULE_PATTERN_ID,
 } from "@/common/constants";
-import { publicActionUrl } from "@modules/admin/listings/admin-listing-notify.utils";
 import { httpClientInstance } from "@/modules/sms/http/http-client";
 
 const NUMBER1 = FARAZ_SMS_NUMBER1;
@@ -22,11 +21,22 @@ const PROP_SCHEDULE_PATTERN_ID = FARAZ_SMS_PROP_SCHEDULE_PATTERN_ID;
 const ADV_SCHEDULE_PATTERN_ID = FARAZ_SMS_ADV_SCHEDULE_PATTERN_ID;
 const TEHRAN = "Asia/Tehran";
 
-function pickSender() {
-  return Math.random() > 0.5 ? NUMBER1 : NUMBER2;
+/** Aval always sends listing SMS from NUMBER2. */
+function listingSender() {
+  return NUMBER2 || NUMBER1;
 }
 
-/** Faraz pattern title variable is short (Aval truncates to 13). */
+function otpSender() {
+  return NUMBER2 || NUMBER1;
+}
+
+/** Aval/main hardcodes the public site. Faraz WAF rejects private IPs in `link`. */
+function listingPublicUrl(kind: "owner-product" | "classified", id: number) {
+  return kind === "owner-product"
+    ? `https://avalkeshavarz.ir/land/${id}`
+    : `https://avalkeshavarz.ir/ads/${id}`;
+}
+
 function truncateTitle(title: string, maxLength = 13): string {
   const trimmed = title.trim();
   if (trimmed.length <= maxLength) return trimmed;
@@ -51,6 +61,17 @@ function formatScheduleHour(iso: string): string {
   });
 }
 
+function smsErrorDetail(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    return JSON.stringify({
+      status: error.response?.status ?? null,
+      data: error.response?.data ?? null,
+      message: error.message,
+    });
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
 class SmsService {
   private initialized = false;
 
@@ -62,12 +83,12 @@ class SmsService {
     try {
       await httpClientInstance.smsApi().post("/", {
         code: OTP_PATTERN_ID,
-        sender: pickSender(),
+        sender: otpSender(),
         recipient: phone,
         variable: { code },
       });
     } catch (error) {
-      console.error("[SMS] sendOTP error:", error instanceof Error ? error.message : String(error));
+      console.error("[SMS] sendOTP error:", smsErrorDetail(error));
     }
   }
 
@@ -77,21 +98,20 @@ class SmsService {
       console.warn("[SMS] PROP pattern id missing; skip sendVerifiedProduct");
       return;
     }
+    const payload = {
+      code: PROP_PATTERN_ID,
+      sender: listingSender(),
+      recipient: phone,
+      variable: {
+        title: truncateTitle(title),
+        link: listingPublicUrl("owner-product", id),
+      },
+    };
     try {
-      await httpClientInstance.smsApi().post("/", {
-        code: PROP_PATTERN_ID,
-        sender: pickSender(),
-        recipient: phone,
-        variable: {
-          title: truncateTitle(title),
-          link: `${CLIENT_URL}${publicActionUrl("owner-product", id)}`,
-        },
-      });
+      await httpClientInstance.smsApi().post("/", payload);
+      console.info("[SMS] sendVerifiedProduct ok", { phone, id });
     } catch (error) {
-      console.error(
-        "[SMS] sendVerifiedProduct error:",
-        error instanceof Error ? error.message : String(error),
-      );
+      console.error("[SMS] sendVerifiedProduct error:", smsErrorDetail(error), payload);
     }
   }
 
@@ -101,21 +121,20 @@ class SmsService {
       console.warn("[SMS] ADV pattern id missing; skip sendVerifiedAd");
       return;
     }
+    const payload = {
+      code: ADV_PATTERN_ID,
+      sender: listingSender(),
+      recipient: phone,
+      variable: {
+        title: truncateTitle(title),
+        link: listingPublicUrl("classified", id),
+      },
+    };
     try {
-      await httpClientInstance.smsApi().post("/", {
-        code: ADV_PATTERN_ID,
-        sender: pickSender(),
-        recipient: phone,
-        variable: {
-          title: truncateTitle(title),
-          link: `${CLIENT_URL}${publicActionUrl("classified", id)}`,
-        },
-      });
+      await httpClientInstance.smsApi().post("/", payload);
+      console.info("[SMS] sendVerifiedAd ok", { phone, id });
     } catch (error) {
-      console.error(
-        "[SMS] sendVerifiedAd error:",
-        error instanceof Error ? error.message : String(error),
-      );
+      console.error("[SMS] sendVerifiedAd error:", smsErrorDetail(error), payload);
     }
   }
 
@@ -125,23 +144,22 @@ class SmsService {
       console.warn("[SMS] PROP schedule pattern id missing; skip scheduleProduct");
       return;
     }
+    const payload = {
+      code: PROP_SCHEDULE_PATTERN_ID,
+      sender: listingSender(),
+      recipient: phone,
+      variable: {
+        title: truncateTitle(title),
+        date: formatScheduleDate(scheduledAt),
+        hour: formatScheduleHour(scheduledAt),
+        link: listingPublicUrl("owner-product", id),
+      },
+    };
     try {
-      await httpClientInstance.smsApi().post("/", {
-        code: PROP_SCHEDULE_PATTERN_ID,
-        sender: pickSender(),
-        recipient: phone,
-        variable: {
-          title: truncateTitle(title),
-          date: formatScheduleDate(scheduledAt),
-          hour: formatScheduleHour(scheduledAt),
-          link: `${CLIENT_URL}${publicActionUrl("owner-product", id)}`,
-        },
-      });
+      await httpClientInstance.smsApi().post("/", payload);
+      console.info("[SMS] scheduleProduct ok", { phone, id, scheduledAt });
     } catch (error) {
-      console.error(
-        "[SMS] scheduleProduct error:",
-        error instanceof Error ? error.message : String(error),
-      );
+      console.error("[SMS] scheduleProduct error:", smsErrorDetail(error), payload);
     }
   }
 
@@ -151,24 +169,46 @@ class SmsService {
       console.warn("[SMS] ADV schedule pattern id missing; skip scheduleAd");
       return;
     }
+    const payload = {
+      code: ADV_SCHEDULE_PATTERN_ID,
+      sender: listingSender(),
+      recipient: phone,
+      variable: {
+        title: truncateTitle(title),
+        date: formatScheduleDate(scheduledAt),
+        hour: formatScheduleHour(scheduledAt),
+        link: listingPublicUrl("classified", id),
+      },
+    };
     try {
-      await httpClientInstance.smsApi().post("/", {
-        code: ADV_SCHEDULE_PATTERN_ID,
-        sender: pickSender(),
-        recipient: phone,
-        variable: {
-          title: truncateTitle(title),
-          date: formatScheduleDate(scheduledAt),
-          hour: formatScheduleHour(scheduledAt),
-          link: `${CLIENT_URL}${publicActionUrl("classified", id)}`,
-        },
-      });
+      await httpClientInstance.smsApi().post("/", payload);
+      console.info("[SMS] scheduleAd ok", { phone, id, scheduledAt });
     } catch (error) {
-      console.error(
-        "[SMS] scheduleAd error:",
-        error instanceof Error ? error.message : String(error),
-      );
+      console.error("[SMS] scheduleAd error:", smsErrorDetail(error), payload);
     }
+  }
+
+  async sendListingApproved(input: {
+    phone: string;
+    title: string;
+    id: number;
+    kind: "owner-product" | "classified";
+    scheduledAt?: string;
+  }): Promise<void> {
+    const { phone, title, id, kind, scheduledAt } = input;
+    if (kind === "owner-product") {
+      if (scheduledAt) {
+        await this.scheduleProduct(phone, title, id, scheduledAt);
+        return;
+      }
+      await this.sendVerifiedProduct(phone, title, id);
+      return;
+    }
+    if (scheduledAt) {
+      await this.scheduleAd(phone, title, id, scheduledAt);
+      return;
+    }
+    await this.sendVerifiedAd(phone, title, id);
   }
 
   registerListeners(): void {
@@ -178,36 +218,9 @@ class SmsService {
       void this.sendOTP(phone, code);
     });
 
-    eventEmitterServiceInstance.on(
-      "sms.listingApproved",
-      ({
-        phone,
-        title,
-        id,
-        kind,
-        scheduledAt,
-      }: {
-        phone: string;
-        title: string;
-        id: number;
-        kind: "owner-product" | "classified";
-        scheduledAt?: string;
-      }) => {
-        if (kind === "owner-product") {
-          if (scheduledAt) {
-            void this.scheduleProduct(phone, title, id, scheduledAt);
-            return;
-          }
-          void this.sendVerifiedProduct(phone, title, id);
-          return;
-        }
-        if (scheduledAt) {
-          void this.scheduleAd(phone, title, id, scheduledAt);
-          return;
-        }
-        void this.sendVerifiedAd(phone, title, id);
-      },
-    );
+    eventEmitterServiceInstance.on("sms.listingApproved", (payload) => {
+      void this.sendListingApproved(payload);
+    });
 
     this.initialized = true;
   }

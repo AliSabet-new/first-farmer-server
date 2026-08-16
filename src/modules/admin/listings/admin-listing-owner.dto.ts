@@ -1,14 +1,7 @@
 import { z } from "zod";
 
+import { formBoolean } from "@/common/utils/form-boolean";
 import { iranPhoneSchema } from "@/common/utils/phone";
-
-/** FormData-safe boolean (Aval send_message defaults to true when omitted). */
-export const adminFormBoolean = z.preprocess((value) => {
-  if (value === undefined || value === null || value === "") return undefined;
-  if (value === "true" || value === true || value === "1" || value === 1) return true;
-  if (value === "false" || value === false || value === "0" || value === 0) return false;
-  return value;
-}, z.boolean());
 
 /** Shared owner resolve fields for admin listing/product create. */
 export const adminListingOwnerCreateFields = {
@@ -17,7 +10,7 @@ export const adminListingOwnerCreateFields = {
   ownerFirstName: z.string().trim().max(100).optional().nullable(),
   ownerLastName: z.string().trim().max(100).optional().nullable(),
   /** Aval `send_message` — notify owner by SMS after admin create. Default true. */
-  sendSms: adminFormBoolean.optional().default(true),
+  sendSms: formBoolean.optional().default(true),
 } as const;
 
 export function refineAdminListingOwner(

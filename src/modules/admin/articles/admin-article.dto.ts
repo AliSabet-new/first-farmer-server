@@ -4,23 +4,26 @@ import { CONTENT_STATUSES } from "@/config/schema/enums";
 
 const SORTABLE = ["createdAt", "id", "publishedAt", "title", "viewCount"] as const;
 
-const jsonStringArray = z.preprocess((value) => {
-  if (Array.isArray(value)) return value;
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (!trimmed) return undefined;
-    try {
-      const parsed = JSON.parse(trimmed);
-      return Array.isArray(parsed) ? parsed : undefined;
-    } catch {
-      return trimmed
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean);
+const jsonStringArray = z.preprocess(
+  (value) => {
+    if (Array.isArray(value)) return value;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) return undefined;
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed : undefined;
+      } catch {
+        return trimmed
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+      }
     }
-  }
-  return value;
-}, z.array(z.string().trim().min(1).max(255)).max(20).optional());
+    return value;
+  },
+  z.array(z.string().trim().min(1).max(255)).max(20).optional(),
+);
 
 const jsonNumberArray = z.preprocess((value) => {
   if (Array.isArray(value)) return value;
@@ -48,9 +51,12 @@ const optionalNullableDate = z.preprocess((value) => {
 
 const optionalNullableBlogPriority = z.preprocess((value) => {
   if (value === undefined) return undefined;
-  if (value === null || value === "" || value === "null") return null;
-  return value;
-}, z.coerce.number().int().min(1).max(3).optional().nullable());
+  if (value === null || value === "" || value === "null" || value === 0 || value === "0") {
+    return null;
+  }
+  const num = Number(value);
+  return Number.isFinite(num) ? num : value;
+}, z.union([z.null(), z.number().int().min(1).max(3)]).optional());
 
 const optionalNullableExcerpt = z.preprocess((value) => {
   if (value === undefined) return undefined;
@@ -92,12 +98,14 @@ export const AdminArticleCreateBody = z.object({
   authorUserId: z.coerce.number().int().positive().optional(),
 });
 
-export const AdminArticleUpdateBody = z.object({
-  ...articleFields,
-  clearCover: z
-    .preprocess((value) => value === true || value === "true" || value === 1 || value === "1", z.boolean())
-    .optional(),
-}).partial();
+export const AdminArticleUpdateBody = z
+  .object({
+    ...articleFields,
+    clearCover: z
+      .preprocess((value) => value === true || value === "true" || value === 1 || value === "1", z.boolean())
+      .optional(),
+  })
+  .partial();
 
 export const AdminArticleDeleteBodyImageBody = z.object({
   path: z.string().trim().min(1).max(512),

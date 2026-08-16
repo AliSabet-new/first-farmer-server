@@ -131,11 +131,7 @@ export class AdminArticleService {
     if (!current) throw createError(Errors.NotFound);
 
     const normalizedCover = coverPath ? normalizeUploadedArticleImagePath(coverPath) : undefined;
-    const nextCover = data.clearCover
-      ? null
-      : normalizedCover !== undefined
-        ? normalizedCover
-        : current.coverImagePath;
+    const nextCover = data.clearCover ? null : normalizedCover !== undefined ? normalizedCover : current.coverImagePath;
     const nextBody = data.body ?? current.body;
 
     await this.db.instance.transaction(async (tx) => {
@@ -148,12 +144,7 @@ export class AdminArticleService {
           .limit(1);
 
         assertFound(current, Errors.NotFound);
-        slug = await resolveUniqueArticleSlug(
-          tx,
-          data.title ?? current.title,
-          data.slug ?? current.slug,
-          id,
-        );
+        slug = await resolveUniqueArticleSlug(tx, data.title ?? current.title, data.slug ?? current.slug, id);
       }
 
       const payload = patchPayload({
@@ -211,10 +202,7 @@ export class AdminArticleService {
 
     const imagePaths = collectArticleImagePaths(current.body, current.coverImagePath);
 
-    await this.db.instance
-      .update(articles)
-      .set({ deletedAt: new Date(), status: "ARCHIVED" })
-      .where(eq(articles.id, id));
+    await this.db.instance.update(articles).set({ deletedAt: new Date(), status: "ARCHIVED" }).where(eq(articles.id, id));
 
     await cleanupDeletedArticleImages(this.db, id, imagePaths);
 
@@ -248,20 +236,12 @@ export class AdminArticleService {
       tagServiceInstance.articleTagFilter(tag),
       authorUserId ? eq(articles.authorUserId, authorUserId) : undefined,
       search
-        ? or(
-            like(articles.title, `%${search}%`),
-            like(articles.excerpt, `%${search}%`),
-            like(articles.body, `%${search}%`),
-          )
+        ? or(like(articles.title, `%${search}%`), like(articles.excerpt, `%${search}%`), like(articles.body, `%${search}%`))
         : undefined,
     );
   }
 
-  private async syncArticleTags(
-    tx: DbOrTx,
-    articleId: number,
-    data: { tagIds?: number[]; tagSlugs?: string[] },
-  ) {
+  private async syncArticleTags(tx: DbOrTx, articleId: number, data: { tagIds?: number[]; tagSlugs?: string[] }) {
     if (data.tagIds !== undefined) {
       await tagServiceInstance.assertContentTagIds(tx, data.tagIds);
       await tagServiceInstance.replaceArticleTags(tx, articleId, data.tagIds);

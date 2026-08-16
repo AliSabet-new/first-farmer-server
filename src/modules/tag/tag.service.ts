@@ -28,9 +28,7 @@ export class TagService {
       .where(
         and(
           eq(tags.scope, CONTENT_SCOPE),
-          search?.trim()
-            ? or(like(tags.name, `%${search.trim()}%`), like(tags.slug, `%${search.trim()}%`))
-            : undefined,
+          search?.trim() ? or(like(tags.name, `%${search.trim()}%`), like(tags.slug, `%${search.trim()}%`)) : undefined,
         ),
       )
       .orderBy(asc(tags.sortOrder), desc(tags.isBold), asc(tags.name))
