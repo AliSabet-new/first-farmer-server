@@ -128,6 +128,30 @@ export const ARVAN_VOD_BASE_URL = (process.env.ARVAN_VOD_BASE_URL || "https://na
 /** Auth header value Arvan expects: `Apikey <key>`. */
 export const ARVAN_VOD_AUTH_HEADER = ARVAN_VOD_API_KEY ? `Apikey ${ARVAN_VOD_API_KEY}` : "";
 
+// ─── SEP / Shaparak (Saman Electronic Payment) ───────────────────────────────
+export const SEP_TERMINAL_ID = process.env.SEP_TERMINAL_ID || "15032739";
+export const SEP_TOKEN_URL = (process.env.SEP_TOKEN_URL || "https://sep.shaparak.ir/onlinepg/onlinepg").replace(
+  /\/$/,
+  "",
+);
+export const SEP_VERIFY_URL = (
+  process.env.SEP_VERIFY_URL || "https://sep.shaparak.ir/verifyTxnRandomSessionkey/ipg/VerifyTransaction"
+).replace(/\/$/, "");
+export const SEP_SEND_TOKEN_URL = (
+  process.env.SEP_SEND_TOKEN_URL || "https://sep.shaparak.ir/OnlinePG/SendToken"
+).replace(/\/$/, "");
+/** Bank-registered callback. Must stay on the client domain until the terminal panel is updated. */
+export const SEP_CALLBACK_URL = (process.env.SEP_CALLBACK_URL || "https://avalkeshavarz.ir/api/verify").replace(
+  /\/$/,
+  "",
+);
+/** Shared secret between Next.js `/api/verify` and this API. Empty in production rejects callbacks. */
+export const PAYMENT_PROXY_SECRET = process.env.PAYMENT_PROXY_SECRET || "";
+/** Multiply stored Tomans before sending to SEP (1 = Tomans, 10 = Rials). */
+export const SEP_AMOUNT_MULTIPLIER = Math.max(1, Number(process.env.SEP_AMOUNT_MULTIPLIER || "1") || 1);
+export const PAYMENT_PENDING_TTL_MS = 30 * 60 * 1000;
+export const PAYMENT_RESULT_PATH = "/verify";
+
 export type ArvanVodUploadChannel = "general" | "advertisement" | "products";
 
 export const resolveArvanVodChannelId = (channel: ArvanVodUploadChannel): string => {

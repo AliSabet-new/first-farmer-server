@@ -21,7 +21,13 @@ export class ListingPromotionController {
       req.params.id,
       req.body,
     );
-    res.json(ApiResponse.success(data, "ارتقاء با موفقیت انجام شد"));
+    const redirected = data.outcome === "GATEWAY_REDIRECT";
+    res.json(
+      ApiResponse.success(
+        data,
+        redirected ? "در حال انتقال به درگاه پرداخت" : "ارتقاء با موفقیت انجام شد",
+      ),
+    );
   });
 }
 

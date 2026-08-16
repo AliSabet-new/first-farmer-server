@@ -73,6 +73,10 @@ import {
   TICKET_STATUSES,
   TRANSACTION_STATUSES,
   TRANSACTION_TYPES,
+  GATEWAY_PROVIDERS,
+  GATEWAY_PAYMENT_PURPOSES,
+  GATEWAY_PAYMENT_STATUSES,
+  GATEWAY_FULFILLMENT_STATUSES,
   USER_LEGACY_SOURCES,
   USER_RESPONSE_STATUSES,
   VIDEO_ENTITY_TYPES,
@@ -1067,6 +1071,42 @@ export const walletTransactions = mysqlTable(
     index("ix_wallet_transactions_order_id").on(t.orderId),
     index("ix_wallet_transactions_type_status").on(t.type, t.status),
     index("ix_wallet_transactions_created_at").on(t.createdAt),
+  ],
+);
+
+/** SEP / Shaparak payment intents. Opaque publicId is ResNum — never encode type/id/price in it. */
+export const payments = mysqlTable(
+  "payments",
+  {
+    id: bigPk(),
+    publicId: char("public_id", { length: 36 }).notNull(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    purpose: mysqlEnum("purpose", GATEWAY_PAYMENT_PURPOSES).notNull(),
+    status: mysqlEnum("status", GATEWAY_PAYMENT_STATUSES).notNull().default("PENDING"),
+    fulfillmentStatus: mysqlEnum("fulfillment_status", GATEWAY_FULFILLMENT_STATUSES).notNull().default("PENDING"),
+    gateway: mysqlEnum("gateway", GATEWAY_PROVIDERS).notNull().default("SEP"),
+    amount: decimal("amount", { precision: 14, scale: 2 }).notNull(),
+    currencyCode: char("currency_code", { length: 3 }).notNull().default("IRR"),
+    resNum: varchar("res_num", { length: 64 }).notNull(),
+    refNum: varchar("ref_num", { length: 64 }),
+    rrn: varchar("rrn", { length: 64 }),
+    traceNo: varchar("trace_no", { length: 64 }),
+    token: varchar("token", { length: 255 }),
+    metadata: json("metadata"),
+    failureReason: varchar("failure_reason", { length: 500 }),
+    expiresAt: timestamp("expires_at", { fsp: 3, mode: "date" }),
+    paidAt: timestamp("paid_at", { fsp: 3, mode: "date" }),
+    fulfilledAt: timestamp("fulfilled_at", { fsp: 3, mode: "date" }),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_payments_public_id").on(t.publicId),
+    uniqueIndex("uk_payments_res_num").on(t.resNum),
+    uniqueIndex("uk_payments_ref_num").on(t.refNum),
+    index("ix_payments_user_status").on(t.userId, t.status),
+    index("ix_payments_created_at").on(t.createdAt),
   ],
 );
 

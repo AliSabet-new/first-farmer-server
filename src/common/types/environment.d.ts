@@ -41,6 +41,13 @@ declare global {
       /** @deprecated Use ARVAN_VOD_GENERAL_CHANNEL_ID */
       ARVAN_VOD_CHANNEL_ID?: string;
       ARVAN_VOD_BASE_URL?: string;
+      SEP_TERMINAL_ID?: string;
+      SEP_TOKEN_URL?: string;
+      SEP_VERIFY_URL?: string;
+      SEP_SEND_TOKEN_URL?: string;
+      SEP_CALLBACK_URL?: string;
+      SEP_AMOUNT_MULTIPLIER?: string;
+      PAYMENT_PROXY_SECRET?: string;
     }
   }
 }

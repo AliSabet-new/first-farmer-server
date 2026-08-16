@@ -81,11 +81,28 @@ export class WalletService {
     };
   }
 
-  async deposit(userId: number, amount: number, description?: string) {
+  async deposit(
+    userId: number,
+    amount: number,
+    description?: string,
+    options?: { referenceCode?: string; tx?: DbOrTx },
+  ) {
     if (amount <= 0) throw new AppError("مبلغ شارژ نامعتبر است.", 400);
     if (amount > MAX_DEPOSIT_AMOUNT) throw new AppError("مبلغ شارژ بیش از حد مجاز است.", 400);
 
-    return this.db.instance.transaction(async (tx) => {
+    const run = async (tx: DbOrTx) => {
+      if (options?.referenceCode) {
+        const [existing] = await tx
+          .select({ id: walletTransactions.id })
+          .from(walletTransactions)
+          .where(eq(walletTransactions.referenceCode, options.referenceCode))
+          .limit(1);
+        if (existing) {
+          const wallet = await this.findOrCreate(userId, tx);
+          return { balance: Number(wallet.balance), deposited: 0, duplicate: true as const };
+        }
+      }
+
       const wallet = await this.findOrCreate(userId, tx);
       if (wallet.isLocked) throw new AppError("کیف پول قفل است.", 403);
 
@@ -105,7 +122,7 @@ export class WalletService {
           status: "COMPLETED",
           amount: amount.toFixed(2),
           balanceAfter: nextBalance.toFixed(2),
-          referenceCode: `TOPUP-${now.getTime()}`,
+          referenceCode: options?.referenceCode || `TOPUP-${now.getTime()}`,
           description: description?.trim() || "شارژ کیف پول",
           processedAt: now,
         })
@@ -118,7 +135,10 @@ export class WalletService {
         .limit(1);
 
       return { balance: nextBalance, deposited: amount, transaction };
-    });
+    };
+
+    if (options?.tx) return run(options.tx);
+    return this.db.instance.transaction(run);
   }
 
   async purchase(

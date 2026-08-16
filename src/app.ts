@@ -2,7 +2,7 @@
 import cors from "cors";
 import path from "path";
 import morgan from "morgan";
-import express, { json } from "express";
+import express, { json, urlencoded } from "express";
 import cookieParser from "cookie-parser";
 
 // local modules
@@ -21,6 +21,7 @@ app.disable("x-powered-by");
 
 // Global middlewares
 app.use(json());
+app.use(urlencoded({ extended: true }));
 app.use(cors(CORS_OPTIONS));
 app.use(cookieParser());
 app.use(trackSessionMiddleware);

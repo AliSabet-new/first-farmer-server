@@ -8,6 +8,9 @@ import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import type { PromotionFeesSettings } from "@modules/platform-settings/platform-settings.registry";
 import { enrichPromotionFeesSettings } from "@modules/platform-settings/promotion-fees.utils";
 import { walletServiceInstance, WalletService } from "@modules/wallet/wallet.service";
+import { paymentServiceInstance } from "@modules/payment/payment.service";
+import type { PromotionPaymentMetadata } from "@modules/payment/payment.dto";
+import type { DbOrTx } from "@/common/types/db.types";
 import {
   addDays,
   PROMOTION_TIER,
@@ -35,6 +38,21 @@ const PROMOTION_LABELS: Record<ListingPromotionType, string> = {
   DISCOUNT: "تخفیف و ارتقاء",
   QUICK_SALE: "فروش فوری",
   SPECIAL_SALE: "فروش ویژه",
+};
+
+const promotionReturnPath = (entity: PromotableEntityType, listingId: number) => {
+  switch (entity) {
+    case "CLASSIFIED":
+      return `/profile/ads/${listingId}`;
+    case "OWNER_PRODUCT":
+      return `/profile/products/${listingId}`;
+    case "BUSINESS":
+      return `/profile/business/${listingId}`;
+    case "EQUIPMENT_OFFERING":
+      return `/equipment/${listingId}`;
+    default:
+      return "/profile/wallet";
+  }
 };
 
 type ListingRow = {
@@ -102,24 +120,85 @@ export class ListingPromotionService {
 
   async purchase(userId: number, entity: PromotableEntityType, listingId: number, body: ListingPromotionPurchaseBodyType) {
     const settings = await platformSettingsServiceInstance.get("promotion_fees");
-    const amount = this.resolveFee(settings, entity, body.type, body.specialSaleDays);
+    const amount = Math.round(this.resolveFee(settings, entity, body.type, body.specialSaleDays));
     const listing = await this.getListing(entity, listingId, { ownerUserId: userId });
     this.validatePromotionBody(entity, listing, body);
-    body.promotionStyleBadge = await this.resolveStyleBadge(entity, body.type, body.promotionStyleBadge);
+    body.promotionStyleBadge = (await this.resolveStyleBadge(entity, body.type, body.promotionStyleBadge)) ?? undefined;
 
+    const walletBalance = Math.round(await this.wallet.getBalance(userId));
+    if (walletBalance >= amount) {
+      return this.completeWalletPurchase(userId, entity, listingId, listing, body, amount);
+    }
+
+    const shortfall = amount - walletBalance;
+    const payment = await paymentServiceInstance.initiate({
+      userId,
+      purpose: "LISTING_PROMOTION",
+      amount: shortfall,
+      metadata: {
+        entity,
+        listingId,
+        type: body.type,
+        discountPercent: body.discountPercent,
+        specialSaleDays: body.specialSaleDays,
+        promotionStyleBadge: body.promotionStyleBadge || undefined,
+        promotionAmount: amount,
+        returnPath: promotionReturnPath(entity, listingId),
+      },
+    });
+
+    return {
+      ...payment,
+      walletBalance,
+      requiredAmount: amount,
+      shortfall,
+    };
+  }
+
+  async fulfillAfterTopUp(userId: number, metadata: PromotionPaymentMetadata, tx: DbOrTx) {
+    const listing = await this.getListing(metadata.entity, metadata.listingId, { ownerUserId: userId }, tx);
+    const body: ListingPromotionPurchaseBodyType = {
+      type: metadata.type,
+      discountPercent: metadata.discountPercent,
+      specialSaleDays: metadata.specialSaleDays,
+      promotionStyleBadge: metadata.promotionStyleBadge,
+    };
+    this.validatePromotionBody(metadata.entity, listing, body);
+    body.promotionStyleBadge =
+      (await this.resolveStyleBadge(metadata.entity, body.type, body.promotionStyleBadge)) ?? undefined;
+
+    const amount = Math.round(metadata.promotionAmount);
+    return this.completeWalletPurchase(userId, metadata.entity, metadata.listingId, listing, body, amount, tx);
+  }
+
+  private async completeWalletPurchase(
+    userId: number,
+    entity: PromotableEntityType,
+    listingId: number,
+    listing: ListingRow,
+    body: ListingPromotionPurchaseBodyType,
+    amount: number,
+    tx?: DbOrTx,
+  ) {
     const result = await this.applyPromotion(entity, listingId, listing, body);
-
-    return this.db.instance.transaction(async (tx) => {
-      await this.wallet.purchase(userId, amount, `${PROMOTION_LABELS[body.type]} ${ENTITY_LABELS[entity]} #${listingId}`, tx);
-
-      await this.persistPromotionUpdate(tx, entity, listingId, result.dbUpdate);
-
+    const run = async (db: DbOrTx) => {
+      await this.wallet.purchase(
+        userId,
+        amount,
+        `${PROMOTION_LABELS[body.type]} ${ENTITY_LABELS[entity]} #${listingId}`,
+        db,
+      );
+      await this.persistPromotionUpdate(db, entity, listingId, result.dbUpdate);
       return {
+        outcome: "WALLET_PAID" as const,
         ...result.payload,
         amount,
-        walletBalance: await this.wallet.getBalance(userId),
+        walletBalance: Number((await this.wallet.findOrCreate(userId, db)).balance),
       };
-    });
+    };
+
+    if (tx) return run(tx);
+    return this.db.instance.transaction(run);
   }
 
   async grantPromotion(entity: PromotableEntityType, listingId: number, body: AdminListingPromotionGrantBodyType) {
@@ -406,9 +485,10 @@ export class ListingPromotionService {
     entity: PromotableEntityType,
     listingId: number,
     scope?: { ownerUserId: number },
+    db: DbOrTx = this.db.instance,
   ): Promise<ListingRow> {
     if (entity === "CLASSIFIED") {
-      const [row] = await this.db.instance
+      const [row] = await db
         .select({
           id: classifiedListings.id,
           userId: classifiedListings.userId,
@@ -433,7 +513,7 @@ export class ListingPromotionService {
     }
 
     if (entity === "OWNER_PRODUCT") {
-      const [row] = await this.db.instance
+      const [row] = await db
         .select({
           id: ownerProductRegistrations.id,
           userId: ownerProductRegistrations.userId,
@@ -458,7 +538,7 @@ export class ListingPromotionService {
     }
 
     if (entity === "BUSINESS") {
-      const [row] = await this.db.instance
+      const [row] = await db
         .select({
           id: businessProfiles.id,
           userId: businessProfiles.ownerUserId,
@@ -482,7 +562,7 @@ export class ListingPromotionService {
       return { ...row, price: null };
     }
 
-    const [row] = await this.db.instance
+    const [row] = await db
       .select({
         id: businessEquipmentOfferings.id,
         userId: businessProfiles.ownerUserId,

@@ -45,6 +45,7 @@ import {
   users,
   vendors,
   wallets,
+  payments,
 } from "@/config/schema/tables";
 
 export const usersRelations = relations(users, ({ many, one }) => ({
@@ -54,6 +55,7 @@ export const usersRelations = relations(users, ({ many, one }) => ({
   vendors: many(vendors),
   orders: many(orders),
   wallets: many(wallets),
+  payments: many(payments),
   legacyIds: many(userLegacyIds),
   businessProfiles: many(businessProfiles),
   businessFollows: many(businessFollows),
@@ -62,6 +64,10 @@ export const usersRelations = relations(users, ({ many, one }) => ({
 
 export const userLegacyIdsRelations = relations(userLegacyIds, ({ one }) => ({
   user: one(users, { fields: [userLegacyIds.userId], references: [users.id] }),
+}));
+
+export const paymentsRelations = relations(payments, ({ one }) => ({
+  user: one(users, { fields: [payments.userId], references: [users.id] }),
 }));
 
 export const conversationsRelations = relations(conversations, ({ many }) => ({

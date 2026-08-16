@@ -2,7 +2,7 @@ import { ApiResponse, catchAsync } from "@/core";
 
 import { WalletService, walletServiceInstance } from "@modules/wallet/wallet.service";
 
-import type { WalletDepositBodyType, WalletTransactionsQueryType } from "@modules/wallet/wallet.dto";
+import type { WalletTransactionsQueryType } from "@modules/wallet/wallet.dto";
 
 export class WalletController {
   constructor(private readonly service: WalletService) {}
@@ -19,12 +19,6 @@ export class WalletController {
     };
     const result = await this.service.listTransactions(req.userId!, query);
     res.json(ApiResponse.success(result));
-  });
-
-  deposit = catchAsync(async (req, res) => {
-    const body = req.body as WalletDepositBodyType;
-    const data = await this.service.deposit(req.userId!, body.amount, body.description);
-    res.json(ApiResponse.success(data, "کیف پول با موفقیت شارژ شد"));
   });
 }
 

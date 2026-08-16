@@ -302,6 +302,13 @@
       "when": 1784539000000,
       "tag": "0042_listing_first_message",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "5",
+      "when": 1784540000000,
+      "tag": "0043_gateway_payments",
+      "breakpoints": true
     }
   ]
 }

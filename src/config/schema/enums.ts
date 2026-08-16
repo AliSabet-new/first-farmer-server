@@ -116,6 +116,13 @@ export const PAYMENT_STATUSES = ["UNPAID", "PAID", "FAILED", "REFUNDED"] as cons
 export const PRODUCT_TYPES = ["SIMPLE", "VARIANT", "BUNDLE"] as const;
 export const TRANSACTION_TYPES = ["DEPOSIT", "WITHDRAW", "PURCHASE", "REFUND", "ADJUSTMENT"] as const;
 export const TRANSACTION_STATUSES = ["PENDING", "COMPLETED", "FAILED", "CANCELLED"] as const;
+export const GATEWAY_PROVIDERS = ["SEP"] as const;
+export const GATEWAY_PAYMENT_PURPOSES = ["WALLET_TOPUP", "LISTING_PROMOTION"] as const;
+export const GATEWAY_PAYMENT_STATUSES = ["PENDING", "PAID", "FAILED", "CANCELLED", "EXPIRED"] as const;
+export const GATEWAY_FULFILLMENT_STATUSES = ["PENDING", "COMPLETED", "FAILED", "SKIPPED"] as const;
+export type GatewayPaymentPurpose = (typeof GATEWAY_PAYMENT_PURPOSES)[number];
+export type GatewayPaymentStatus = (typeof GATEWAY_PAYMENT_STATUSES)[number];
+export type GatewayFulfillmentStatus = (typeof GATEWAY_FULFILLMENT_STATUSES)[number];
 export const DEVICE_PLATFORMS = ["android", "ios", "web"] as const;
 export const AUDIT_LOG_CATEGORIES = ["AUTH", "LISTING", "MESSAGE", "ADMIN", "SYSTEM"] as const;
 
