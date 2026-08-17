@@ -147,8 +147,10 @@ export const SEP_CALLBACK_URL = (process.env.SEP_CALLBACK_URL || "https://avalke
 );
 /** Shared secret between Next.js `/api/verify` and this API. Empty in production rejects callbacks. */
 export const PAYMENT_PROXY_SECRET = process.env.PAYMENT_PROXY_SECRET || "";
-/** Multiply stored Tomans before sending to SEP (1 = Tomans, 10 = Rials). */
-export const SEP_AMOUNT_MULTIPLIER = Math.max(1, Number(process.env.SEP_AMOUNT_MULTIPLIER || "1") || 1);
+/** Stored amounts are تومان. SEP Amount must be ریال (×10). */
+export const SEP_AMOUNT_MULTIPLIER = Math.max(1, Number(process.env.SEP_AMOUNT_MULTIPLIER || "10") || 10);
+
+export const tomanToRials = (toman: number) => Math.round(Number(toman) * SEP_AMOUNT_MULTIPLIER);
 export const PAYMENT_PENDING_TTL_MS = 30 * 60 * 1000;
 export const PAYMENT_RESULT_PATH = "/verify";
 

@@ -56,7 +56,7 @@ const optionalNullableBlogPriority = z.preprocess((value) => {
   }
   const num = Number(value);
   return Number.isFinite(num) ? num : value;
-}, z.union([z.null(), z.number().int().min(1).max(3)]).optional());
+}, z.union([z.null(), z.number().int().min(1).max(6)]).optional());
 
 const optionalNullableExcerpt = z.preprocess((value) => {
   if (value === undefined) return undefined;

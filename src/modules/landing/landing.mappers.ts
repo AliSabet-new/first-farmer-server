@@ -103,20 +103,11 @@ export const slimLandingMarketPrice = (item: unknown) => {
 
 export const slimLandingNews = (item: unknown) => {
   const row = asRecord(item);
-  const tag = asRecord(row.tag);
-  const tagName = pickString(tag.name);
-  const tagSlug = pickString(tag.slug);
-
   return {
     id: Number(row.id),
     title: pickString(row.title) ?? "",
-    tag:
-      tagName && tagSlug
-        ? {
-            name: tagName,
-            slug: tagSlug,
-          }
-        : null,
+    blogPriority: pickNumber(row.blogPriority),
+    type: pickString(row.type),
   };
 };
 

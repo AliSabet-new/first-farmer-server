@@ -8,7 +8,7 @@ import {
   PAYMENT_PENDING_TTL_MS,
   PAYMENT_PROXY_SECRET,
   PAYMENT_RESULT_PATH,
-  SEP_AMOUNT_MULTIPLIER,
+  tomanToRials,
 } from "@/common/constants";
 import { AppError } from "@/core";
 import { DBService, dbServiceInstance } from "@/core";
@@ -211,7 +211,7 @@ export class PaymentService {
       return fail("failed", verified.description || "تأیید تراکنش ناموفق بود.", payment.id);
     }
 
-    const expectedGatewayAmount = toTomanInt(Number(payment.amount) * SEP_AMOUNT_MULTIPLIER);
+    const expectedGatewayAmount = tomanToRials(Number(payment.amount));
     if (verified.amount != null && Number.isFinite(verified.amount) && toTomanInt(verified.amount) !== expectedGatewayAmount) {
       return fail("error", "مبلغ تأییدشده با پرداخت ثبت‌شده یکسان نیست.", payment.id);
     }

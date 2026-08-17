@@ -1,12 +1,12 @@
 import axios from "axios";
 
 import {
-  SEP_AMOUNT_MULTIPLIER,
   SEP_CALLBACK_URL,
   SEP_SEND_TOKEN_URL,
   SEP_TERMINAL_ID,
   SEP_TOKEN_URL,
   SEP_VERIFY_URL,
+  tomanToRials,
 } from "@/common/constants";
 import { AppError } from "@/core";
 
@@ -60,7 +60,7 @@ export async function requestSepToken(input: {
     throw new AppError("درگاه پرداخت پیکربندی نشده است.", 503);
   }
 
-  const amount = Math.round(input.amount * SEP_AMOUNT_MULTIPLIER);
+  const amount = tomanToRials(input.amount);
   if (amount <= 0) throw new AppError("مبلغ پرداخت نامعتبر است.", 400);
 
   let response: { data?: Record<string, unknown> };
