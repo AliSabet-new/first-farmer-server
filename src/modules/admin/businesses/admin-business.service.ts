@@ -14,7 +14,8 @@ import { buildBusinessMedia } from "@modules/business/business-media.utils";
 import { videoServiceInstance } from "@modules/video/video.service";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
-import { enrichListingPromotion } from "@modules/listing-promotion/listing-promotion.utils";
+import { adminListingUnpublishedFirst } from "@modules/admin/listings/admin-listing-order.utils";
+import { adminActivePromotionOrder, enrichListingPromotion } from "@modules/listing-promotion/listing-promotion.utils";
 import type {
   AdminBusinessEquipmentBodyType,
   AdminBusinessListQueryType,
@@ -61,7 +62,11 @@ export class AdminBusinessService {
         .from(businessProfiles)
         .leftJoin(users, eq(businessProfiles.ownerUserId, users.id))
         .where(where)
-        .orderBy(orderBy)
+        .orderBy(
+          adminListingUnpublishedFirst(businessProfiles.publishedAt),
+          adminActivePromotionOrder(businessProfiles),
+          orderBy,
+        )
         .limit(limit)
         .offset(page * limit),
       this.db.instance.select({ total: count() }).from(businessProfiles).where(where),
@@ -258,7 +263,11 @@ export class AdminBusinessService {
         .from(businessEquipmentOfferings)
         .innerJoin(businessProfiles, eq(businessEquipmentOfferings.businessId, businessProfiles.id))
         .where(where)
-        .orderBy(desc(businessEquipmentOfferings.createdAt))
+        .orderBy(
+          adminListingUnpublishedFirst(businessEquipmentOfferings.publishedAt),
+          adminActivePromotionOrder(businessEquipmentOfferings),
+          desc(businessEquipmentOfferings.createdAt),
+        )
         .limit(limit)
         .offset(page * limit),
       this.db.instance

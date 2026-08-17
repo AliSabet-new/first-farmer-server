@@ -26,7 +26,8 @@ import {
 } from "@modules/admin/listings/admin-listing-approval.utils";
 import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
 import { buildAdminListingOwnerSearch } from "@modules/admin/listings/admin-listing-search.utils";
-import { adminListingUnpublishedFirst } from "@modules/admin/listings/admin-listing-order.utils";
+import { adminListingQueueOrder } from "@modules/admin/listings/admin-listing-order.utils";
+import { adminActivePromotionOrder, enrichListingPromotion } from "@modules/listing-promotion";
 import {
   notifyAdminListingChanged,
   notifyAdminListingCreated,
@@ -57,8 +58,8 @@ export class AdminOwnerProductService {
         .innerJoin(users, eq(ownerProductRegistrations.userId, users.id))
         .where(where)
         .orderBy(
-          adminListingUnpublishedFirst(ownerProductRegistrations.publishedAt),
-          desc(ownerProductRegistrations.promotionTier),
+          adminListingQueueOrder(ownerProductRegistrations.publishedAt, ownerProductRegistrations.approvalStatus),
+          adminActivePromotionOrder(ownerProductRegistrations),
           sortOrder,
           desc(ownerProductRegistrations.id),
         )
@@ -79,7 +80,11 @@ export class AdminOwnerProductService {
     return {
       data: data.map((row) => {
         const loc = row.cityId != null ? labels.get(row.cityId) : undefined;
-        return { ...row, cityName: loc?.cityName ?? null, provinceName: loc?.provinceName ?? null };
+        return enrichListingPromotion({
+          ...row,
+          cityName: loc?.cityName ?? null,
+          provinceName: loc?.provinceName ?? null,
+        });
       }),
       pagination: AdminUtils.buildPagination(page, limit, total),
     };
@@ -102,7 +107,13 @@ export class AdminOwnerProductService {
     ]);
 
     const loc = row.cityId != null ? labels.get(row.cityId) : undefined;
-    return { ...row, media, video, cityName: loc?.cityName ?? null, provinceName: loc?.provinceName ?? null };
+    return enrichListingPromotion({
+      ...row,
+      media,
+      video,
+      cityName: loc?.cityName ?? null,
+      provinceName: loc?.provinceName ?? null,
+    });
   }
 
   /** Aval-style admin create: show existing products for a phone before unlocking the form. */

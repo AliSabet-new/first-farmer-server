@@ -18,7 +18,7 @@ export class ListingPromotionController {
     const data = await this.service.purchase(
       req.userId!,
       req.params.entity,
-      req.params.id,
+      Number(req.params.id),
       req.body,
     );
     const redirected = data.outcome === "GATEWAY_REDIRECT";

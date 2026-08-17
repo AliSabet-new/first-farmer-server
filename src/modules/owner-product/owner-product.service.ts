@@ -10,7 +10,9 @@ import { LocationService, locationServiceInstance } from "@modules/location";
 import {
   activeSpecialSaleWhere,
   enrichListingPromotion,
+  excludeActivePromotionWhere,
   excludeActiveSpecialSaleWhere,
+  promotionPinOrder,
   quickSaleWhere,
 } from "@modules/listing-promotion";
 
@@ -107,15 +109,23 @@ export class OwnerProductService {
         : undefined,
       promotion === "quick_sale"
         ? quickSaleWhere(ownerProductRegistrations)
-        : ids || hasLocation || businessOwnerFilter
+        : ids || hasLocation
           ? undefined
           : excludeActiveSpecialSaleWhere(ownerProductRegistrations, now),
     );
 
     const orderBy =
       sort === "oldest"
-        ? [asc(ownerProductRegistrations.publishedAt), asc(ownerProductRegistrations.id)]
-        : [desc(ownerProductRegistrations.publishedAt), desc(ownerProductRegistrations.id)];
+        ? [
+            promotionPinOrder(ownerProductRegistrations),
+            asc(ownerProductRegistrations.publishedAt),
+            asc(ownerProductRegistrations.id),
+          ]
+        : [
+            promotionPinOrder(ownerProductRegistrations),
+            desc(ownerProductRegistrations.publishedAt),
+            desc(ownerProductRegistrations.id),
+          ];
 
     const baseQuery = this.db.instance
       .select(OWNER_PRODUCT_LIST_SELECT)
@@ -149,7 +159,7 @@ export class OwnerProductService {
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
-      excludeActiveSpecialSaleWhere(ownerProductRegistrations, now),
+      excludeActivePromotionWhere(ownerProductRegistrations, now),
     );
 
     const rows = await this.db.instance
@@ -213,7 +223,11 @@ export class OwnerProductService {
       })
       .from(ownerProductRegistrations)
       .where(where)
-      .orderBy(desc(ownerProductRegistrations.publishedAt), desc(ownerProductRegistrations.id))
+      .orderBy(
+        promotionPinOrder(ownerProductRegistrations),
+        desc(ownerProductRegistrations.publishedAt),
+        desc(ownerProductRegistrations.id),
+      )
       .limit(fetchLimit);
 
     const packed = await this.packList(rows);
@@ -832,7 +846,11 @@ export class OwnerProductService {
       return query.orderBy(sql`RAND()`);
     }
 
-    return query.orderBy(desc(ownerProductRegistrations.publishedAt), desc(ownerProductRegistrations.id));
+    return query.orderBy(
+      promotionPinOrder(ownerProductRegistrations),
+      desc(ownerProductRegistrations.publishedAt),
+      desc(ownerProductRegistrations.id),
+    );
   }
 
   private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null; userId?: number | null }>(

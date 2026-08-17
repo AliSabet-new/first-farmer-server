@@ -1,9 +1,9 @@
 import type { MySqlColumn } from "drizzle-orm/mysql-core";
-import { and, eq, gt, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 
 import type { ListingPromotionType } from "@/config/schema/enums";
 
-/** Matches avalkeshavarz-4 upgrade field: 0=none, 1=upgrade, 2=discount, 3=quick_sale, 4=special_sale */
+/** 0=none, 1=upgrade, 2=legacy discount (no longer sold), 3=quick_sale, 4=special_sale */
 export const PROMOTION_TIER = {
   NONE: 0,
   UPGRADE: 1,
@@ -16,7 +16,6 @@ export type PromotionTier = (typeof PROMOTION_TIER)[keyof typeof PROMOTION_TIER]
 
 export const PROMOTION_TYPE_TO_TIER: Record<ListingPromotionType, PromotionTier> = {
   UPGRADE: PROMOTION_TIER.UPGRADE,
-  DISCOUNT: PROMOTION_TIER.DISCOUNT,
   QUICK_SALE: PROMOTION_TIER.QUICK_SALE,
   SPECIAL_SALE: PROMOTION_TIER.SPECIAL_SALE,
 };
@@ -39,6 +38,12 @@ export type PromotionListingRow = {
 };
 
 const MS_DAY = 24 * 60 * 60 * 1000;
+
+/** Pin window: upgrade = 24h, quick sale = 48h. */
+export const PROMOTION_PIN_DAYS = {
+  UPGRADE: 1,
+  QUICK_SALE: 2,
+} as const;
 
 export function isPromotionUntilActive(until?: Date | null, now = new Date()): boolean {
   if (!until) return false;
@@ -82,8 +87,7 @@ export function shouldShowUpgradeBadge(row: PromotionListingRow, now = new Date(
   }
 
   if (tier === PROMOTION_TIER.QUICK_SALE) {
-    if (!row.publishedAt) return true;
-    return now.getTime() - row.publishedAt.getTime() <= MS_DAY;
+    return isPromotionUntilActive(row.promotionUntil, now);
   }
 
   return true;
@@ -92,6 +96,9 @@ export function shouldShowUpgradeBadge(row: PromotionListingRow, now = new Date(
 export function shouldShowUpgradedLabel(row: PromotionListingRow, now = new Date()): boolean {
   const tier = row.promotionTier ?? PROMOTION_TIER.NONE;
   if (tier !== PROMOTION_TIER.UPGRADE && tier !== PROMOTION_TIER.QUICK_SALE) return false;
+  if (isPromotionUntilActive(row.promotionUntil, now)) {
+    return tier === PROMOTION_TIER.UPGRADE;
+  }
   if (!row.publishedAt) return tier === PROMOTION_TIER.UPGRADE;
   return now.getTime() - row.publishedAt.getTime() <= MS_DAY;
 }
@@ -131,6 +138,11 @@ export function excludeActiveSpecialSaleWhere(columns: PromotionColumns, now = n
   )!;
 }
 
+/** Landing “newest” feeds: hide any listing that currently has an active promotion. */
+export function excludeActivePromotionWhere(columns: PromotionColumns, now = new Date()): SQL {
+  return or(isNull(columns.promotionUntil), lte(columns.promotionUntil, now))!;
+}
+
 export function activeSpecialSaleWhere(columns: PromotionColumns, now = new Date()): SQL {
   return and(
     eq(columns.promotionTier, PROMOTION_TIER.SPECIAL_SALE),
@@ -141,6 +153,35 @@ export function activeSpecialSaleWhere(columns: PromotionColumns, now = new Date
 
 export function quickSaleWhere(columns: PromotionColumns): SQL {
   return eq(columns.promotionTier, PROMOTION_TIER.QUICK_SALE);
+}
+
+/** Public pin window: active QUICK_SALE (3) first, then active UPGRADE (1). Type 4 is not pinned here. */
+export function promotionPinOrder(columns: PromotionColumns): SQL {
+  return desc(sql`(CASE
+    WHEN ${columns.promotionTier} = ${PROMOTION_TIER.QUICK_SALE}
+      AND ${columns.promotionUntil} IS NOT NULL
+      AND ${columns.promotionUntil} > NOW() THEN 2
+    WHEN ${columns.promotionTier} = ${PROMOTION_TIER.UPGRADE}
+      AND ${columns.promotionUntil} IS NOT NULL
+      AND ${columns.promotionUntil} > NOW() THEN 1
+    ELSE 0
+  END)`);
+}
+
+/** Admin published rows: active QUICK_SALE, then UPGRADE, then SPECIAL_SALE. */
+export function adminActivePromotionOrder(columns: PromotionColumns): SQL {
+  return desc(sql`(CASE
+    WHEN ${columns.promotionTier} = ${PROMOTION_TIER.QUICK_SALE}
+      AND ${columns.promotionUntil} IS NOT NULL
+      AND ${columns.promotionUntil} > NOW() THEN 3
+    WHEN ${columns.promotionTier} = ${PROMOTION_TIER.UPGRADE}
+      AND ${columns.promotionUntil} IS NOT NULL
+      AND ${columns.promotionUntil} > NOW() THEN 2
+    WHEN ${columns.promotionTier} = ${PROMOTION_TIER.SPECIAL_SALE}
+      AND ${columns.promotionUntil} IS NOT NULL
+      AND ${columns.promotionUntil} > NOW() THEN 1
+    ELSE 0
+  END)`);
 }
 
 export function addDays(base: Date, days: number): Date {

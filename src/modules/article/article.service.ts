@@ -68,6 +68,7 @@ export class ArticleService {
     const where = mergeArticleWhere(
       publishableArticleWhere(articles),
       isNotNull(articles.coverImagePath),
+      isNotNull(articles.blogPriority),
     );
 
     const rows = await this.db.instance

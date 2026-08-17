@@ -24,7 +24,8 @@ import {
 } from "@modules/admin/listings/admin-listing-approval.utils";
 import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
 import { buildAdminListingOwnerSearch } from "@modules/admin/listings/admin-listing-search.utils";
-import { adminListingUnpublishedFirst } from "@modules/admin/listings/admin-listing-order.utils";
+import { adminListingQueueOrder } from "@modules/admin/listings/admin-listing-order.utils";
+import { adminActivePromotionOrder, enrichListingPromotion } from "@modules/listing-promotion";
 import {
   notifyAdminListingChanged,
   notifyAdminListingCreated,
@@ -56,8 +57,8 @@ export class AdminClassifiedListingService {
         .leftJoin(categories, eq(classifiedListings.categoryId, categories.id))
         .where(where)
         .orderBy(
-          adminListingUnpublishedFirst(classifiedListings.publishedAt),
-          desc(classifiedListings.promotionTier),
+          adminListingQueueOrder(classifiedListings.publishedAt, classifiedListings.approvalStatus),
+          adminActivePromotionOrder(classifiedListings),
           sortOrder,
           desc(classifiedListings.id),
         )
@@ -78,12 +79,12 @@ export class AdminClassifiedListingService {
     return {
       data: data.map((row) => {
         const loc = row.cityId != null ? labels.get(row.cityId) : undefined;
-        return {
+        return enrichListingPromotion({
           ...row,
           categoryName: null as string | null,
           cityName: loc?.cityName ?? null,
           provinceName: loc?.provinceName ?? null,
-        };
+        });
       }),
       pagination: AdminUtils.buildPagination(page, limit, total),
     };
@@ -106,7 +107,13 @@ export class AdminClassifiedListingService {
     ]);
 
     const loc = row.cityId != null ? labels.get(row.cityId) : undefined;
-    return { ...row, media, video, cityName: loc?.cityName ?? null, provinceName: loc?.provinceName ?? null };
+    return enrichListingPromotion({
+      ...row,
+      media,
+      video,
+      cityName: loc?.cityName ?? null,
+      provinceName: loc?.provinceName ?? null,
+    });
   }
 
   /** Aval-style admin create: show existing ads for a phone before unlocking the form. */

@@ -3,16 +3,13 @@ import { and, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-or
 import { categories, cities, ownerProductRegistrations } from "@/config";
 import { DBService, dbServiceInstance } from "@/core";
 import { resolveCategorySubtreeIds } from "@modules/category/category-subtree.utils";
-import {
-  listingVisibilityWhere,
-  mergeWhere,
-  publishableFeedWhere,
-} from "@modules/listing/listing-feed.utils";
+import { listingVisibilityWhere, mergeWhere, publishableFeedWhere } from "@modules/listing/listing-feed.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 
 import type { ProductAnalyticsQuerySchemaType } from "@modules/product-analytics/product-analytics.dto";
 
-const ORCHARD_ROOT_SLUG = "fruits";
+const ORCHARD_ROOT_NAME = "محصولات باغی";
+const ORCHARD_SLUG_HINTS = ["fruits", "باغی", "baghi", "orchard"];
 
 /** Convert stored weight to kilograms (PACK/COUNT treated as 0 for mass analytics). */
 const weightKgExpr = sql<number>`CASE
@@ -60,10 +57,7 @@ export class ProductAnalyticsService {
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
-      listingVisibilityWhere(
-        ownerProductRegistrations.publishedAt,
-        expiry.ownerProductVisibilityDays,
-      ),
+      listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
       eq(cities.provinceId, query.provinceId),
       query.cityId != null ? eq(ownerProductRegistrations.cityId, query.cityId) : undefined,
       typeFilter,
@@ -98,9 +92,7 @@ export class ProductAnalyticsService {
       .sort((a, b) => b.count - a.count);
 
     const totalFilteredProducts = breakdown.reduce((sum, item) => sum + item.count, 0);
-    const totalAmount = Number(
-      breakdown.reduce((sum, item) => sum + item.amount, 0).toFixed(2),
-    );
+    const totalAmount = Number(breakdown.reduce((sum, item) => sum + item.amount, 0).toFixed(2));
 
     const top = breakdown[0] ?? null;
 
@@ -121,18 +113,30 @@ export class ProductAnalyticsService {
   }
 
   private async resolveOrchardCategoryIds(): Promise<number[]> {
-    const [root] = await this.db.instance
-      .select({ id: categories.id })
+    const roots = await this.db.instance
+      .select({
+        id: categories.id,
+        name: categories.name,
+        slug: categories.slug,
+      })
       .from(categories)
       .where(
         and(
           eq(categories.domain, "OWNER_PRODUCT"),
-          eq(categories.slug, ORCHARD_ROOT_SLUG),
           eq(categories.status, "ACTIVE"),
+          isNull(categories.parentId),
           isNull(categories.deletedAt),
         ),
-      )
-      .limit(1);
+      );
+
+    const root =
+      roots.find((row) => row.name.trim() === ORCHARD_ROOT_NAME) ??
+      roots.find((row) => row.slug === "fruits") ??
+      roots.find((row) => {
+        const slug = row.slug.toLowerCase();
+        const name = row.name.trim();
+        return ORCHARD_SLUG_HINTS.some((hint) => slug.includes(hint) || name.includes("باغی"));
+      });
 
     if (!root) return [];
     return resolveCategorySubtreeIds(this.db.instance, "OWNER_PRODUCT", root.id);

@@ -41,10 +41,6 @@ export const AdminListingPromotionGrantBodySchema = z
       return;
     }
 
-    if (data.type === "DISCOUNT" && (data.discountPercent == null || data.discountPercent < 1)) {
-      ctx.addIssue({ code: "custom", message: "درصد تخفیف الزامی است.", path: ["discountPercent"] });
-    }
-
     if (data.type === "SPECIAL_SALE" && !data.specialSaleDays) {
       ctx.addIssue({ code: "custom", message: "مدت فروش ویژه الزامی است.", path: ["specialSaleDays"] });
     }

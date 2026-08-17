@@ -13,6 +13,7 @@ import type { PromotionPaymentMetadata } from "@modules/payment/payment.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import {
   addDays,
+  PROMOTION_PIN_DAYS,
   PROMOTION_TIER,
   PROMOTION_TYPE_TO_TIER,
   resolveNextPromotionTier,
@@ -35,7 +36,6 @@ const ENTITY_LABELS: Record<PromotableEntityType, string> = {
 
 const PROMOTION_LABELS: Record<ListingPromotionType, string> = {
   UPGRADE: "ارتقاء",
-  DISCOUNT: "تخفیف و ارتقاء",
   QUICK_SALE: "فروش فوری",
   SPECIAL_SALE: "فروش ویژه",
 };
@@ -104,8 +104,6 @@ export class ListingPromotionService {
     switch (type) {
       case "UPGRADE":
         return fees.upgrade.amount;
-      case "DISCOUNT":
-        return fees.discount.amount;
       case "QUICK_SALE":
         return fees.quickSale.amount;
       case "SPECIAL_SALE": {
@@ -121,6 +119,7 @@ export class ListingPromotionService {
   async purchase(userId: number, entity: PromotableEntityType, listingId: number, body: ListingPromotionPurchaseBodyType) {
     const settings = await platformSettingsServiceInstance.get("promotion_fees");
     const amount = Math.round(this.resolveFee(settings, entity, body.type, body.specialSaleDays));
+    listingId = Number(listingId);
     const listing = await this.getListing(entity, listingId, { ownerUserId: userId });
     this.validatePromotionBody(entity, listing, body);
     body.promotionStyleBadge = (await this.resolveStyleBadge(entity, body.type, body.promotionStyleBadge)) ?? undefined;
@@ -202,6 +201,7 @@ export class ListingPromotionService {
   }
 
   async grantPromotion(entity: PromotableEntityType, listingId: number, body: AdminListingPromotionGrantBodyType) {
+    listingId = Number(listingId);
     if (body.clearPromotion) {
       const now = new Date();
       const update = this.buildClearPromotionUpdate(now);
@@ -310,10 +310,6 @@ export class ListingPromotionService {
   private validateAdminGrantBody(entity: PromotableEntityType, body: AdminListingPromotionGrantBodyType) {
     if (!body.type) return;
 
-    if (entity === "BUSINESS" && body.type === "DISCOUNT") {
-      throw new AppError("تخفیف برای تأمین‌کننده قابل استفاده نیست.", 400);
-    }
-
     if (
       body.type === "SPECIAL_SALE" &&
       (entity === "OWNER_PRODUCT" || entity === "CLASSIFIED") &&
@@ -350,19 +346,12 @@ export class ListingPromotionService {
     };
 
     if (nextTier === PROMOTION_TIER.UPGRADE) {
-      update.promotionUntil = addDays(now, 1);
-      return update;
-    }
-
-    if (nextTier === PROMOTION_TIER.DISCOUNT) {
-      const discount = toDecimalString(body.discountPercent!) ?? null;
-      update.promotionDiscountPercent = discount;
-      update.discount = discount;
+      update.promotionUntil = addDays(now, PROMOTION_PIN_DAYS.UPGRADE);
       return update;
     }
 
     if (nextTier === PROMOTION_TIER.QUICK_SALE) {
-      update.promotionUntil = addDays(now, 7);
+      update.promotionUntil = addDays(now, PROMOTION_PIN_DAYS.QUICK_SALE);
     }
 
     if (nextTier === PROMOTION_TIER.SPECIAL_SALE) {
@@ -391,17 +380,6 @@ export class ListingPromotionService {
     const hasPrice = Number.isFinite(price) && price > 0;
     const skipPriceValidation = options?.skipPriceValidation ?? false;
 
-    if (entity === "BUSINESS" && body.type === "DISCOUNT") {
-      throw new AppError("تخفیف برای تأمین‌کننده قابل استفاده نیست.", 400);
-    }
-
-    if (body.type === "DISCOUNT") {
-      if (!skipPriceValidation && !hasPrice) {
-        throw new AppError("برای تخفیف، ثبت قیمت الزامی است.", 400);
-      }
-      if (!body.discountPercent) throw new AppError("درصد تخفیف الزامی است.", 400);
-    }
-
     if (body.type === "SPECIAL_SALE" && !body.specialSaleDays) {
       throw new AppError("مدت فروش ویژه الزامی است.", 400);
     }
@@ -414,7 +392,7 @@ export class ListingPromotionService {
       throw new AppError("برچسب نمایش فروش ویژه الزامی است.", 400);
     }
 
-    if (!skipPriceValidation && body.discountPercent && !hasPrice && body.type !== "DISCOUNT" && entity !== "BUSINESS") {
+    if (!skipPriceValidation && body.discountPercent && !hasPrice && entity !== "BUSINESS") {
       throw new AppError("برای نمایش تخفیف، ثبت قیمت الزامی است.", 400);
     }
   }
@@ -442,16 +420,11 @@ export class ListingPromotionService {
       update.promotionTier = nextTier;
 
       if (nextTier === PROMOTION_TIER.UPGRADE) {
-        update.promotionUntil = addDays(now, 1);
-      }
-
-      if (nextTier === PROMOTION_TIER.DISCOUNT) {
-        update.promotionDiscountPercent = toDecimalString(body.discountPercent!) ?? null;
-        update.discount = update.promotionDiscountPercent;
+        update.promotionUntil = addDays(now, PROMOTION_PIN_DAYS.UPGRADE);
       }
 
       if (nextTier === PROMOTION_TIER.QUICK_SALE) {
-        update.promotionUntil = addDays(now, 7);
+        update.promotionUntil = addDays(now, PROMOTION_PIN_DAYS.QUICK_SALE);
         if (body.discountPercent) {
           update.promotionDiscountPercent = toDecimalString(body.discountPercent) ?? null;
           update.discount = update.promotionDiscountPercent;
@@ -487,6 +460,7 @@ export class ListingPromotionService {
     scope?: { ownerUserId: number },
     db: DbOrTx = this.db.instance,
   ): Promise<ListingRow> {
+    listingId = Number(listingId);
     if (entity === "CLASSIFIED") {
       const [row] = await db
         .select({

@@ -16,7 +16,7 @@ import type { UploadedFileDetails } from "@/common/types/express";
 import { toPublicStoragePath, withDocumentUrls } from "@/common/utils/public-storage-path.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { businessServiceInstance } from "@modules/business";
-import { enrichListingPromotion } from "@modules/listing-promotion/listing-promotion.utils";
+import { enrichListingPromotion, promotionPinOrder } from "@modules/listing-promotion/listing-promotion.utils";
 import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 
@@ -97,10 +97,10 @@ export class EquipmentService {
         .leftJoin(provinces, eq(businessEquipmentOfferings.provinceId, provinces.id))
         .where(where)
         .orderBy(
+          promotionPinOrder(businessEquipmentOfferings),
           distanceExpr
             ? asc(sql`distance_km`)
             : desc(sql`COALESCE(${businessEquipmentOfferings.publishedAt}, ${businessEquipmentOfferings.createdAt})`),
-          desc(businessEquipmentOfferings.promotionTier),
           desc(businessEquipmentOfferings.id),
         )
         .limit(limit)
@@ -188,7 +188,10 @@ export class EquipmentService {
       .from(businessEquipmentOfferings)
       .innerJoin(businessProfiles, eq(businessEquipmentOfferings.businessId, businessProfiles.id))
       .where(where)
-      .orderBy(distanceExpr ? asc(sql`distance_km`) : desc(businessEquipmentOfferings.createdAt))
+      .orderBy(
+        promotionPinOrder(businessEquipmentOfferings),
+        distanceExpr ? asc(sql`distance_km`) : desc(businessEquipmentOfferings.createdAt),
+      )
       .limit(query.limit);
 
     return rows.map((row) => {

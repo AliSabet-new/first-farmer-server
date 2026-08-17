@@ -34,12 +34,12 @@ export type SepCallbackBodyType = z.infer<typeof SepCallbackBodySchema>;
 
 export const PromotionPaymentMetadataSchema = z.object({
   entity: z.enum(PROMOTABLE_ENTITY_TYPES),
-  listingId: z.number().int().positive(),
+  listingId: z.coerce.number().int().positive(),
   type: z.enum(LISTING_PROMOTION_TYPES),
-  discountPercent: z.number().min(1).max(100).optional(),
-  specialSaleDays: z.number().int().optional(),
+  discountPercent: z.coerce.number().min(1).max(100).optional(),
+  specialSaleDays: z.coerce.number().int().optional(),
   promotionStyleBadge: z.string().trim().min(1).max(64).optional(),
-  promotionAmount: z.number().positive(),
+  promotionAmount: z.coerce.number().positive(),
   returnPath: z.string().trim().max(255).optional(),
 });
 

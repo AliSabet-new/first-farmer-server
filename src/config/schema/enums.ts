@@ -10,7 +10,7 @@ export const LISTING_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT", "BUSINESS"] 
 export const PROMOTABLE_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT", "BUSINESS", "EQUIPMENT_OFFERING"] as const;
 export type PromotableEntityType = (typeof PROMOTABLE_ENTITY_TYPES)[number];
 export const LISTING_PROMOTION_TIERS = [0, 1, 2, 3, 4] as const;
-export const LISTING_PROMOTION_TYPES = ["UPGRADE", "DISCOUNT", "QUICK_SALE", "SPECIAL_SALE"] as const;
+export const LISTING_PROMOTION_TYPES = ["UPGRADE", "QUICK_SALE", "SPECIAL_SALE"] as const;
 export type ListingPromotionType = (typeof LISTING_PROMOTION_TYPES)[number];
 export const SPECIAL_SALE_DAY_OPTIONS = [3, 5, 7] as const;
 /** Lucide icon keys allowed for special-sale overlay badges. */

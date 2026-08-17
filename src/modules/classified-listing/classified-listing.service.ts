@@ -10,7 +10,9 @@ import { LocationService, locationServiceInstance } from "@modules/location";
 import {
   activeSpecialSaleWhere,
   enrichListingPromotion,
+  excludeActivePromotionWhere,
   excludeActiveSpecialSaleWhere,
+  promotionPinOrder,
   quickSaleWhere,
 } from "@modules/listing-promotion";
 
@@ -75,15 +77,15 @@ export class ClassifiedListingService {
       publishedWithinWhere(classifiedListings.publishedAt, publishedWithin),
       promotion === "quick_sale"
         ? quickSaleWhere(classifiedListings)
-        : ids || userId
+        : ids
           ? undefined
           : excludeActiveSpecialSaleWhere(classifiedListings, now),
     );
 
     const orderBy =
       sort === "oldest"
-        ? [asc(classifiedListings.publishedAt), asc(classifiedListings.id)]
-        : [desc(classifiedListings.publishedAt), desc(classifiedListings.id)];
+        ? [promotionPinOrder(classifiedListings), asc(classifiedListings.publishedAt), asc(classifiedListings.id)]
+        : [promotionPinOrder(classifiedListings), desc(classifiedListings.publishedAt), desc(classifiedListings.id)];
 
     const [rows, [{ total }]] = await Promise.all([
       this.db.instance
@@ -109,7 +111,7 @@ export class ClassifiedListingService {
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),
       listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
-      excludeActiveSpecialSaleWhere(classifiedListings, now),
+      excludeActivePromotionWhere(classifiedListings, now),
     );
 
     const rows = await this.db.instance
@@ -159,7 +161,11 @@ export class ClassifiedListingService {
       })
       .from(classifiedListings)
       .where(where)
-      .orderBy(desc(classifiedListings.publishedAt), desc(classifiedListings.id))
+      .orderBy(
+        promotionPinOrder(classifiedListings),
+        desc(classifiedListings.publishedAt),
+        desc(classifiedListings.id),
+      )
       .limit(clamped);
 
     const packed = await this.packList(rows);
@@ -696,7 +702,11 @@ export class ClassifiedListingService {
       return query.orderBy(sql`RAND()`);
     }
 
-    return query.orderBy(desc(classifiedListings.publishedAt), desc(classifiedListings.id));
+    return query.orderBy(
+      promotionPinOrder(classifiedListings),
+      desc(classifiedListings.publishedAt),
+      desc(classifiedListings.id),
+    );
   }
 
   private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null; userId?: number | null }>(

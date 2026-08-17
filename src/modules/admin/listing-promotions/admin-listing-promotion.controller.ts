@@ -7,7 +7,7 @@ export class AdminListingPromotionController {
   grant = catchAsync<AdminListingPromotionGrantBodyType>(async (req, res) => {
     const data = await listingPromotionServiceInstance.grantPromotion(
       req.params.entity,
-      req.params.id,
+      Number(req.params.id),
       req.body,
     );
     res.json(

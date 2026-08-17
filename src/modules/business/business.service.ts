@@ -23,7 +23,7 @@ import type { UploadedFileDetails } from "@/common/types/express";
 import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { fetchOwnerProductCoverMap } from "@modules/listing/listing-media.utils";
-import { enrichListingPromotion } from "@modules/listing-promotion/listing-promotion.utils";
+import { enrichListingPromotion, promotionPinOrder } from "@modules/listing-promotion/listing-promotion.utils";
 import { parseActivityScopes, parseSupplierRoles, splitActivityScopes } from "@modules/supplier-application/supplier-application.utils";
 import { videoServiceInstance } from "@modules/video/video.service";
 import { buildBusinessMedia } from "@modules/business/business-media.utils";
@@ -315,20 +315,22 @@ export class BusinessService {
         : undefined,
     );
 
+    const pinOrder = promotionPinOrder(businessProfiles);
     const defaultOrder = [
+      pinOrder,
       desc(businessProfiles.trustLevel),
       desc(
         sql`COALESCE(${businessProfiles.lastActiveAt}, ${businessProfiles.publishedAt}, ${businessProfiles.createdAt})`,
       ),
-      desc(businessProfiles.promotionTier),
       desc(businessProfiles.id),
     ] as const;
 
     const orderBy =
       sort === "newest"
-        ? [desc(businessProfiles.createdAt), desc(businessProfiles.id)]
+        ? [pinOrder, desc(businessProfiles.createdAt), desc(businessProfiles.id)]
         : sort === "experience"
           ? [
+              pinOrder,
               desc(
                 sql`COALESCE(${businessSupplierProfiles.yearsOfExperience}, ${businessProfiles.yearsOfExperience}, 0)`,
               ),
@@ -337,6 +339,7 @@ export class BusinessService {
             ]
           : sort === "rating"
             ? [
+                pinOrder,
                 desc(sql`(
                   SELECT COALESCE(AVG(${listingReviews.score}), 0)
                   FROM ${listingReviews}
@@ -353,6 +356,7 @@ export class BusinessService {
               ]
             : sort === "products"
               ? [
+                  pinOrder,
                   desc(sql`(
                     SELECT COUNT(*)
                     FROM ${supplierProducts}
@@ -583,8 +587,8 @@ export class BusinessService {
         ),
       )
       .orderBy(
+        promotionPinOrder(businessEquipmentOfferings),
         desc(sql`COALESCE(${businessEquipmentOfferings.publishedAt}, ${businessEquipmentOfferings.createdAt})`),
-        desc(businessEquipmentOfferings.promotionTier),
         desc(businessEquipmentOfferings.id),
       )
       .limit(20);
