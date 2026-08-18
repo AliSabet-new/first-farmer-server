@@ -65,11 +65,7 @@ export class ArticleService {
   }
 
   async listRecentForLanding(limit = 8) {
-    const where = mergeArticleWhere(
-      publishableArticleWhere(articles),
-      isNotNull(articles.coverImagePath),
-      isNotNull(articles.blogPriority),
-    );
+    const where = mergeArticleWhere(publishableArticleWhere(articles), isNotNull(articles.coverImagePath));
 
     const rows = await this.db.instance
       .select({
@@ -93,10 +89,7 @@ export class ArticleService {
   }
 
   async listBreakingNews(limit = 8) {
-    const where = mergeArticleWhere(
-      publishableArticleWhere(articles),
-      eq(articles.blogPriority, BLOG_PRIORITY.BREAKING),
-    );
+    const where = mergeArticleWhere(publishableArticleWhere(articles), eq(articles.blogPriority, BLOG_PRIORITY.BREAKING));
 
     const rows = await this.db.instance
       .select(ARTICLE_LIST_SELECT)
