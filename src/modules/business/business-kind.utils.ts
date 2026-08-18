@@ -2,9 +2,10 @@ import type { BUSINESS_KINDS } from "@/config/schema/enums";
 
 export type BusinessKind = (typeof BUSINESS_KINDS)[number];
 
-export const businessTypeSlugForKind = (kind: BusinessKind): "supplier" | "drone" | "combine" => {
+export const businessTypeSlugForKind = (kind: BusinessKind): "supplier" | "drone" | "combine" | "inputs" => {
   if (kind === "DRONE") return "drone";
   if (kind === "COMBINE") return "combine";
+  if (kind === "INPUTS") return "inputs";
   return "supplier";
 };
 

@@ -309,6 +309,13 @@
       "when": 1784540000000,
       "tag": "0043_gateway_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "5",
+      "when": 1784541000000,
+      "tag": "0044_business_inputs_foundation",
+      "breakpoints": true
     }
   ]
 }

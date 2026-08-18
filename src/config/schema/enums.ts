@@ -160,9 +160,32 @@ export const TRACKABLE_ENTITY_TYPES = [
 export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
 export const SUPPLIER_APPLICATION_STATUSES = ["PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
 /** Independent application tracks: product supplier vs drone vs combine. */
-export const SUPPLIER_APPLICATION_CATEGORIES = ["SUPPLIER", "DRONE", "COMBINE"] as const;
+export const SUPPLIER_APPLICATION_CATEGORIES = ["SUPPLIER", "DRONE", "COMBINE", "INPUTS"] as const;
 /** Active business vertical — one ACTIVE profile per (user, kind). */
-export const BUSINESS_KINDS = ["SUPPLIER", "DRONE", "COMBINE"] as const;
+export const BUSINESS_KINDS = ["SUPPLIER", "DRONE", "COMBINE", "INPUTS"] as const;
+
+/** Activity categories for INPUTS (نهاده) suppliers. */
+export const INPUTS_SUPPLIER_CATEGORIES = [
+  "FERTILIZER",
+  "SEED",
+  "CROP_PROTECTION",
+  "IRRIGATION",
+  "GREENHOUSE",
+  "MACHINERY",
+  "TOOLS",
+  "SPARE_PARTS",
+] as const;
+
+/** Business roles for INPUTS (نهاده) suppliers. */
+export const INPUTS_SUPPLIER_ROLES = [
+  "MANUFACTURER",
+  "IMPORTER",
+  "DISTRIBUTOR",
+  "WHOLESALER",
+  "RETAILER",
+  "AGENT",
+  "OTHER",
+] as const;
 
 /** Product-supplier roles selected at apply / specialty profile. */
 export const SUPPLIER_ROLES = [

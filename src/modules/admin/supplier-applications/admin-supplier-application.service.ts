@@ -4,6 +4,7 @@ import { and, asc, count, desc, eq, isNull, like, or, sql } from "drizzle-orm";
 import {
   businessCombineProfiles,
   businessDroneProfiles,
+  businessInputsProfiles,
   businessProfiles,
   businessSupplierProfiles,
   businessTypeMembers,
@@ -115,6 +116,12 @@ export class AdminSupplierApplicationService {
       offeredServices: parseStringArray(application.offeredServices),
       interestTags: parseStringArray(application.interestTags),
       supplierRoles: parseSupplierRoles(application.supplierRoles),
+      kindPayload:
+        application.kindPayload &&
+        typeof application.kindPayload === "object" &&
+        !Array.isArray(application.kindPayload)
+          ? application.kindPayload
+          : {},
       activityScopes: parseActivityScopes(application.activityScopes),
       ...splitActivityScopes(parseActivityScopes(application.activityScopes)),
       coverageProvinceIds: parseIdArray(application.coverageProvinceIds),
@@ -292,6 +299,35 @@ export class AdminSupplierApplicationService {
           offeredServices: application.offeredServices ?? [],
           yearsOfExperience: application.yearsOfExperience ?? null,
           supplierRoles: application.supplierRoles ?? [],
+          activityScopes: application.activityScopes ?? [],
+          whatsappPhone: application.whatsappPhone ?? null,
+          specialtyProfile: null,
+          specialtyDocuments: [],
+        });
+      } else if (kind === "INPUTS") {
+        const kindPayload =
+          application.kindPayload &&
+          typeof application.kindPayload === "object" &&
+          !Array.isArray(application.kindPayload)
+            ? (application.kindPayload as Record<string, unknown>)
+            : {};
+        const inputsCategories = Array.isArray(kindPayload.inputsCategories)
+          ? kindPayload.inputsCategories.filter((item): item is string => typeof item === "string")
+          : [];
+        const inputsRoles = Array.isArray(kindPayload.inputsRoles)
+          ? kindPayload.inputsRoles.filter((item): item is string => typeof item === "string")
+          : [];
+        await tx.insert(businessInputsProfiles).values({
+          businessId: insertedProfile.id,
+          coverageNotes: application.coverageNotes ?? null,
+          coverageProvinceIds: application.coverageProvinceIds ?? [],
+          coverageNationwide: Boolean(application.coverageNationwide),
+          coverageExport: Boolean(application.coverageExport),
+          interestTags: application.interestTags ?? [],
+          offeredServices: application.offeredServices ?? [],
+          yearsOfExperience: application.yearsOfExperience ?? null,
+          inputsCategories,
+          inputsRoles,
           activityScopes: application.activityScopes ?? [],
           whatsappPhone: application.whatsappPhone ?? null,
           specialtyProfile: null,

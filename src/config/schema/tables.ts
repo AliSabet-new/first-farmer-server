@@ -87,6 +87,8 @@ import {
   SUPPLIER_APPLICATION_CATEGORIES,
   SUPPLIER_ROLES,
   SUPPLIER_ACTIVITY_SCOPES,
+  INPUTS_SUPPLIER_CATEGORIES,
+  INPUTS_SUPPLIER_ROLES,
   SUPPLIER_CAPACITY_PERIODS,
   SUPPLIER_PRODUCT_STATUSES,
   SUPPLIER_TRUST_VERIFICATION_STATUSES,
@@ -1682,6 +1684,8 @@ export const supplierApplications = mysqlTable(
     interestTags: json("interest_tags").$type<string[]>().default([]),
     supplierRoles: json("supplier_roles").$type<Array<(typeof SUPPLIER_ROLES)[number]>>().default([]),
     activityScopes: json("activity_scopes").$type<Array<(typeof SUPPLIER_ACTIVITY_SCOPES)[number]>>().default([]),
+    /** Kind-specific fields for non-SUPPLIER application categories. */
+    kindPayload: json("kind_payload").$type<Record<string, unknown>>().default({}),
     documents: json("documents")
       .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number }>>()
       .notNull()
@@ -1913,6 +1917,38 @@ export const businessCombineProfiles = mysqlTable("business_combine_profiles", {
   yearsOfExperience: int("years_of_experience", { unsigned: true }),
   defaultServiceRadiusKm: decimal("default_service_radius_km", { precision: 8, scale: 2 }),
   supportedCrops: json("supported_crops").$type<string[]>().notNull().default([]),
+  createdAt: createdAtCol(),
+  updatedAt: updatedAtCol(),
+});
+
+/** Inputs-supplier–only fields (1:1 with business_profiles where kind = INPUTS). */
+export const businessInputsProfiles = mysqlTable("business_inputs_profiles", {
+  businessId: bigint("business_id", { mode: "number", unsigned: true })
+    .primaryKey()
+    .notNull()
+    .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+  coverageNotes: text("coverage_notes"),
+  coverageProvinceIds: json("coverage_province_ids").$type<number[]>().default([]),
+  coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
+  coverageExport: boolean("coverage_export").notNull().default(false),
+  interestTags: json("interest_tags").$type<string[]>().notNull().default([]),
+  offeredServices: json("offered_services").$type<string[]>().notNull().default([]),
+  yearsOfExperience: int("years_of_experience", { unsigned: true }),
+  inputsCategories: json("inputs_categories")
+    .$type<Array<(typeof INPUTS_SUPPLIER_CATEGORIES)[number]>>()
+    .default([]),
+  inputsRoles: json("inputs_roles")
+    .$type<Array<(typeof INPUTS_SUPPLIER_ROLES)[number]>>()
+    .default([]),
+  activityScopes: json("activity_scopes").$type<Array<(typeof SUPPLIER_ACTIVITY_SCOPES)[number]>>().default([]),
+  whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
+  specialtyProfile: json("specialty_profile").$type<Record<string, unknown> | null>(),
+  specialtyDocuments: json("specialty_documents")
+    .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number; kind?: string }>>()
+    .default([]),
+  specialtyCompletedAt: timestamp("specialty_completed_at", { fsp: 3, mode: "date" }),
+  specialtyReviewStatus: mysqlEnum("specialty_review_status", SUPPLIER_SPECIALTY_REVIEW_STATUSES).notNull().default("NONE"),
+  specialtyRejectReason: text("specialty_reject_reason"),
   createdAt: createdAtCol(),
   updatedAt: updatedAtCol(),
 });

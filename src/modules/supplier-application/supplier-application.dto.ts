@@ -3,6 +3,8 @@ import { z } from "zod";
 import { iranPhoneSchema } from "@/common/utils/phone";
 import {
   EQUIPMENT_OFFERING_KINDS,
+  INPUTS_SUPPLIER_CATEGORIES,
+  INPUTS_SUPPLIER_ROLES,
   SUPPLIER_ACTIVITY_SCOPES,
   SUPPLIER_APPLICATION_CATEGORIES,
   SUPPLIER_COOPERATION_TYPES,
@@ -135,6 +137,18 @@ const applicationFields = {
   coverageExport: boolish,
   interestTags: jsonStringArray,
   supplierRoles: jsonEnumArray(SUPPLIER_ROLES, 2),
+  kindPayload: z.preprocess((value) => {
+    if (value == null || value === "") return {};
+    if (typeof value === "string") {
+      try {
+        const parsed = JSON.parse(value);
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch {
+        return {};
+      }
+    }
+    return typeof value === "object" ? value : {};
+  }, z.record(z.string(), z.unknown()).default({})),
   transactionTypes: jsonEnumArray(SUPPLIER_TRANSACTION_TYPES),
   cooperationTypes: jsonEnumArray(SUPPLIER_COOPERATION_TYPES),
   paymentTerms: jsonEnumArray(SUPPLIER_PAYMENT_TERMS),
@@ -196,6 +210,82 @@ export const CreateSupplierApplicationSchema = z
           code: "custom",
           message: "حداقل یک محصول تخصصی قابل تامین را انتخاب کنید",
           path: ["interestTags"],
+        });
+      }
+      if (
+        !data.coverageNationwide &&
+        !data.coverageExport &&
+        !(data.coverageProvinceIds?.length > 0)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "حداقل یک منطقه تحت پوشش را انتخاب کنید",
+          path: ["coverageProvinceIds"],
+        });
+      }
+      if (!data.termsAccepted) {
+        ctx.addIssue({
+          code: "custom",
+          message: "پذیرش قوانین الزامی است",
+          path: ["termsAccepted"],
+        });
+      }
+    }
+
+    if (data.applicationCategory === "INPUTS") {
+      const inputsCategoriesRaw = (data.kindPayload as Record<string, unknown>)?.inputsCategories;
+      const inputsRolesRaw = (data.kindPayload as Record<string, unknown>)?.inputsRoles;
+      const inputsCategories = Array.isArray(inputsCategoriesRaw)
+        ? inputsCategoriesRaw.filter((item): item is (typeof INPUTS_SUPPLIER_CATEGORIES)[number] =>
+            typeof item === "string" &&
+            (INPUTS_SUPPLIER_CATEGORIES as readonly string[]).includes(item),
+          )
+        : [];
+      const inputsRoles = Array.isArray(inputsRolesRaw)
+        ? inputsRolesRaw.filter((item): item is (typeof INPUTS_SUPPLIER_ROLES)[number] =>
+            typeof item === "string" &&
+            (INPUTS_SUPPLIER_ROLES as readonly string[]).includes(item),
+          )
+        : [];
+
+      if (!data.displayName?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message: "نام کسب‌وکار الزامی است",
+          path: ["displayName"],
+        });
+      }
+      if (!inputsCategories.length) {
+        ctx.addIssue({
+          code: "custom",
+          message: "حداقل یک دسته‌بندی نهاده را انتخاب کنید",
+          path: ["kindPayload", "inputsCategories"],
+        });
+      } else if (inputsCategories.length > 2) {
+        ctx.addIssue({
+          code: "custom",
+          message: "حداکثر دو دسته‌بندی نهاده قابل انتخاب است",
+          path: ["kindPayload", "inputsCategories"],
+        });
+      }
+      if (!inputsRoles.length) {
+        ctx.addIssue({
+          code: "custom",
+          message: "حداقل یک نقش فعالیت را انتخاب کنید",
+          path: ["kindPayload", "inputsRoles"],
+        });
+      }
+
+      const hasTransactionTypes = (data.transactionTypes?.length ?? 0) > 0;
+      const hasCooperationTypes = (data.cooperationTypes?.length ?? 0) > 0;
+      const hasPaymentTerms = (data.paymentTerms?.length ?? 0) > 0;
+      const hasLegacyScopes = (data.activityScopes?.length ?? 0) > 0;
+
+      if (!hasTransactionTypes && !hasCooperationTypes && !hasPaymentTerms && !hasLegacyScopes) {
+        ctx.addIssue({
+          code: "custom",
+          message: "حداقل یک مورد از نوع معامله، نوع همکاری یا شرایط پرداخت را انتخاب کنید",
+          path: ["transactionTypes"],
         });
       }
       if (

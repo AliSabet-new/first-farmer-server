@@ -130,6 +130,7 @@ export class SupplierApplicationService {
           coverageExport: data.coverageExport ?? false,
           interestTags: data.interestTags ?? [],
           supplierRoles: data.supplierRoles ?? [],
+          kindPayload: data.kindPayload ?? {},
           activityScopes: mergeActivityScopes(data),
           documents,
           logoPath,
@@ -255,6 +256,7 @@ export class SupplierApplicationService {
           coverageExport: data.coverageExport !== undefined ? data.coverageExport : current.coverageExport,
           interestTags: data.interestTags ?? current.interestTags,
           supplierRoles: data.supplierRoles ?? current.supplierRoles,
+          kindPayload: data.kindPayload ?? (current as { kindPayload?: unknown }).kindPayload ?? {},
           activityScopes: mergeActivityScopes({
             transactionTypes: data.transactionTypes,
             cooperationTypes: data.cooperationTypes,
@@ -359,6 +361,7 @@ export class SupplierApplicationService {
     interestTags?: unknown;
     equipmentCapabilities?: unknown;
     supplierRoles?: unknown;
+    kindPayload?: unknown;
     activityScopes?: unknown;
     coverageProvinceIds?: unknown;
     coverageNationwide?: unknown;
@@ -385,6 +388,10 @@ export class SupplierApplicationService {
       offeredServices: parseStringArray(row.offeredServices),
       interestTags: parseStringArray(row.interestTags),
       supplierRoles: parseSupplierRoles(row.supplierRoles),
+      kindPayload:
+        row.kindPayload && typeof row.kindPayload === "object" && !Array.isArray(row.kindPayload)
+          ? row.kindPayload
+          : {},
       activityScopes: parseActivityScopes(row.activityScopes),
       ...splitActivityScopes(parseActivityScopes(row.activityScopes)),
       coverageProvinceIds: parseIdArray(row.coverageProvinceIds),
