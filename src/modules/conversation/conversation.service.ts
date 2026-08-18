@@ -20,6 +20,10 @@ import type {
   InboxQuerySchemaType,
   UpdatePreferencesSchemaType,
 } from "@modules/conversation/conversation.dto";
+import {
+  clearSocketConversationViewing,
+  setConversationViewing,
+} from "@modules/conversation/conversation-presence";
 import { assertNotSelf, generateConversationPublicId } from "@modules/conversation/conversation.utils";
 import { OFFICIAL_CHANNEL, ensureOfficialMembership } from "@modules/conversation/official-channel";
 import {
@@ -206,6 +210,28 @@ export class ConversationService {
         } catch {
           // Typing is best-effort; ignore relay failures.
         }
+      });
+
+      socket.on(CONVERSATION_WS_EVENTS.VIEWING, async (payload: { publicId?: unknown; viewing?: unknown }) => {
+        try {
+          const publicId = typeof payload?.publicId === "string" ? payload.publicId : null;
+          if (!publicId) {
+            setConversationViewing(socket.id, userId, null);
+            return;
+          }
+          if (payload?.viewing === false) {
+            setConversationViewing(socket.id, userId, null);
+            return;
+          }
+          await this.requireConversationRow(userId, publicId);
+          setConversationViewing(socket.id, userId, publicId);
+        } catch {
+          setConversationViewing(socket.id, userId, null);
+        }
+      });
+
+      socket.on("disconnect", () => {
+        clearSocketConversationViewing(socket.id);
       });
     });
   }

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 
 import { conversationMembers, conversationMessages, conversations } from "@/config";
 import { ErrorDefinitions } from "@/common";
@@ -11,6 +11,7 @@ import {
   MESSAGE_SELECT,
 } from "@modules/conversation/conversation.constants";
 import type { MarkReadSchemaType, MessagesQuerySchemaType, SendMessageSchemaType } from "@modules/conversation/conversation.dto";
+import { isUserViewingConversation } from "@modules/conversation/conversation-presence";
 import { buildMessagePreview } from "@modules/conversation/conversation.utils";
 import { OFFICIAL_CHANNEL, ensureOfficialMembership, isAdminRole } from "@modules/conversation/official-channel";
 
@@ -111,14 +112,9 @@ export class ConversationMessageService {
         })
         .where(eq(conversations.id, access.conversationId));
 
-      await tx
-        .update(conversationMembers)
-        .set({
-          unreadCount: sql`${conversationMembers.unreadCount} + 1`,
-          isHidden: false,
-          hiddenAt: null,
-          updatedAt: sql`NOW(3)`,
-        })
+      const otherMembers = await tx
+        .select({ userId: conversationMembers.userId })
+        .from(conversationMembers)
         .where(
           and(
             eq(conversationMembers.conversationId, access.conversationId),
@@ -126,6 +122,49 @@ export class ConversationMessageService {
             isNull(conversationMembers.leftAt),
           ),
         );
+
+      const viewingUserIds = otherMembers
+        .filter((member) => isUserViewingConversation(member.userId, access.publicId))
+        .map((member) => member.userId);
+      const awayUserIds = otherMembers
+        .filter((member) => !isUserViewingConversation(member.userId, access.publicId))
+        .map((member) => member.userId);
+
+      if (awayUserIds.length > 0) {
+        await tx
+          .update(conversationMembers)
+          .set({
+            unreadCount: sql`${conversationMembers.unreadCount} + 1`,
+            isHidden: false,
+            hiddenAt: null,
+            updatedAt: sql`NOW(3)`,
+          })
+          .where(
+            and(
+              eq(conversationMembers.conversationId, access.conversationId),
+              inArray(conversationMembers.userId, awayUserIds),
+            ),
+          );
+      }
+
+      if (viewingUserIds.length > 0) {
+        await tx
+          .update(conversationMembers)
+          .set({
+            unreadCount: 0,
+            lastReadMessageId: inserted.id,
+            lastReadAt: sql`NOW(3)`,
+            isHidden: false,
+            hiddenAt: null,
+            updatedAt: sql`NOW(3)`,
+          })
+          .where(
+            and(
+              eq(conversationMembers.conversationId, access.conversationId),
+              inArray(conversationMembers.userId, viewingUserIds),
+            ),
+          );
+      }
 
       await tx
         .update(conversationMembers)
@@ -503,7 +542,9 @@ export class ConversationMessageService {
     await Promise.all(
       recipients.map(async (member) => {
         this.gateway.emitToUser(String(member.userId), CONVERSATION_WS_EVENTS.MESSAGE, payload);
-        await this.pushUnreadCount(member.userId);
+        if (!isUserViewingConversation(member.userId, access.publicId)) {
+          await this.pushUnreadCount(member.userId);
+        }
       }),
     );
   }
