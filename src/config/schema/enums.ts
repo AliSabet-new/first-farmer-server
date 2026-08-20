@@ -6,8 +6,8 @@ export const APPROVAL_STATUSES = ["APPROVED", "PENDING", "REJECTED"] as const;
 export const CATEGORY_DOMAINS = ["CLASSIFIED", "OWNER_PRODUCT", "EVENT"] as const;
 
 export const LISTING_TYPES = ["SALE", "SELL", "RENTAL", "WANTED", "SERVICE"] as const;
-export const LISTING_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT", "BUSINESS"] as const;
-export const PROMOTABLE_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT", "BUSINESS", "EQUIPMENT_OFFERING"] as const;
+export const LISTING_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT"] as const;
+export const PROMOTABLE_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT"] as const;
 export type PromotableEntityType = (typeof PROMOTABLE_ENTITY_TYPES)[number];
 export const LISTING_PROMOTION_TIERS = [0, 1, 2, 3, 4] as const;
 export const LISTING_PROMOTION_TYPES = ["UPGRADE", "QUICK_SALE", "SPECIAL_SALE"] as const;
@@ -42,21 +42,17 @@ export const TAG_DISPLAY_STYLES = ["AUTO", "BOLD", "NORMAL", "BANNER"] as const;
 export const LINK_TARGET_TYPES = ["URL", "PROPERTY", "CLASSIFIED", "ARTICLE", "FEED_ITEM"] as const;
 export const MEDIA_KINDS = ["IMAGE", "VIDEO", "AUDIO", "DOCUMENT"] as const;
 
+/** Classified-ad equipment kinds (sale/rental listings — not the removed drone/combine marketplace). */
 export const EQUIPMENT_TYPE_KINDS = ["TRACTOR", "DRONE", "SPRAYER", "COMBINE", "HARVESTER", "LOADER", "OTHER"] as const;
-/** Marketplace offerings currently exposed publicly (subset of EQUIPMENT_TYPE_KINDS). */
-export const EQUIPMENT_OFFERING_KINDS = ["DRONE", "COMBINE"] as const;
-export const EQUIPMENT_OFFERING_MODES = ["SERVICE", "RENTAL"] as const;
-export const EQUIPMENT_PRICING_BASES = ["PER_HECTARE", "PER_HOUR", "PER_DAY", "FIXED"] as const;
-export const EQUIPMENT_OFFERING_STATUSES = ["ACTIVE", "INACTIVE"] as const;
-export const EQUIPMENT_REQUEST_VISIBILITIES = ["OPEN_BID", "DIRECT"] as const;
-export const EQUIPMENT_REQUEST_MODES = ["SERVICE", "RENTAL"] as const;
-export const DRONE_OPERATION_TYPES = ["SPRAYING", "SEEDING", "MONITORING", "MAPPING", "OTHER"] as const;
-export const EQUIPMENT_SERVICE_REQUEST_STATUSES = ["OPEN", "QUOTED", "ACCEPTED", "COMPLETED", "CANCELLED"] as const;
-export const EQUIPMENT_SERVICE_QUOTE_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"] as const;
-export const EQUIPMENT_SERVICE_ORDER_STATUSES = ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"] as const;
 
 export const CONVERSATION_KINDS = ["DIRECT", "GROUP", "LISTING", "SUPPORT", "BROADCAST"] as const;
-export const CONVERSATION_CONTEXT_TYPES = ["NONE", "CLASSIFIED", "OWNER_PRODUCT"] as const;
+export const CONVERSATION_CONTEXT_TYPES = [
+  "NONE",
+  "CLASSIFIED",
+  "OWNER_PRODUCT",
+  "PRODUCT_SUPPLY",
+  "INPUTS_SUPPLY",
+] as const;
 export const CONVERSATION_MEMBER_ROLES = ["OWNER", "ADMIN", "MEMBER"] as const;
 export const CONVERSATION_MESSAGE_KINDS = ["TEXT", "SYSTEM", "ATTACHMENT", "LISTING_CARD"] as const;
 export const CONVERSATION_NOTIFICATION_LEVELS = ["ALL", "MENTIONS", "NONE"] as const;
@@ -65,13 +61,8 @@ export const FOLLOW_STATUSES = ["PENDING", "FOLLOWING", "UNFOLLOWED"] as const;
 export const SAVE_ENTITY_TYPES = [
   "CLASSIFIED",
   "OWNER_PRODUCT",
-  "SERVICE_REQUEST",
   "FEED_ITEM",
   "ARTICLE",
-  "BUSINESS",
-  "PRODUCT_OFFER",
-  "MARKETPLACE_REQUEST",
-  "EQUIPMENT_OFFERING",
 ] as const;
 export const REPORT_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "DISMISSED"] as const;
 /** Prefer CLASSIFIED / OWNER_PRODUCT — LISTING is legacy (ambiguous ads vs products). */
@@ -85,6 +76,9 @@ export const REPORT_ENTITY_TYPES = [
   "REVIEW",
   "MESSAGE",
   "USER",
+  "BUSINESS",
+  "PRODUCT_SUPPLY_REQUEST",
+  "INPUTS_SUPPLY_REQUEST",
 ] as const;
 
 export const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "WAITING_USER", "RESOLVED", "CLOSED"] as const;
@@ -103,11 +97,13 @@ export const NOTIFICATION_TYPES = [
   "SYSTEM",
   "PROMOTION",
   "MESSAGE",
-  "BUSINESS_APPROVAL",
-  "MARKETPLACE_REQUEST",
-  "MARKETPLACE_PROPOSAL",
-  "EQUIPMENT_REQUEST",
-  "EQUIPMENT_QUOTE",
+  "BUSINESS_APPLICATION",
+  "PRODUCT_SUPPLY_REQUEST",
+  "PRODUCT_SUPPLY_BID",
+  "PRODUCT_SUPPLY_ORDER",
+  "INPUTS_SUPPLY_REQUEST",
+  "INPUTS_SUPPLY_BID",
+  "INPUTS_SUPPLY_ORDER",
 ] as const;
 export const NOTIFICATION_STATUSES = ["UNREAD", "READ"] as const;
 
@@ -132,11 +128,11 @@ export const MARKET_PRICE_SOURCES = ["MANUAL", "IMPORT", "SYSTEM"] as const;
 export const SEARCH_EVENT_RESOURCES = [
   "listings",
   "classified",
-  "equipment",
   "feed",
   "articles",
   "market_prices",
   "suppliers",
+  "inputs",
 ] as const;
 
 /** Entities that can be tracked in analytics (views, clicks, etc.). */
@@ -148,108 +144,8 @@ export const TRACKABLE_ENTITY_TYPES = [
   "FEED_ITEM",
   "ARTICLE",
   "EVENT",
-  "SERVICE_REQUEST",
   "MARKET_HUB",
-  "BUSINESS",
-  "PRODUCT_OFFER",
-  "MARKETPLACE_REQUEST",
-  "EQUIPMENT_OFFERING",
 ] as const;
-
-/** Business marketplace (supplier vertical + future services). */
-export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
-export const SUPPLIER_APPLICATION_STATUSES = ["PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
-/** Independent application tracks: product supplier vs drone vs combine. */
-export const SUPPLIER_APPLICATION_CATEGORIES = ["SUPPLIER", "DRONE", "COMBINE", "INPUTS"] as const;
-/** Active business vertical — one ACTIVE profile per (user, kind). */
-export const BUSINESS_KINDS = ["SUPPLIER", "DRONE", "COMBINE", "INPUTS"] as const;
-
-/** Activity categories for INPUTS (نهاده) suppliers. */
-export const INPUTS_SUPPLIER_CATEGORIES = [
-  "FERTILIZER",
-  "SEED",
-  "CROP_PROTECTION",
-  "IRRIGATION",
-  "GREENHOUSE",
-  "MACHINERY",
-  "TOOLS",
-  "SPARE_PARTS",
-] as const;
-
-/** Business roles for INPUTS (نهاده) suppliers. */
-export const INPUTS_SUPPLIER_ROLES = [
-  "MANUFACTURER",
-  "IMPORTER",
-  "DISTRIBUTOR",
-  "WHOLESALER",
-  "RETAILER",
-  "AGENT",
-  "OTHER",
-] as const;
-
-/** Product-supplier roles selected at apply / specialty profile. */
-export const SUPPLIER_ROLES = [
-  "FARMER",
-  "TRADER",
-  "WHOLESALE",
-  "TRADING_COMPANY",
-  "DISTRIBUTOR",
-  "BROKER",
-  "EXPORTER",
-  "IMPORTER",
-  "COLD_STORAGE",
-  "SORTING",
-  "MARKET_STALL",
-  "PROCESSING_PLANT",
-  "LABORATORY",
-  "OTHER",
-] as const;
-
-export const SUPPLIER_TRANSACTION_TYPES = ["BUY", "SELL", "EXPORT", "IMPORT"] as const;
-
-export const SUPPLIER_COOPERATION_TYPES = [
-  "CONTINUOUS_SUPPLY",
-  "LONG_TERM_CONTRACT",
-  "SPOT_TRANSACTION",
-] as const;
-
-export const SUPPLIER_PAYMENT_TERMS = ["CASH", "CREDIT", "NEGOTIABLE"] as const;
-
-/** Persisted union of transaction + cooperation + payment selections. */
-export const SUPPLIER_ACTIVITY_SCOPES = [
-  ...SUPPLIER_TRANSACTION_TYPES,
-  ...SUPPLIER_COOPERATION_TYPES,
-  ...SUPPLIER_PAYMENT_TERMS,
-  /** @deprecated legacy values — normalized on read */
-  "CASH_PURCHASE",
-  "CREDIT_PURCHASE",
-] as const;
-
-export const SUPPLIER_CAPACITY_UNITS = ["KG", "TON"] as const;
-export const SUPPLIER_CAPACITY_PERIODS = ["DAY", "WEEK", "MONTH", "YEAR"] as const;
-export const SUPPLIER_PRODUCT_STATUSES = ["ACTIVE", "INACTIVE"] as const;
-
-/**
- * Supplier trust ladder (product suppliers only):
- * 1 = base supplier after apply approval (no badge)
- * 2 = specialty + docs approved (green)
- * 3 = advanced identity KYC (blue)
- * 4 = curated featured / منتخب (gold)
- */
-export const SUPPLIER_TRUST_LEVELS = [1, 2, 3, 4] as const;
-export const SUPPLIER_TRUST_VERIFICATION_KINDS = ["SPECIALTY", "IDENTITY", "FEATURED"] as const;
-export const SUPPLIER_TRUST_VERIFICATION_STATUSES = ["PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
-export const SUPPLIER_SPECIALTY_REVIEW_STATUSES = ["NONE", "PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
-/** @deprecated Legacy priced supplier offers. Prefer supplier_products + marketplace_proposals. */
-export const PRODUCT_OFFER_STATUSES = ["ACTIVE", "INACTIVE"] as const;
-/** PRODUCT = Meydan supply RFP; PRICE_INQUIRY = Alibaba-style quote ask on a supplier product. */
-export const MARKETPLACE_REQUEST_KINDS = ["PRODUCT", "PRICE_INQUIRY"] as const;
-export const MARKETPLACE_REQUEST_VISIBILITIES = ["OPEN_BID", "DIRECT"] as const;
-export const MARKETPLACE_REQUEST_STATUSES = ["OPEN", "CLOSED", "CANCELLED", "FULFILLED"] as const;
-export const MARKETPLACE_REQUEST_DELIVERY_MODES = ["FLEXIBLE", "URGENT", "WITHIN_WEEK", "WITHIN_MONTH", "EXACT_DATE"] as const;
-export const MARKETPLACE_REQUEST_PRICE_PREFERENCES = ["HAS_PRICE", "NEGOTIABLE", "AWAITING_SUPPLIER"] as const;
-export const MARKETPLACE_PROPOSAL_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"] as const;
-export const MARKETPLACE_ORDER_STATUSES = ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"] as const;
 
 /** Owner-product crop / harvest lifecycle (Aval process_status). */
 export const OWNER_PRODUCT_PROCESS_STATUSES = [
@@ -273,4 +169,69 @@ export const USER_LEGACY_SOURCES = ["MAIN"] as const;
 
 // ─── Videos (Arvan Cloud VOD) ────────────────────────────────────────────────
 export const VIDEO_STATUSES = ["pending_upload", "uploading", "converting", "ready", "failed"] as const;
-export const VIDEO_ENTITY_TYPES = ["NONE", "CLASSIFIED", "OWNER_PRODUCT", "SUPPLIER_APPLICATION", "BUSINESS"] as const;
+export const VIDEO_ENTITY_TYPES = ["NONE", "CLASSIFIED", "OWNER_PRODUCT", "BUSINESS"] as const;
+
+export const BUSINESS_KINDS = ["PRODUCT", "INPUTS"] as const;
+export type BusinessKind = (typeof BUSINESS_KINDS)[number];
+export const BUSINESS_APPLICATION_STATUSES = [
+  "DRAFT",
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "CHANGES_REQUESTED",
+] as const;
+export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
+export const BUSINESS_CHILD_STATUSES = ["ACTIVE", "INACTIVE"] as const;
+export const PRODUCT_SUPPLIER_ROLES = [
+  "FARMER",
+  "TRADER",
+  "COLD_STORAGE",
+  "PACKHOUSE",
+  "EXPORTER",
+  "OTHER",
+] as const;
+export const PRODUCT_SUPPLIER_TRANSACTION_TYPES = ["BUY", "SELL", "EXPORT", "IMPORT"] as const;
+export const PRODUCT_SUPPLIER_PAYMENT_TERMS = ["CASH", "CREDIT", "NEGOTIABLE"] as const;
+export const INPUTS_SUPPLIER_ROLES = [
+  "MANUFACTURER",
+  "IMPORTER",
+  "DISTRIBUTOR",
+  "WHOLESALER",
+  "RETAILER",
+  "AGENT",
+  "OTHER",
+] as const;
+export const INPUTS_ACTIVITY_CATEGORIES = [
+  "FERTILIZER",
+  "SEED",
+  "CROP_PROTECTION",
+  "IRRIGATION",
+  "GREENHOUSE",
+  "MACHINERY",
+  "TOOLS",
+  "SPARE_PARTS",
+] as const;
+export const INPUTS_ORIGIN_TYPES = ["DOMESTIC", "IMPORT"] as const;
+export const INPUTS_ITEM_CONDITIONS = ["NEW", "USED"] as const;
+export type InputsActivityCategory = (typeof INPUTS_ACTIVITY_CATEGORIES)[number];
+export const CAPACITY_PERIODS = ["DAY", "WEEK", "MONTH", "YEAR"] as const;
+export const SUPPLY_VISIBILITIES = ["OPEN", "DIRECT"] as const;
+export const SUPPLY_REQUEST_KINDS = ["RFP", "PRICE_INQUIRY"] as const;
+export const SUPPLY_REQUEST_STATUSES = [
+  "PENDING_ADMIN",
+  "OPEN",
+  "ORDERED",
+  "CLOSED",
+  "CANCELLED",
+  "EXPIRED",
+] as const;
+export const SUPPLY_BID_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"] as const;
+export const SUPPLY_ORDER_STATUSES = ["ACCEPTED", "COMPLETED", "CANCELLED"] as const;
+export const SUPPLY_DELIVERY_MODES = [
+  "FLEXIBLE",
+  "URGENT",
+  "WITHIN_WEEK",
+  "WITHIN_MONTH",
+  "EXACT_DATE",
+] as const;
+export const SUPPLY_PRICE_PREFERENCES = ["HAS_PRICE", "NEGOTIABLE", "AWAITING_SUPPLIER"] as const;

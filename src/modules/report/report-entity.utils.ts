@@ -2,10 +2,13 @@ import { and, eq, isNull } from "drizzle-orm";
 
 import {
   articles,
+  businessProfiles,
   classifiedListings,
   conversationMessages,
   feedItems,
+  inputsSupplyRequests,
   ownerProductRegistrations,
+  productSupplyRequests,
   users,
 } from "@/config";
 import type { REPORT_ENTITY_TYPES } from "@/config/schema/enums";
@@ -87,6 +90,30 @@ export async function assertReportEntityExists(
           .select({ id: conversationMessages.id })
           .from(conversationMessages)
           .where(and(eq(conversationMessages.id, entityId), isNull(conversationMessages.deletedAt)))
+          .limit(1);
+        return !!row;
+      }
+      case "BUSINESS": {
+        const [row] = await tx
+          .select({ id: businessProfiles.id })
+          .from(businessProfiles)
+          .where(and(eq(businessProfiles.id, entityId), isNull(businessProfiles.deletedAt)))
+          .limit(1);
+        return !!row;
+      }
+      case "PRODUCT_SUPPLY_REQUEST": {
+        const [row] = await tx
+          .select({ id: productSupplyRequests.id })
+          .from(productSupplyRequests)
+          .where(and(eq(productSupplyRequests.id, entityId), isNull(productSupplyRequests.deletedAt)))
+          .limit(1);
+        return !!row;
+      }
+      case "INPUTS_SUPPLY_REQUEST": {
+        const [row] = await tx
+          .select({ id: inputsSupplyRequests.id })
+          .from(inputsSupplyRequests)
+          .where(and(eq(inputsSupplyRequests.id, entityId), isNull(inputsSupplyRequests.deletedAt)))
           .limit(1);
         return !!row;
       }

@@ -15,6 +15,7 @@ import {
   promotionPinOrder,
   quickSaleWhere,
 } from "@modules/listing-promotion";
+import type { PromotionListingRow } from "@modules/listing-promotion/listing-promotion.utils";
 
 import { OWNER_PRODUCT_DETAIL_SELECT, OWNER_PRODUCT_LIST_SELECT } from "@modules/owner-product/owner-product.constants";
 import type {
@@ -50,8 +51,7 @@ import {
 } from "@modules/listing/listing-feed.utils";
 import { resolveCategorySubtreeIds } from "@modules/category/category-subtree.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
-import { businessServiceInstance } from "@modules/business";
-import { fetchSellerBadgesByUserIds, fetchSellerBusinessByUserIds } from "@modules/business/seller-badge.utils";
+import { fetchSellerBusinessByUserId } from "@modules/business/seller-badge.utils";
 
 export class OwnerProductService {
   constructor(
@@ -74,31 +74,21 @@ export class OwnerProductService {
       hasLocation,
       userId,
       ownerUserId,
-      businessId,
     } = query;
     const offset = page * limit;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const now = new Date();
     const ownerFilterId = userId ?? ownerUserId;
 
-    const categoryIds = categoryId
-      ? await resolveCategorySubtreeIds(this.db.instance, "OWNER_PRODUCT", categoryId)
-      : undefined;
+    const categoryIds = categoryId ? await resolveCategorySubtreeIds(this.db.instance, "OWNER_PRODUCT", categoryId) : undefined;
 
-    // Business profile / suppliers: show all products owned by the business owner.
-    // businessId-only keeps admin/business-scoped listing.
-    const businessOwnerFilter =
-      ownerFilterId != null
-        ? eq(ownerProductRegistrations.userId, ownerFilterId)
-        : businessId != null
-          ? eq(ownerProductRegistrations.businessId, businessId)
-          : undefined;
+    const ownerFilter = ownerFilterId != null ? eq(ownerProductRegistrations.userId, ownerFilterId) : undefined;
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
       ids ? inArray(ownerProductRegistrations.id, ids) : undefined,
-      businessOwnerFilter,
+      ownerFilter,
       listingSearchWhere(ownerProductRegistrations.title, search),
       listingCategoryWhere(ownerProductRegistrations.categoryId, categoryIds),
       cityId ? eq(ownerProductRegistrations.cityId, cityId) : undefined,
@@ -201,15 +191,8 @@ export class OwnerProductService {
       isNotNull(ownerProductRegistrations.longitude),
       // Candidates for map; final eligibility uses client-synced expiry/effective status.
       or(
-        inArray(ownerProductRegistrations.processStatus, [
-          "BEFORE_HARVEST",
-          "HARVESTING",
-          "READY_TO_HARVEST",
-        ]),
-        and(
-          isNull(ownerProductRegistrations.processStatus),
-          isNotNull(ownerProductRegistrations.harvestedAt),
-        ),
+        inArray(ownerProductRegistrations.processStatus, ["BEFORE_HARVEST", "HARVESTING", "READY_TO_HARVEST"]),
+        and(isNull(ownerProductRegistrations.processStatus), isNotNull(ownerProductRegistrations.harvestedAt)),
       ),
     );
 
@@ -504,7 +487,7 @@ export class OwnerProductService {
   }
 
   async listMine(userId: number, query: OwnerProductMineQuerySchemaType) {
-    const { page, limit, approvalStatus, status, businessId } = query;
+    const { page, limit, approvalStatus, status } = query;
     const offset = page * limit;
 
     const where = and(
@@ -512,7 +495,6 @@ export class OwnerProductService {
       isNull(ownerProductRegistrations.deletedAt),
       approvalStatus ? eq(ownerProductRegistrations.approvalStatus, approvalStatus) : undefined,
       status ? eq(ownerProductRegistrations.status, status) : undefined,
-      businessId != null ? eq(ownerProductRegistrations.businessId, businessId) : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([
@@ -547,23 +529,10 @@ export class OwnerProductService {
 
       const orderCode = await allocateListingOrderCode(tx, "OWNER_PRODUCT");
 
-      let businessId: number | null = null;
-      if (data.businessId != null) {
-        const business = await businessServiceInstance.getActiveSupplierBusinessForOwner(userId, data.businessId, tx);
-        if (!business) {
-          throw new AppError("کسب‌وکار انتخاب‌شده معتبر نیست یا متعلق به شما نیست.", 400);
-        }
-        businessId = business.id;
-      } else {
-        const fallback = await businessServiceInstance.getActiveSupplierBusinessForOwner(userId, undefined, tx);
-        businessId = fallback?.id ?? null;
-      }
-
       const [inserted] = await tx
         .insert(ownerProductRegistrations)
         .values({
           userId,
-          businessId,
           orderCode,
           title: data.title,
           description: data.description,
@@ -637,7 +606,7 @@ export class OwnerProductService {
         cityId,
         price: data.isNegotiable === true ? "0" : data.price !== undefined ? (toDecimalString(data.price) ?? "0") : undefined,
         weight: data.weight !== undefined ? toDecimalString(data.weight, 3) : undefined,
-        weightUnit: data.weightUnit,
+        weightUnit: data.weightUnit ?? undefined,
         isFixedPrice: data.isFixedPrice,
         isNegotiable: data.isNegotiable,
         isExchangeable: data.isExchangeable,
@@ -654,10 +623,7 @@ export class OwnerProductService {
         processStatus: data.processStatus,
         preSaleDays:
           data.processStatus !== undefined || data.preSaleDays !== undefined
-            ? preSaleDaysForStorage(
-                data.processStatus ?? existing.processStatus,
-                data.preSaleDays ?? existing.preSaleDays,
-              )
+            ? preSaleDaysForStorage(data.processStatus ?? existing.processStatus, data.preSaleDays ?? existing.preSaleDays)
             : undefined,
         approvalStatus: "PENDING" as const,
         approvalRejectReason: null,
@@ -853,16 +819,17 @@ export class OwnerProductService {
     );
   }
 
-  private async packList<T extends { id: number; cityId: number | null; categoryId?: number | null; userId?: number | null }>(
-    rows: T[],
-  ) {
+  private async packList<
+    T extends PromotionListingRow & {
+      id: number;
+      cityId: number | null;
+      categoryId?: number | null;
+      userId?: number | null;
+    },
+  >(rows: T[]) {
     const categoryIds = [...new Set(rows.map((row) => row.categoryId).filter((id): id is number => id != null))];
     const registrationIds = rows.map((row) => row.id);
-    const ownerIds = rows
-      .map((row) => row.userId)
-      .filter((id): id is number => id != null && Number.isInteger(id) && id > 0);
-
-    const [covers, labels, hasVideoSet, imageCountMap, categoryRows, sellerBadgesByUser] = await Promise.all([
+    const [covers, labels, hasVideoSet, imageCountMap, categoryRows] = await Promise.all([
       fetchOwnerProductCoverMap(this.db.instance, registrationIds),
       this.location.getLabelsByCityIds(
         this.db.instance,
@@ -876,7 +843,6 @@ export class OwnerProductService {
             .from(categories)
             .where(inArray(categories.id, categoryIds))
         : Promise.resolve([]),
-      fetchSellerBadgesByUserIds(this.db.instance, ownerIds),
     ]);
 
     const categoryNameById = new Map(categoryRows.map((row) => [row.id, row.name]));
@@ -884,7 +850,7 @@ export class OwnerProductService {
     return rows.map((row) => {
       const cover = covers.get(row.id);
       const location = row.cityId != null ? labels.get(row.cityId) : undefined;
-      const sellerBadges = row.userId != null ? (sellerBadgesByUser.get(row.userId) ?? []) : [];
+      const sellerBadges: Array<{ slug: string; label: string }> = [];
       return enrichListingPromotion({
         ...row,
         coverImage: cover?.filePath ?? null,
@@ -900,13 +866,10 @@ export class OwnerProductService {
   }
 
   private async packDetail(row: NonNullable<Awaited<ReturnType<typeof this.findRowById>>>) {
-    const [media, labels, video, sellerBusinessByUser] = await Promise.all([
+    const [media, labels, video] = await Promise.all([
       fetchOwnerProductMediaList(this.db.instance, row.id),
       this.location.getLabelsByCityIds(this.db.instance, row.cityId != null ? [row.cityId] : []),
       videoServiceInstance.getForEntity("OWNER_PRODUCT", row.id),
-      row.userId != null
-        ? fetchSellerBusinessByUserIds(this.db.instance, [row.userId])
-        : Promise.resolve(new Map()),
     ]);
 
     const location = row.cityId != null ? labels.get(row.cityId) : undefined;
@@ -919,22 +882,10 @@ export class OwnerProductService {
       sellerResponseStatus?: string | null;
     };
 
-    const {
-      ownerFirstName,
-      ownerLastName,
-      ownerAvatar,
-      ownerIsVerified,
-      ownerPhone,
-      sellerResponseStatus,
-      ...rest
-    } = ownerRow;
-    const sellerBusiness = rest.userId != null ? (sellerBusinessByUser.get(rest.userId) ?? null) : null;
+    const { ownerFirstName, ownerLastName, ownerAvatar, ownerIsVerified, ownerPhone, sellerResponseStatus, ...rest } = ownerRow;
+    const sellerBusiness = await fetchSellerBusinessByUserId(this.db.instance, rest.userId);
     const sellerBadges = sellerBusiness?.badges ?? [];
-    const ownerContactPhone = resolveListingContactPhone(
-      rest.phone,
-      ownerPhone,
-      sellerBusiness?.contactPhone,
-    );
+    const ownerContactPhone = resolveListingContactPhone(rest.phone, ownerPhone);
 
     return {
       ...rest,

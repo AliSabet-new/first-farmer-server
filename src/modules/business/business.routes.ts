@@ -2,132 +2,70 @@ import { Router } from "express";
 
 import { authMiddlewareInstance, validate } from "@/core";
 
+import { businessControllerInstance } from "@modules/business/business.controller";
 import {
-  businessControllerInstance,
-  businessProfileMediaUpload,
-  supplierTrustUpload,
-} from "@modules/business/business.controller";
-import {
-  businessCoworkerAvatarUpload,
-  businessCoworkerControllerInstance,
-} from "@modules/business-coworker/business-coworker.controller";
-import {
-  BusinessCoworkerBusinessIdParamSchema,
-  BusinessCoworkerIdParamSchema,
-  CreateBusinessCoworkerSchema,
-  UpdateBusinessCoworkerSchema,
-} from "@modules/business-coworker/business-coworker.dto";
-import {
-  BusinessIdParamSchema,
-  BusinessPublicListQuerySchema,
+  BusinessApplicationIdParamSchema,
+  BusinessMineQuerySchema,
   BusinessSlugParamSchema,
-  CreateBusinessReviewSchema,
-  UpdateMyBusinessSchema,
+  CreateBusinessApplicationSchema,
+  PatchBusinessChildSchema,
+  PatchMyBusinessSchema,
+  PublicSupplierQuerySchema,
+  SubmitBusinessApplicationSchema,
+  UpdateBusinessApplicationSchema,
 } from "@modules/business/business.dto";
 import {
-  CreateFeaturedTrustRequestSchema,
-  CreateIdentityTrustVerificationSchema,
-  CreateSpecialtyTrustVerificationSchema,
-} from "@modules/business/supplier-trust.dto";
+  businessApplicationMediaUpload,
+  hydrateBusinessApplicationBody,
+} from "@modules/business/business-application-upload";
+import { createOwnerInboxRoutes, createOwnerListingRoutes } from "@modules/supply/supply.routes";
 
-const router = Router();
-
-router.get("/me", authMiddlewareInstance.authenticate, businessControllerInstance.getMine);
-router.get(
-  "/me/:id",
-  authMiddlewareInstance.authenticate,
-  validate({ params: BusinessIdParamSchema }),
-  businessControllerInstance.getMineById,
+const applicationRouter = Router();
+applicationRouter.use(authMiddlewareInstance.authenticate);
+applicationRouter.get("/mine", validate({ query: BusinessMineQuerySchema }), businessControllerInstance.listMineApplications);
+applicationRouter.post(
+  "/",
+  businessApplicationMediaUpload,
+  hydrateBusinessApplicationBody,
+  validate({ body: CreateBusinessApplicationSchema }),
+  businessControllerInstance.createApplication,
 );
-router.patch(
-  "/me/:id",
-  authMiddlewareInstance.authenticate,
-  businessProfileMediaUpload,
-  validate({ params: BusinessIdParamSchema, body: UpdateMyBusinessSchema }),
-  businessControllerInstance.updateMineById,
+applicationRouter.get("/:id", validate({ params: BusinessApplicationIdParamSchema }), businessControllerInstance.getApplication);
+applicationRouter.patch(
+  "/:id",
+  businessApplicationMediaUpload,
+  hydrateBusinessApplicationBody,
+  validate({ params: BusinessApplicationIdParamSchema, body: UpdateBusinessApplicationSchema }),
+  businessControllerInstance.updateApplication,
 );
-
-router.get(
-  "/me/:id/trust",
-  authMiddlewareInstance.authenticate,
-  validate({ params: BusinessIdParamSchema }),
-  businessControllerInstance.getTrustSummary,
-);
-router.get(
-  "/me/:id/trust-verification",
-  authMiddlewareInstance.authenticate,
-  validate({ params: BusinessIdParamSchema }),
-  businessControllerInstance.getTrustVerification,
-);
-router.post(
-  "/me/:id/specialty-verification",
-  authMiddlewareInstance.authenticate,
-  validate({ params: BusinessIdParamSchema }),
-  supplierTrustUpload,
-  validate({ body: CreateSpecialtyTrustVerificationSchema }),
-  businessControllerInstance.createSpecialtyVerification,
-);
-router.post(
-  "/me/:id/trust-verification",
-  authMiddlewareInstance.authenticate,
-  validate({ params: BusinessIdParamSchema }),
-  supplierTrustUpload,
-  validate({ body: CreateIdentityTrustVerificationSchema }),
-  businessControllerInstance.createTrustVerification,
-);
-router.post(
-  "/me/:id/featured-request",
-  authMiddlewareInstance.authenticate,
-  validate({ params: BusinessIdParamSchema, body: CreateFeaturedTrustRequestSchema }),
-  businessControllerInstance.createFeaturedRequest,
+applicationRouter.post(
+  "/:id/submit",
+  validate({ params: BusinessApplicationIdParamSchema, body: SubmitBusinessApplicationSchema }),
+  businessControllerInstance.submitApplication,
 );
 
-router.get("/:id/reviews", validate({ params: BusinessIdParamSchema }), businessControllerInstance.listReviews);
-router.post(
-  "/:id/reviews",
-  authMiddlewareInstance.authenticate,
-  validate({ params: BusinessIdParamSchema, body: CreateBusinessReviewSchema }),
-  businessControllerInstance.createReview,
-);
+const meRouter = Router();
+meRouter.use("/product/listings", createOwnerListingRoutes("PRODUCT"));
+meRouter.use("/inputs/listings", createOwnerListingRoutes("INPUTS"));
+meRouter.use("/product/requests", createOwnerInboxRoutes("PRODUCT"));
+meRouter.use("/inputs/requests", createOwnerInboxRoutes("INPUTS"));
+meRouter.use(authMiddlewareInstance.authenticate);
+meRouter.get("/", businessControllerInstance.getMine);
+meRouter.patch("/", validate({ body: PatchMyBusinessSchema }), businessControllerInstance.patchMine);
+meRouter.patch("/product", validate({ body: PatchBusinessChildSchema }), businessControllerInstance.patchProductChild);
+meRouter.patch("/inputs", validate({ body: PatchBusinessChildSchema }), businessControllerInstance.patchInputsChild);
 
-router.get(
-  "/:id/coworkers",
-  validate({ params: BusinessCoworkerBusinessIdParamSchema }),
-  businessCoworkerControllerInstance.listPublic,
-);
-router.get(
-  "/me/:id/coworkers",
-  authMiddlewareInstance.authenticate,
-  validate({ params: BusinessCoworkerBusinessIdParamSchema }),
-  businessCoworkerControllerInstance.listMine,
-);
-router.post(
-  "/me/:id/coworkers",
-  authMiddlewareInstance.authenticate,
-  businessCoworkerAvatarUpload,
-  validate({ params: BusinessCoworkerBusinessIdParamSchema, body: CreateBusinessCoworkerSchema }),
-  businessCoworkerControllerInstance.create,
-);
-router.patch(
-  "/me/:id/coworkers/:coworkerId",
-  authMiddlewareInstance.authenticate,
-  businessCoworkerAvatarUpload,
-  validate({ params: BusinessCoworkerIdParamSchema, body: UpdateBusinessCoworkerSchema }),
-  businessCoworkerControllerInstance.update,
-);
-router.delete(
-  "/me/:id/coworkers/:coworkerId",
-  authMiddlewareInstance.authenticate,
-  validate({ params: BusinessCoworkerIdParamSchema }),
-  businessCoworkerControllerInstance.remove,
-);
+const supplierRouter = Router();
+supplierRouter.get("/", validate({ query: PublicSupplierQuerySchema }), businessControllerInstance.listSuppliers);
+supplierRouter.get("/:slug", validate({ params: BusinessSlugParamSchema }), businessControllerInstance.getSupplier);
 
-router.get("/", validate({ query: BusinessPublicListQuerySchema }), businessControllerInstance.listPublic);
-router.get(
-  "/:slug",
-  authMiddlewareInstance.optionalAuth,
-  validate({ params: BusinessSlugParamSchema }),
-  businessControllerInstance.getPublicBySlug,
-);
+const inputsPublicRouter = Router();
+inputsPublicRouter.get("/", validate({ query: PublicSupplierQuerySchema }), businessControllerInstance.listInputs);
+inputsPublicRouter.get("/:slug", validate({ params: BusinessSlugParamSchema }), businessControllerInstance.getInputsBusiness);
 
-export { router as businessRoutes };
+export {
+  applicationRouter as businessApplicationRoutes,
+  meRouter as myBusinessRoutes,
+  supplierRouter as supplierRoutes,
+  inputsPublicRouter as inputsPublicRoutes,
+};

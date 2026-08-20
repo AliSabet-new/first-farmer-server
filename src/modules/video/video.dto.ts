@@ -17,7 +17,7 @@ export const InitVideoUploadSchema = z.object({
     .refine((value) => value.startsWith(VIDEO_MIME_PREFIX), "فقط فایل ویدیویی مجاز است."),
   size: z.coerce.number().int().positive().max(MAX_VIDEO_BYTES),
   title: z.string().trim().max(255).optional(),
-  /** Arvan VOD channel bucket: general (also supplier apply/profile for now), classified ads, or owner products. */
+  /** Arvan VOD channel bucket: general, classified ads, or owner products. */
   channel: z.enum(VIDEO_UPLOAD_CHANNELS).default("general"),
 });
 export type InitVideoUploadSchemaType = z.infer<typeof InitVideoUploadSchema>;

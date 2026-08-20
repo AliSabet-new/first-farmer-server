@@ -38,17 +38,7 @@ import {
   ANALYTICS_PLATFORMS,
   TRACKABLE_ENTITY_TYPES,
   TRACK_EVENT_TYPES,
-  EQUIPMENT_SERVICE_QUOTE_STATUSES,
-  EQUIPMENT_SERVICE_REQUEST_STATUSES,
-  EQUIPMENT_SERVICE_ORDER_STATUSES,
   EQUIPMENT_TYPE_KINDS,
-  EQUIPMENT_OFFERING_KINDS,
-  EQUIPMENT_OFFERING_MODES,
-  EQUIPMENT_OFFERING_STATUSES,
-  EQUIPMENT_PRICING_BASES,
-  EQUIPMENT_REQUEST_VISIBILITIES,
-  EQUIPMENT_REQUEST_MODES,
-  DRONE_OPERATION_TYPES,
   FEED_FORMATS,
   FOLLOW_STATUSES,
   LINK_TARGET_TYPES,
@@ -81,29 +71,23 @@ import {
   USER_RESPONSE_STATUSES,
   VIDEO_ENTITY_TYPES,
   VIDEO_STATUSES,
-  BUSINESS_PROFILE_STATUSES,
-  BUSINESS_KINDS,
-  SUPPLIER_APPLICATION_STATUSES,
-  SUPPLIER_APPLICATION_CATEGORIES,
-  SUPPLIER_ROLES,
-  SUPPLIER_ACTIVITY_SCOPES,
-  INPUTS_SUPPLIER_CATEGORIES,
-  INPUTS_SUPPLIER_ROLES,
-  SUPPLIER_CAPACITY_PERIODS,
-  SUPPLIER_PRODUCT_STATUSES,
-  SUPPLIER_TRUST_VERIFICATION_STATUSES,
-  SUPPLIER_TRUST_VERIFICATION_KINDS,
-  SUPPLIER_SPECIALTY_REVIEW_STATUSES,
-  PRODUCT_OFFER_STATUSES,
-  MARKETPLACE_REQUEST_KINDS,
-  MARKETPLACE_REQUEST_VISIBILITIES,
-  MARKETPLACE_REQUEST_STATUSES,
-  MARKETPLACE_REQUEST_DELIVERY_MODES,
-  MARKETPLACE_REQUEST_PRICE_PREFERENCES,
-  MARKETPLACE_PROPOSAL_STATUSES,
-  MARKETPLACE_ORDER_STATUSES,
   OWNER_PRODUCT_PROCESS_STATUSES,
   OWNER_PRODUCT_WEIGHT_UNITS,
+  BUSINESS_KINDS,
+  BUSINESS_APPLICATION_STATUSES,
+  BUSINESS_PROFILE_STATUSES,
+  BUSINESS_CHILD_STATUSES,
+  CAPACITY_PERIODS,
+  SUPPLY_VISIBILITIES,
+  SUPPLY_REQUEST_KINDS,
+  SUPPLY_REQUEST_STATUSES,
+  SUPPLY_BID_STATUSES,
+  SUPPLY_ORDER_STATUSES,
+  SUPPLY_DELIVERY_MODES,
+  SUPPLY_PRICE_PREFERENCES,
+  INPUTS_ACTIVITY_CATEGORIES,
+  INPUTS_ORIGIN_TYPES,
+  INPUTS_ITEM_CONDITIONS,
 } from "@/config/schema/enums";
 import {
   bigPk,
@@ -341,7 +325,6 @@ export const ownerProductRegistrations = mysqlTable(
     description: text("description"),
     phone: varchar("phone", { length: 20 }),
     orderCode: varchar("order_code", { length: 12 }).notNull(),
-    businessId: bigint("business_id", { mode: "number", unsigned: true }),
     price: decimal("price", { precision: 18, scale: 2 }).notNull().default("0"),
     weight: decimal("weight", { precision: 12, scale: 3 }),
     weightUnit: mysqlEnum("weight_unit", OWNER_PRODUCT_WEIGHT_UNITS).notNull().default("KG"),
@@ -375,7 +358,6 @@ export const ownerProductRegistrations = mysqlTable(
   (t) => [
     index("ix_opr_user_id").on(t.userId),
     index("ix_opr_city_id").on(t.cityId),
-    index("ix_opr_business_id").on(t.businessId),
     index("ix_opr_published_at").on(t.publishedAt),
     ...publishableFeedIndexes("owner_product_registrations", t),
     index("ix_opr_category_feed").on(t.categoryId, t.status, t.approvalStatus),
@@ -432,149 +414,7 @@ export const listingReviews = mysqlTable(
   ],
 );
 
-/* equipment */
-export const equipmentTypes = mysqlTable(
-  "equipment_types",
-  {
-    id: intPk(),
-    kind: mysqlEnum("kind", EQUIPMENT_TYPE_KINDS).notNull(),
-    name: varchar("name", { length: 100 }).notNull(),
-    slug: varchar("slug", { length: 100 }).notNull(),
-    categoryId: int("category_id", { unsigned: true }).references(() => categories.id, {
-      onDelete: "set null",
-      onUpdate: "cascade",
-    }),
-    sortOrder: int("sort_order").notNull().default(0),
-    isActive: boolean("is_active").notNull().default(true),
-    ...timestamps(),
-  },
-  (t) => [uniqueIndex("uk_equipment_types_slug").on(t.slug)],
-);
-
-export const equipmentServiceRequests = mysqlTable(
-  "equipment_service_requests",
-  {
-    id: bigPk(),
-    userId: bigint("user_id", { mode: "number", unsigned: true })
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    equipmentTypeId: int("equipment_type_id", { unsigned: true }),
-    equipmentKind: mysqlEnum("equipment_kind", EQUIPMENT_OFFERING_KINDS).notNull().default("DRONE"),
-    visibility: mysqlEnum("visibility", EQUIPMENT_REQUEST_VISIBILITIES).notNull().default("OPEN_BID"),
-    mode: mysqlEnum("mode", EQUIPMENT_REQUEST_MODES).notNull().default("SERVICE"),
-    targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }),
-    targetOfferingId: bigint("target_offering_id", { mode: "number", unsigned: true }),
-    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
-      onDelete: "set null",
-      onUpdate: "cascade",
-    }),
-    cityId: int("city_id", { unsigned: true }).references(() => cities.id, { onDelete: "set null", onUpdate: "cascade" }),
-    title: varchar("title", { length: 255 }).notNull(),
-    description: text("description"),
-    latitude: decimal("latitude", { precision: 10, scale: 7 }),
-    longitude: decimal("longitude", { precision: 10, scale: 7 }),
-    radiusKm: decimal("radius_km", { precision: 8, scale: 2 }),
-    acreageHectares: decimal("acreage_hectares", { precision: 12, scale: 2 }),
-    crop: varchar("crop", { length: 120 }),
-    operationType: mysqlEnum("operation_type", DRONE_OPERATION_TYPES),
-    rentalDays: int("rental_days", { unsigned: true }),
-    requiresOperator: boolean("requires_operator").notNull().default(true),
-    neededFrom: date("needed_from"),
-    neededTo: date("needed_to"),
-    status: mysqlEnum("status", EQUIPMENT_SERVICE_REQUEST_STATUSES).notNull().default("OPEN"),
-    ...timestamps(),
-  },
-  (t) => [
-    index("ix_esr_user_id").on(t.userId),
-    index("ix_esr_status").on(t.status),
-    index("ix_esr_kind_status").on(t.equipmentKind, t.status),
-    index("ix_esr_target_business").on(t.targetBusinessId),
-    index("ix_esr_coords").on(t.latitude, t.longitude),
-    // Auto-generated name exceeds MySQL's 64-char identifier limit.
-    foreignKey({
-      columns: [t.equipmentTypeId],
-      foreignColumns: [equipmentTypes.id],
-      name: "fk_esr_equipment_type",
-    }).onUpdate("cascade"),
-  ],
-);
-
-export const equipmentServiceQuotes = mysqlTable(
-  "equipment_service_quotes",
-  {
-    id: bigPk(),
-    requestId: bigint("request_id", { mode: "number", unsigned: true }).notNull(),
-    providerUserId: bigint("provider_user_id", { mode: "number", unsigned: true })
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    businessId: bigint("business_id", { mode: "number", unsigned: true }),
-    offeringId: bigint("offering_id", { mode: "number", unsigned: true }),
-    quotedPrice: decimal("quoted_price", { precision: 15, scale: 2 }).notNull(),
-    message: varchar("message", { length: 500 }),
-    status: mysqlEnum("status", EQUIPMENT_SERVICE_QUOTE_STATUSES).notNull().default("PENDING"),
-    ...timestamps(),
-  },
-  (t) => [
-    index("ix_esq_request_id").on(t.requestId),
-    index("ix_esq_provider_user_id").on(t.providerUserId),
-    index("ix_esq_business_id").on(t.businessId),
-    // Auto-generated name exceeds MySQL's 64-char identifier limit.
-    foreignKey({
-      columns: [t.requestId],
-      foreignColumns: [equipmentServiceRequests.id],
-      name: "fk_esq_request",
-    })
-      .onDelete("cascade")
-      .onUpdate("cascade"),
-  ],
-);
-
-export const equipmentServiceOrders = mysqlTable(
-  "equipment_service_orders",
-  {
-    id: bigPk(),
-    requestId: bigint("request_id", { mode: "number", unsigned: true }).notNull(),
-    quoteId: bigint("quote_id", { mode: "number", unsigned: true }).notNull(),
-    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
-    requesterUserId: bigint("requester_user_id", { mode: "number", unsigned: true })
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    providerUserId: bigint("provider_user_id", { mode: "number", unsigned: true })
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    agreedPrice: decimal("agreed_price", { precision: 15, scale: 2 }).notNull(),
-    status: mysqlEnum("status", EQUIPMENT_SERVICE_ORDER_STATUSES).notNull().default("PENDING"),
-    ...timestamps(),
-  },
-  (t) => [
-    uniqueIndex("uk_eso_request").on(t.requestId),
-    uniqueIndex("uk_eso_quote").on(t.quoteId),
-    index("ix_eso_business").on(t.businessId, t.status),
-    index("ix_eso_requester").on(t.requesterUserId, t.status),
-    index("ix_eso_provider").on(t.providerUserId, t.status),
-    foreignKey({
-      columns: [t.requestId],
-      foreignColumns: [equipmentServiceRequests.id],
-      name: "fk_eso_request",
-    })
-      .onDelete("restrict")
-      .onUpdate("cascade"),
-    foreignKey({
-      columns: [t.quoteId],
-      foreignColumns: [equipmentServiceQuotes.id],
-      name: "fk_eso_quote",
-    })
-      .onDelete("restrict")
-      .onUpdate("cascade"),
-    foreignKey({
-      columns: [t.businessId],
-      foreignColumns: [businessProfiles.id],
-      name: "fk_eso_business",
-    })
-      .onDelete("restrict")
-      .onUpdate("cascade"),
-  ],
-);
+/* classified listing equipment specs (sale/rental ads — not the removed drone/combine marketplace) */
 
 export const listingEquipmentProfiles = mysqlTable(
   "listing_equipment_profiles",
@@ -1625,92 +1465,7 @@ export const auditLogs = mysqlTable(
   ],
 );
 
-/* ─── Business / supplier marketplace ─────────────────────────────────────── */
-
-export const businessTypes = mysqlTable(
-  "business_types",
-  {
-    id: intPk(),
-    slug: varchar("slug", { length: 64 }).notNull(),
-    name: varchar("name", { length: 100 }).notNull(),
-    description: text("description"),
-    isActive: boolean("is_active").notNull().default(true),
-    sortOrder: int("sort_order").notNull().default(0),
-    createdAt: createdAtCol(),
-    updatedAt: updatedAtCol(),
-  },
-  (t) => [uniqueIndex("uk_business_types_slug").on(t.slug), index("ix_business_types_active").on(t.isActive, t.sortOrder)],
-);
-
-export const supplierApplications = mysqlTable(
-  "supplier_applications",
-  {
-    id: bigPk(),
-    userId: bigint("user_id", { mode: "number", unsigned: true })
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    status: mysqlEnum("status", SUPPLIER_APPLICATION_STATUSES).notNull().default("PENDING"),
-    applicationCategory: mysqlEnum("application_category", SUPPLIER_APPLICATION_CATEGORIES).notNull().default("SUPPLIER"),
-    displayName: varchar("display_name", { length: 200 }).notNull(),
-    description: text("description"),
-    contactPhone: varchar("contact_phone", { length: 20 }).notNull(),
-    contactEmail: varchar("contact_email", { length: 255 }),
-    websiteUrl: varchar("website_url", { length: 512 }),
-    instagramUrl: varchar("instagram_url", { length: 512 }),
-    telegramUrl: varchar("telegram_url", { length: 512 }),
-    whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
-    addressLine: varchar("address_line", { length: 500 }),
-    latitude: decimal("latitude", { precision: 10, scale: 7 }),
-    longitude: decimal("longitude", { precision: 10, scale: 7 }),
-    serviceRadiusKm: decimal("service_radius_km", { precision: 8, scale: 2 }),
-    operatingHours: text("operating_hours"),
-    offeredServices: json("offered_services").$type<string[]>().default([]),
-    yearsOfExperience: int("years_of_experience", { unsigned: true }),
-    licensesNotes: text("licenses_notes"),
-    insuranceNotes: text("insurance_notes"),
-    equipmentCapabilities: json("equipment_capabilities").$type<Array<(typeof EQUIPMENT_OFFERING_KINDS)[number]>>().default([]),
-    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
-      onDelete: "set null",
-      onUpdate: "cascade",
-    }),
-    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
-      onDelete: "set null",
-      onUpdate: "cascade",
-    }),
-    coverageNotes: text("coverage_notes"),
-    coverageProvinceIds: json("coverage_province_ids").$type<number[]>().default([]),
-    coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
-    coverageExport: boolean("coverage_export").notNull().default(false),
-    interestTags: json("interest_tags").$type<string[]>().default([]),
-    supplierRoles: json("supplier_roles").$type<Array<(typeof SUPPLIER_ROLES)[number]>>().default([]),
-    activityScopes: json("activity_scopes").$type<Array<(typeof SUPPLIER_ACTIVITY_SCOPES)[number]>>().default([]),
-    /** Kind-specific fields for non-SUPPLIER application categories. */
-    kindPayload: json("kind_payload").$type<Record<string, unknown>>().default({}),
-    documents: json("documents")
-      .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number }>>()
-      .notNull()
-      .default([]),
-    logoPath: varchar("logo_path", { length: 512 }),
-    coverPath: varchar("cover_path", { length: 512 }),
-    galleryPaths: json("gallery_paths").$type<string[]>().default([]),
-    termsAcceptedAt: timestamp("terms_accepted_at", { fsp: 3, mode: "date" }),
-    rejectReason: text("reject_reason"),
-    reviewedBy: bigint("reviewed_by", { mode: "number", unsigned: true }).references(() => users.id, {
-      onDelete: "set null",
-      onUpdate: "cascade",
-    }),
-    reviewedAt: timestamp("reviewed_at", { fsp: 3, mode: "date" }),
-    businessProfileId: bigint("business_profile_id", { mode: "number", unsigned: true }),
-    ...timestamps(),
-  },
-  (t) => [
-    index("ix_supplier_apps_user_id").on(t.userId),
-    index("ix_supplier_apps_status").on(t.status, t.createdAt),
-    index("ix_supplier_apps_city").on(t.cityId),
-    index("ix_supplier_apps_user_category_status").on(t.userId, t.applicationCategory, t.status),
-  ],
-);
-
+/* business platform — thin parent + isolated PRODUCT / INPUTS stacks */
 export const businessProfiles = mysqlTable(
   "business_profiles",
   {
@@ -1720,27 +1475,15 @@ export const businessProfiles = mysqlTable(
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
     name: varchar("name", { length: 200 }).notNull(),
     slug: varchar("slug", { length: 220 }).notNull(),
-    kind: mysqlEnum("kind", BUSINESS_KINDS).notNull().default("SUPPLIER"),
     description: text("description"),
     logoPath: varchar("logo_path", { length: 512 }),
     coverPath: varchar("cover_path", { length: 512 }),
+    galleryPaths: json("gallery_paths").$type<string[]>().notNull().default([]),
     contactPhone: varchar("contact_phone", { length: 20 }),
-    contactEmail: varchar("contact_email", { length: 255 }),
+    whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
     websiteUrl: varchar("website_url", { length: 512 }),
     instagramUrl: varchar("instagram_url", { length: 512 }),
     telegramUrl: varchar("telegram_url", { length: 512 }),
-    whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
-    addressLine: varchar("address_line", { length: 500 }),
-    latitude: decimal("latitude", { precision: 10, scale: 7 }),
-    longitude: decimal("longitude", { precision: 10, scale: 7 }),
-    serviceRadiusKm: decimal("service_radius_km", { precision: 8, scale: 2 }),
-    operatingHours: text("operating_hours"),
-    offeredServices: json("offered_services").$type<string[]>().default([]),
-    yearsOfExperience: int("years_of_experience", { unsigned: true }),
-    licensesNotes: text("licenses_notes"),
-    insuranceNotes: text("insurance_notes"),
-    equipmentCapabilities: json("equipment_capabilities").$type<Array<(typeof EQUIPMENT_OFFERING_KINDS)[number]>>().default([]),
-    galleryPaths: json("gallery_paths").$type<string[]>().default([]),
     provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
       onDelete: "set null",
       onUpdate: "cascade",
@@ -1749,450 +1492,266 @@ export const businessProfiles = mysqlTable(
       onDelete: "set null",
       onUpdate: "cascade",
     }),
-    coverageNotes: text("coverage_notes"),
+    latitude: decimal("latitude", { precision: 10, scale: 7 }),
+    longitude: decimal("longitude", { precision: 10, scale: 7 }),
+    address: varchar("address", { length: 500 }),
     status: mysqlEnum("status", BUSINESS_PROFILE_STATUSES).notNull().default("ACTIVE"),
-    trustLevel: tinyint("trust_level", { unsigned: true }).notNull().default(1),
-    sourceApplicationId: bigint("source_application_id", { mode: "number", unsigned: true }),
-    promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
-    promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
-    promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
-    /** Last meaningful supplier activity (catalog, quote, profile update). */
-    lastActiveAt: timestamp("last_active_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
   (t) => [
-    index("ix_business_profiles_owner").on(t.ownerUserId),
     uniqueIndex("uk_business_profiles_slug").on(t.slug),
-    uniqueIndex("uk_business_profiles_source_app").on(t.sourceApplicationId),
+    uniqueIndex("uk_business_profiles_active_owner").on(t.ownerUserId),
+    index("ix_business_profiles_owner").on(t.ownerUserId, t.deletedAt),
     index("ix_business_profiles_status").on(t.status, t.deletedAt),
-    index("ix_business_profiles_kind_status").on(t.kind, t.status, t.deletedAt),
     index("ix_business_profiles_city").on(t.cityId),
-    index("ix_business_profiles_coords").on(t.latitude, t.longitude),
-    index("ix_business_profiles_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
-    index("ix_business_profiles_last_active").on(t.status, t.lastActiveAt),
-    foreignKey({
-      columns: [t.sourceApplicationId],
-      foreignColumns: [supplierApplications.id],
-      name: "fk_bp_source_app",
-    })
-      .onDelete("set null")
-      .onUpdate("cascade"),
   ],
 );
 
-/** Co-worker farmers / partners listed by a supplier business. */
-export const businessCoworkers = mysqlTable(
-  "business_coworkers",
+export const businessApplications = mysqlTable(
+  "business_applications",
   {
     id: bigPk(),
-    businessId: bigint("business_id", { mode: "number", unsigned: true })
-      .notNull()
-      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    name: varchar("name", { length: 200 }).notNull(),
-    phone: varchar("phone", { length: 20 }),
-    specialty: varchar("specialty", { length: 500 }),
-    description: text("description"),
-    avatarPath: varchar("avatar_path", { length: 512 }),
-    displayOrder: smallint("display_order", { unsigned: true }).notNull().default(0),
-    ...timestamps(),
-  },
-  (t) => [index("ix_business_coworkers_business").on(t.businessId, t.displayOrder)],
-);
-
-/** User → business store follows (separate from personal user→user follows). */
-export const businessFollows = mysqlTable(
-  "business_follows",
-  {
-    id: bigPk(),
-    followerId: bigint("follower_id", { mode: "number", unsigned: true })
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    businessId: bigint("business_id", { mode: "number", unsigned: true })
-      .notNull()
-      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    status: mysqlEnum("status", FOLLOW_STATUSES).notNull().default("FOLLOWING"),
-    createdAt: createdAtCol(),
-    updatedAt: updatedAtCol(),
-  },
-  (t) => [
-    uniqueIndex("uk_business_follows_follower_business").on(t.followerId, t.businessId),
-    index("ix_business_follows_business").on(t.businessId, t.status),
-    index("ix_business_follows_follower").on(t.followerId, t.status),
-  ],
-);
-
-/** Product-supplier–only fields (1:1 with business_profiles where kind = SUPPLIER). */
-export const businessSupplierProfiles = mysqlTable("business_supplier_profiles", {
-  businessId: bigint("business_id", { mode: "number", unsigned: true })
-    .primaryKey()
-    .notNull()
-    .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
-  coverageNotes: text("coverage_notes"),
-  coverageProvinceIds: json("coverage_province_ids").$type<number[]>().default([]),
-  coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
-  coverageExport: boolean("coverage_export").notNull().default(false),
-  interestTags: json("interest_tags").$type<string[]>().notNull().default([]),
-  offeredServices: json("offered_services").$type<string[]>().notNull().default([]),
-  yearsOfExperience: int("years_of_experience", { unsigned: true }),
-  supplierRoles: json("supplier_roles").$type<Array<(typeof SUPPLIER_ROLES)[number]>>().default([]),
-  activityScopes: json("activity_scopes").$type<Array<(typeof SUPPLIER_ACTIVITY_SCOPES)[number]>>().default([]),
-  whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
-  specialtyProfile: json("specialty_profile").$type<Record<string, unknown> | null>(),
-  specialtyDocuments: json("specialty_documents")
-    .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number; kind?: string }>>()
-    .default([]),
-  specialtyCompletedAt: timestamp("specialty_completed_at", { fsp: 3, mode: "date" }),
-  specialtyReviewStatus: mysqlEnum("specialty_review_status", SUPPLIER_SPECIALTY_REVIEW_STATUSES).notNull().default("NONE"),
-  specialtyRejectReason: text("specialty_reject_reason"),
-  createdAt: createdAtCol(),
-  updatedAt: updatedAtCol(),
-});
-
-/**
- * Trust upgrade requests:
- * SPECIALTY → target 2 (green), IDENTITY → target 3 (blue), FEATURED → target 4 (gold nomination)
- */
-export const supplierTrustVerifications = mysqlTable(
-  "supplier_trust_verifications",
-  {
-    id: bigPk(),
-    businessId: bigint("business_id", { mode: "number", unsigned: true })
-      .notNull()
-      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
     userId: bigint("user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    status: mysqlEnum("status", SUPPLIER_TRUST_VERIFICATION_STATUSES).notNull().default("PENDING"),
-    kind: mysqlEnum("kind", SUPPLIER_TRUST_VERIFICATION_KINDS).notNull().default("IDENTITY"),
-    targetLevel: tinyint("target_level", { unsigned: true }).notNull().default(3),
-    nationalId: varchar("national_id", { length: 10 }),
-    payload: json("payload").$type<Record<string, unknown> | null>(),
-    documents: json("documents")
-      .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number; kind?: string }>>()
-      .notNull()
-      .default([]),
-    videoPath: varchar("video_path", { length: 512 }),
+    kind: mysqlEnum("kind", BUSINESS_KINDS).notNull(),
+    status: mysqlEnum("status", BUSINESS_APPLICATION_STATUSES).notNull().default("DRAFT"),
+    displayName: varchar("display_name", { length: 200 }).notNull(),
+    description: text("description"),
+    contactPhone: varchar("contact_phone", { length: 20 }).notNull(),
+    whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
+    websiteUrl: varchar("website_url", { length: 512 }),
+    instagramUrl: varchar("instagram_url", { length: 512 }),
+    telegramUrl: varchar("telegram_url", { length: 512 }),
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    latitude: decimal("latitude", { precision: 10, scale: 7 }),
+    longitude: decimal("longitude", { precision: 10, scale: 7 }),
+    address: varchar("address", { length: 500 }),
+    logoPath: varchar("logo_path", { length: 512 }),
+    coverPath: varchar("cover_path", { length: 512 }),
+    galleryPaths: json("gallery_paths").$type<string[]>().notNull().default([]),
+    videoPublicId: char("video_public_id", { length: 36 }),
+    kindPayload: json("kind_payload").$type<Record<string, unknown>>().notNull(),
+    termsAcceptedAt: timestamp("terms_accepted_at", { fsp: 3, mode: "date" }),
     rejectReason: text("reject_reason"),
     reviewedBy: bigint("reviewed_by", { mode: "number", unsigned: true }).references(() => users.id, {
       onDelete: "set null",
       onUpdate: "cascade",
     }),
     reviewedAt: timestamp("reviewed_at", { fsp: 3, mode: "date" }),
-    createdAt: createdAtCol(),
-    updatedAt: updatedAtCol(),
-  },
-  (t) => [
-    index("ix_stv_business").on(t.businessId),
-    index("ix_stv_user_status").on(t.userId, t.status),
-    index("ix_stv_status_created").on(t.status, t.createdAt),
-    index("ix_stv_kind_status").on(t.kind, t.status),
-  ],
-);
-
-/** Drone-operator–only fields (1:1 where kind = DRONE). */
-export const businessDroneProfiles = mysqlTable("business_drone_profiles", {
-  businessId: bigint("business_id", { mode: "number", unsigned: true })
-    .primaryKey()
-    .notNull()
-    .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
-  licensesNotes: text("licenses_notes"),
-  insuranceNotes: text("insurance_notes"),
-  offeredServices: json("offered_services").$type<string[]>().notNull().default([]),
-  yearsOfExperience: int("years_of_experience", { unsigned: true }),
-  defaultServiceRadiusKm: decimal("default_service_radius_km", { precision: 8, scale: 2 }),
-  createdAt: createdAtCol(),
-  updatedAt: updatedAtCol(),
-});
-
-/** Combine-operator–only fields (1:1 where kind = COMBINE). */
-export const businessCombineProfiles = mysqlTable("business_combine_profiles", {
-  businessId: bigint("business_id", { mode: "number", unsigned: true })
-    .primaryKey()
-    .notNull()
-    .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
-  licensesNotes: text("licenses_notes"),
-  insuranceNotes: text("insurance_notes"),
-  offeredServices: json("offered_services").$type<string[]>().notNull().default([]),
-  yearsOfExperience: int("years_of_experience", { unsigned: true }),
-  defaultServiceRadiusKm: decimal("default_service_radius_km", { precision: 8, scale: 2 }),
-  supportedCrops: json("supported_crops").$type<string[]>().notNull().default([]),
-  createdAt: createdAtCol(),
-  updatedAt: updatedAtCol(),
-});
-
-/** Inputs-supplier–only fields (1:1 with business_profiles where kind = INPUTS). */
-export const businessInputsProfiles = mysqlTable("business_inputs_profiles", {
-  businessId: bigint("business_id", { mode: "number", unsigned: true })
-    .primaryKey()
-    .notNull()
-    .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
-  coverageNotes: text("coverage_notes"),
-  coverageProvinceIds: json("coverage_province_ids").$type<number[]>().default([]),
-  coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
-  coverageExport: boolean("coverage_export").notNull().default(false),
-  interestTags: json("interest_tags").$type<string[]>().notNull().default([]),
-  offeredServices: json("offered_services").$type<string[]>().notNull().default([]),
-  yearsOfExperience: int("years_of_experience", { unsigned: true }),
-  inputsCategories: json("inputs_categories")
-    .$type<Array<(typeof INPUTS_SUPPLIER_CATEGORIES)[number]>>()
-    .default([]),
-  inputsRoles: json("inputs_roles")
-    .$type<Array<(typeof INPUTS_SUPPLIER_ROLES)[number]>>()
-    .default([]),
-  activityScopes: json("activity_scopes").$type<Array<(typeof SUPPLIER_ACTIVITY_SCOPES)[number]>>().default([]),
-  whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
-  specialtyProfile: json("specialty_profile").$type<Record<string, unknown> | null>(),
-  specialtyDocuments: json("specialty_documents")
-    .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number; kind?: string }>>()
-    .default([]),
-  specialtyCompletedAt: timestamp("specialty_completed_at", { fsp: 3, mode: "date" }),
-  specialtyReviewStatus: mysqlEnum("specialty_review_status", SUPPLIER_SPECIALTY_REVIEW_STATUSES).notNull().default("NONE"),
-  specialtyRejectReason: text("specialty_reject_reason"),
-  createdAt: createdAtCol(),
-  updatedAt: updatedAtCol(),
-});
-
-export const businessTypeMembers = mysqlTable(
-  "business_type_members",
-  {
-    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
-    typeId: int("type_id", { unsigned: true }).notNull(),
-    createdAt: createdAtCol(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.businessId, t.typeId], name: "pk_business_type_members" }),
-    foreignKey({
-      columns: [t.businessId],
-      foreignColumns: [businessProfiles.id],
-      name: "fk_btm_business",
-    })
-      .onDelete("cascade")
-      .onUpdate("cascade"),
-    foreignKey({
-      columns: [t.typeId],
-      foreignColumns: [businessTypes.id],
-      name: "fk_btm_type",
-    })
-      .onDelete("cascade")
-      .onUpdate("cascade"),
-    index("ix_btm_type_id").on(t.typeId),
-  ],
-);
-
-export const catalogProducts = mysqlTable(
-  "catalog_products",
-  {
-    id: intPk(),
-    slug: varchar("slug", { length: 100 }).notNull(),
-    name: varchar("name", { length: 150 }).notNull(),
-    description: text("description"),
-    defaultUnit: mysqlEnum("default_unit", PRICE_UNITS).notNull().default("TON"),
-    sortOrder: int("sort_order").notNull().default(0),
-    isActive: boolean("is_active").notNull().default(true),
-    createdAt: createdAtCol(),
-    updatedAt: updatedAtCol(),
-  },
-  (t) => [uniqueIndex("uk_catalog_products_slug").on(t.slug), index("ix_catalog_products_active").on(t.isActive, t.sortOrder)],
-);
-
-/**
- * Supplier product catalog:
- * optional starting (base) price only — quotes still go through request flow.
- * Capacity is tracked per product rather than per supplier profile.
- * Category is aligned with owner-product categories so future buy/sell suggestions can match both sides.
- */
-export const supplierProducts = mysqlTable(
-  "supplier_products",
-  {
-    id: bigPk(),
-    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
-    categoryId: int("category_id", { unsigned: true }).references(() => categories.id, {
+    businessId: bigint("business_id", { mode: "number", unsigned: true }).references(() => businessProfiles.id, {
       onDelete: "set null",
       onUpdate: "cascade",
     }),
-    catalogProductId: int("catalog_product_id", { unsigned: true }).references(() => catalogProducts.id, {
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_business_apps_user_kind_status").on(t.userId, t.kind, t.status),
+    index("ix_business_apps_kind_status").on(t.kind, t.status, t.createdAt),
+    index("ix_business_apps_business").on(t.businessId),
+  ],
+);
+
+export const productBusinessProfiles = mysqlTable(
+  "product_business_profiles",
+  {
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    status: mysqlEnum("status", BUSINESS_CHILD_STATUSES).notNull().default("ACTIVE"),
+    roles: json("roles").$type<string[]>().notNull().default([]),
+    activityCategories: json("activity_categories").$type<string[]>().notNull().default([]),
+    transactionTypes: json("transaction_types").$type<string[]>().notNull().default([]),
+    paymentTerms: json("payment_terms").$type<string[]>().notNull().default([]),
+    coverageProvinceIds: json("coverage_province_ids").$type<number[]>().notNull().default([]),
+    coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
+    coverageExport: boolean("coverage_export").notNull().default(false),
+    coverageNotes: text("coverage_notes"),
+    capacityAmount: decimal("capacity_amount", { precision: 15, scale: 2 }),
+    capacityUnit: mysqlEnum("capacity_unit", PRICE_UNITS),
+    capacityPeriod: mysqlEnum("capacity_period", CAPACITY_PERIODS),
+    yearsOfExperience: int("years_of_experience", { unsigned: true }),
+    interestTags: json("interest_tags").$type<string[]>().notNull().default([]),
+    name: varchar("name", { length: 200 }).notNull(),
+    description: text("description"),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [primaryKey({ columns: [t.businessId], name: "pk_product_business_profiles" })],
+);
+
+export const inputsBusinessProfiles = mysqlTable(
+  "inputs_business_profiles",
+  {
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    status: mysqlEnum("status", BUSINESS_CHILD_STATUSES).notNull().default("ACTIVE"),
+    roles: json("roles").$type<string[]>().notNull().default([]),
+    activityCategories: json("activity_categories").$type<string[]>().notNull().default([]),
+    transactionTypes: json("transaction_types").$type<string[]>().notNull().default([]),
+    paymentTerms: json("payment_terms").$type<string[]>().notNull().default([]),
+    coverageProvinceIds: json("coverage_province_ids").$type<number[]>().notNull().default([]),
+    coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
+    coverageExport: boolean("coverage_export").notNull().default(false),
+    coverageNotes: text("coverage_notes"),
+    capacityAmount: decimal("capacity_amount", { precision: 15, scale: 2 }),
+    capacityUnit: mysqlEnum("capacity_unit", PRICE_UNITS),
+    capacityPeriod: mysqlEnum("capacity_period", CAPACITY_PERIODS),
+    yearsOfExperience: int("years_of_experience", { unsigned: true }),
+    interestTags: json("interest_tags").$type<string[]>().notNull().default([]),
+    name: varchar("name", { length: 200 }).notNull(),
+    description: text("description"),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [primaryKey({ columns: [t.businessId], name: "pk_inputs_business_profiles" })],
+);
+
+export const productSupplierListings = mysqlTable(
+  "product_supplier_listings",
+  {
+    id: bigPk(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    categoryId: int("category_id", { unsigned: true }).references(() => categories.id, {
       onDelete: "set null",
       onUpdate: "cascade",
     }),
     title: varchar("title", { length: 255 }).notNull(),
     description: text("description"),
     unit: mysqlEnum("unit", PRICE_UNITS).notNull().default("TON"),
-    /** Optional starting price hint shown as «قیمت از». Final deal via quote. */
-    basePrice: decimal("base_price", { precision: 15, scale: 2 }),
+    basePrice: decimal("base_price", { precision: 18, scale: 2 }),
     priceUnit: mysqlEnum("price_unit", PRICE_UNITS),
     minOrderQty: decimal("min_order_qty", { precision: 15, scale: 2 }),
     minOrderUnit: mysqlEnum("min_order_unit", PRICE_UNITS),
     capacityNotes: text("capacity_notes"),
     capacityAmount: decimal("capacity_amount", { precision: 15, scale: 2 }),
     capacityUnit: mysqlEnum("capacity_unit", PRICE_UNITS),
-    capacityPeriod: mysqlEnum("capacity_period", SUPPLIER_CAPACITY_PERIODS),
+    capacityPeriod: mysqlEnum("capacity_period", CAPACITY_PERIODS),
     seasonalityNotes: text("seasonality_notes"),
     packagingNotes: text("packaging_notes"),
-    status: mysqlEnum("status", SUPPLIER_PRODUCT_STATUSES).notNull().default("ACTIVE"),
+    variety: varchar("variety", { length: 120 }),
+    grade: varchar("grade", { length: 80 }),
+    originRegion: varchar("origin_region", { length: 160 }),
+    moistureNotes: text("moisture_notes"),
+    status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
   (t) => [
-    index("ix_supplier_products_business").on(t.businessId, t.status, t.deletedAt),
-    index("ix_supplier_products_category").on(t.categoryId, t.status, t.deletedAt),
-    index("ix_supplier_products_catalog").on(t.catalogProductId, t.status, t.deletedAt),
-    index("ix_supplier_products_published").on(t.status, t.publishedAt),
-    foreignKey({
-      columns: [t.businessId],
-      foreignColumns: [businessProfiles.id],
-      name: "fk_supplier_products_business",
-    })
-      .onDelete("cascade")
-      .onUpdate("cascade"),
+    index("ix_product_listings_business").on(t.businessId, t.status, t.deletedAt),
+    index("ix_product_listings_category").on(t.categoryId, t.status, t.deletedAt),
+    index("ix_product_listings_published").on(t.status, t.publishedAt),
   ],
 );
 
-export const supplierProductMedia = mysqlTable(
-  "supplier_product_media",
+export const productSupplierListingMedia = mysqlTable(
+  "product_supplier_listing_media",
   {
     id: bigPk(),
-    supplierProductId: bigint("supplier_product_id", { mode: "number", unsigned: true }).notNull(),
+    listingId: bigint("listing_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => productSupplierListings.id, { onDelete: "cascade", onUpdate: "cascade" }),
     filePath: varchar("file_path", { length: 512 }).notNull(),
     mediaKind: mysqlEnum("media_kind", MEDIA_KINDS).notNull().default("IMAGE"),
     sortOrder: int("sort_order").notNull().default(0),
     ...timestamps(),
   },
-  (t) => [
-    index("ix_supplier_product_media_sort").on(t.supplierProductId, t.sortOrder),
-    foreignKey({
-      columns: [t.supplierProductId],
-      foreignColumns: [supplierProducts.id],
-      name: "fk_supplier_product_media_product",
-    })
-      .onDelete("cascade")
-      .onUpdate("cascade"),
-  ],
+  (t) => [index("ix_pslm_listing_sort").on(t.listingId, t.sortOrder)],
 );
 
-/** @deprecated Legacy priced supplier offers. Prefer supplier_products + marketplace_proposals. */
-export const productOffers = mysqlTable(
-  "product_offers",
+export const inputsSupplierListings = mysqlTable(
+  "inputs_supplier_listings",
   {
     id: bigPk(),
-    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
-    catalogProductId: int("catalog_product_id", { unsigned: true }).notNull(),
-    title: varchar("title", { length: 255 }),
-    description: text("description"),
-    price: decimal("price", { precision: 15, scale: 2 }).notNull(),
-    unit: mysqlEnum("unit", PRICE_UNITS).notNull().default("TON"),
-    quantityAvailable: decimal("quantity_available", { precision: 15, scale: 2 }),
-    minOrderQty: decimal("min_order_qty", { precision: 15, scale: 2 }),
-    status: mysqlEnum("status", PRODUCT_OFFER_STATUSES).notNull().default("ACTIVE"),
-    ...timestamps(),
-  },
-  (t) => [
-    uniqueIndex("uk_product_offers_biz_catalog").on(t.businessId, t.catalogProductId),
-    index("ix_product_offers_status").on(t.status, t.deletedAt),
-    index("ix_product_offers_catalog").on(t.catalogProductId),
-    foreignKey({
-      columns: [t.businessId],
-      foreignColumns: [businessProfiles.id],
-      name: "fk_po_business",
-    })
-      .onDelete("cascade")
-      .onUpdate("cascade"),
-    foreignKey({
-      columns: [t.catalogProductId],
-      foreignColumns: [catalogProducts.id],
-      name: "fk_po_catalog",
-    })
-      .onDelete("restrict")
-      .onUpdate("cascade"),
-  ],
-);
-
-/** Business-owned drone / combine service & rental offerings with exact base location. */
-export const businessEquipmentOfferings = mysqlTable(
-  "business_equipment_offerings",
-  {
-    id: bigPk(),
-    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
-    equipmentKind: mysqlEnum("equipment_kind", EQUIPMENT_OFFERING_KINDS).notNull(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    categoryId: int("category_id", { unsigned: true }).references(() => categories.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
     title: varchar("title", { length: 255 }).notNull(),
     description: text("description"),
-    modes: json("modes").$type<Array<(typeof EQUIPMENT_OFFERING_MODES)[number]>>().notNull().default(["SERVICE"]),
-    latitude: decimal("latitude", { precision: 10, scale: 7 }).notNull(),
-    longitude: decimal("longitude", { precision: 10, scale: 7 }).notNull(),
-    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
-      onDelete: "set null",
-      onUpdate: "cascade",
-    }),
-    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
-      onDelete: "set null",
-      onUpdate: "cascade",
-    }),
-    serviceRadiusKm: decimal("service_radius_km", { precision: 8, scale: 2 }),
-    pricingBasis: mysqlEnum("pricing_basis", EQUIPMENT_PRICING_BASES).notNull().default("PER_HECTARE"),
-    priceRate: decimal("price_rate", { precision: 15, scale: 2 }).notNull(),
-    includesOperator: boolean("includes_operator").notNull().default(true),
-    isAvailable: boolean("is_available").notNull().default(true),
-    status: mysqlEnum("status", EQUIPMENT_OFFERING_STATUSES).notNull().default("ACTIVE"),
-    brand: varchar("brand", { length: 100 }),
-    model: varchar("model", { length: 100 }),
-    manufactureYear: smallint("manufacture_year", { unsigned: true }),
-    droneFlightHours: int("drone_flight_hours", { unsigned: true }),
-    payloadKg: int("payload_kg", { unsigned: true }),
-    tankCapacityL: decimal("tank_capacity_l", { precision: 10, scale: 2 }),
-    coverageHectaresPerHour: decimal("coverage_hectares_per_hour", { precision: 10, scale: 2 }),
-    operationTypes: json("operation_types").$type<Array<(typeof DRONE_OPERATION_TYPES)[number]>>().default([]),
-    certificationNotes: text("certification_notes"),
-    operatingHours: int("operating_hours", { unsigned: true }),
-    horsepower: int("horsepower", { unsigned: true }),
-    headerWidthM: decimal("header_width_m", { precision: 8, scale: 2 }),
-    supportedCrops: json("supported_crops").$type<string[]>().default([]),
-    grainCapacityKg: int("grain_capacity_kg", { unsigned: true }),
-    images: json("images")
-      .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number }>>()
+    unit: mysqlEnum("unit", PRICE_UNITS).notNull().default("KG"),
+    basePrice: decimal("base_price", { precision: 18, scale: 2 }),
+    priceUnit: mysqlEnum("price_unit", PRICE_UNITS),
+    minOrderQty: decimal("min_order_qty", { precision: 15, scale: 2 }),
+    minOrderUnit: mysqlEnum("min_order_unit", PRICE_UNITS),
+    capacityNotes: text("capacity_notes"),
+    capacityAmount: decimal("capacity_amount", { precision: 15, scale: 2 }),
+    capacityUnit: mysqlEnum("capacity_unit", PRICE_UNITS),
+    capacityPeriod: mysqlEnum("capacity_period", CAPACITY_PERIODS),
+    seasonalityNotes: text("seasonality_notes"),
+    packagingNotes: text("packaging_notes"),
+    activityCategory: mysqlEnum("activity_category", INPUTS_ACTIVITY_CATEGORIES)
       .notNull()
-      .default([]),
-    metadata: json("metadata"),
-    promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
-    promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
-    promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
+      .default("FERTILIZER"),
+    brand: varchar("brand", { length: 120 }),
+    originType: mysqlEnum("origin_type", INPUTS_ORIGIN_TYPES),
+    itemCondition: mysqlEnum("item_condition", INPUTS_ITEM_CONDITIONS),
+    packSize: varchar("pack_size", { length: 80 }),
+    specs: json("specs").$type<Record<string, string>>().notNull().default({}),
+    status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
   (t) => [
-    index("ix_beo_business").on(t.businessId, t.status),
-    index("ix_beo_kind_status").on(t.equipmentKind, t.status, t.isAvailable),
-    index("ix_beo_coords").on(t.latitude, t.longitude),
-    index("ix_beo_city").on(t.cityId),
-    index("ix_beo_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
-    foreignKey({
-      columns: [t.businessId],
-      foreignColumns: [businessProfiles.id],
-      name: "fk_beo_business",
-    })
-      .onDelete("cascade")
-      .onUpdate("cascade"),
+    index("ix_inputs_listings_business").on(t.businessId, t.status, t.deletedAt),
+    index("ix_inputs_listings_category").on(t.categoryId, t.status, t.deletedAt),
+    index("ix_inputs_listings_published").on(t.status, t.publishedAt),
+    index("ix_inputs_listings_activity").on(t.activityCategory, t.status, t.deletedAt),
   ],
 );
 
-export const marketplaceRequests = mysqlTable(
-  "marketplace_requests",
+export const inputsSupplierListingMedia = mysqlTable(
+  "inputs_supplier_listing_media",
+  {
+    id: bigPk(),
+    listingId: bigint("listing_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => inputsSupplierListings.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    filePath: varchar("file_path", { length: 512 }).notNull(),
+    mediaKind: mysqlEnum("media_kind", MEDIA_KINDS).notNull().default("IMAGE"),
+    sortOrder: int("sort_order").notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [index("ix_islm_listing_sort").on(t.listingId, t.sortOrder)],
+);
+
+export const productSupplyRequests = mysqlTable(
+  "product_supply_requests",
   {
     id: bigPk(),
     requesterUserId: bigint("requester_user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    kind: mysqlEnum("kind", MARKETPLACE_REQUEST_KINDS).notNull().default("PRODUCT"),
-    visibility: mysqlEnum("visibility", MARKETPLACE_REQUEST_VISIBILITIES).notNull().default("OPEN_BID"),
-    targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }),
-    catalogProductId: int("catalog_product_id", { unsigned: true }),
-    /** Set for PRICE_INQUIRY — the supplier catalog item being asked about. */
-    supplierProductId: bigint("supplier_product_id", { mode: "number", unsigned: true }),
+    visibility: mysqlEnum("visibility", SUPPLY_VISIBILITIES).notNull().default("OPEN"),
+    requestKind: mysqlEnum("request_kind", SUPPLY_REQUEST_KINDS).notNull().default("RFP"),
+    targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }).references(
+      () => businessProfiles.id,
+      { onDelete: "set null", onUpdate: "cascade" },
+    ),
+    listingId: bigint("listing_id", { mode: "number", unsigned: true }).references(() => productSupplierListings.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
     title: varchar("title", { length: 255 }).notNull(),
     productType: varchar("product_type", { length: 255 }),
     description: text("description"),
     referenceImagePath: varchar("reference_image_path", { length: 512 }),
     quantity: decimal("quantity", { precision: 15, scale: 2 }),
-    unit: mysqlEnum("unit", PRICE_UNITS).default("TON"),
+    unit: mysqlEnum("unit", PRICE_UNITS),
     provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
       onDelete: "set null",
       onUpdate: "cascade",
@@ -2201,139 +1760,187 @@ export const marketplaceRequests = mysqlTable(
       onDelete: "set null",
       onUpdate: "cascade",
     }),
-    deliveryMode: mysqlEnum("delivery_mode", MARKETPLACE_REQUEST_DELIVERY_MODES).notNull().default("FLEXIBLE"),
-    pricePreference: mysqlEnum("price_preference", MARKETPLACE_REQUEST_PRICE_PREFERENCES).notNull().default("AWAITING_SUPPLIER"),
-    budgetPrice: decimal("budget_price", { precision: 15, scale: 2 }),
-    targetSupplierRoles: json("target_supplier_roles").$type<string[] | null>(),
+    deliveryMode: mysqlEnum("delivery_mode", SUPPLY_DELIVERY_MODES).notNull().default("FLEXIBLE"),
+    pricePreference: mysqlEnum("price_preference", SUPPLY_PRICE_PREFERENCES).notNull().default("AWAITING_SUPPLIER"),
+    budgetPrice: decimal("budget_price", { precision: 18, scale: 2 }),
     deadlineAt: timestamp("deadline_at", { fsp: 3, mode: "date" }),
     expiresAt: timestamp("expires_at", { fsp: 3, mode: "date" }),
-    status: mysqlEnum("status", MARKETPLACE_REQUEST_STATUSES).notNull().default("OPEN"),
+    status: mysqlEnum("status", SUPPLY_REQUEST_STATUSES).notNull().default("PENDING_ADMIN"),
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
-    /** Buyer has an unread quote reply (PRICE_INQUIRY). */
+    acceptedBidId: bigint("accepted_bid_id", { mode: "number", unsigned: true }),
     requesterUnread: boolean("requester_unread").notNull().default(false),
-    /** Supplier has an unread inquiry (PRICE_INQUIRY). */
-    supplierUnread: boolean("supplier_unread").notNull().default(false),
-    acceptedProposalId: bigint("accepted_proposal_id", { mode: "number", unsigned: true }),
+    ownerUnread: boolean("owner_unread").notNull().default(false),
     ...timestamps(),
   },
   (t) => [
-    index("ix_mkt_req_requester").on(t.requesterUserId, t.status),
-    index("ix_mkt_req_visibility_status").on(t.visibility, t.status, t.createdAt),
-    index("ix_mkt_req_approval_status").on(t.approvalStatus, t.status, t.createdAt),
-    index("ix_mkt_req_target_biz").on(t.targetBusinessId),
-    index("ix_mkt_req_catalog").on(t.catalogProductId),
-    index("ix_mkt_req_supplier_product").on(t.supplierProductId),
-    index("ix_mkt_req_kind_requester_unread").on(t.kind, t.requesterUserId, t.requesterUnread),
-    foreignKey({
-      columns: [t.targetBusinessId],
-      foreignColumns: [businessProfiles.id],
-      name: "fk_mkt_req_target_biz",
-    })
-      .onDelete("set null")
-      .onUpdate("cascade"),
-    foreignKey({
-      columns: [t.catalogProductId],
-      foreignColumns: [catalogProducts.id],
-      name: "fk_mkt_req_catalog",
-    })
-      .onDelete("set null")
-      .onUpdate("cascade"),
-    foreignKey({
-      columns: [t.supplierProductId],
-      foreignColumns: [supplierProducts.id],
-      name: "fk_mkt_req_supplier_product",
-    })
-      .onDelete("set null")
-      .onUpdate("cascade"),
+    index("ix_psr_requester").on(t.requesterUserId, t.status),
+    index("ix_psr_target").on(t.targetBusinessId, t.status),
+    index("ix_psr_listing").on(t.listingId),
+    index("ix_psr_admin").on(t.approvalStatus, t.status, t.createdAt),
+    index("ix_psr_deadline").on(t.status, t.deadlineAt),
   ],
 );
 
-export const marketplaceProposals = mysqlTable(
-  "marketplace_proposals",
+export const productSupplyBids = mysqlTable(
+  "product_supply_bids",
   {
     id: bigPk(),
-    requestId: bigint("request_id", { mode: "number", unsigned: true }).notNull(),
-    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
-    supplierProductId: bigint("supplier_product_id", { mode: "number", unsigned: true }),
-    price: decimal("price", { precision: 15, scale: 2 }).notNull(),
+    requestId: bigint("request_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => productSupplyRequests.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    price: decimal("price", { precision: 18, scale: 2 }).notNull(),
     message: text("message"),
-    deliveryDays: int("delivery_days", { unsigned: true }),
     availableQty: decimal("available_qty", { precision: 15, scale: 2 }),
-    status: mysqlEnum("status", MARKETPLACE_PROPOSAL_STATUSES).notNull().default("PENDING"),
+    deliveryDays: int("delivery_days", { unsigned: true }),
+    listingId: bigint("listing_id", { mode: "number", unsigned: true }).references(() => productSupplierListings.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    status: mysqlEnum("status", SUPPLY_BID_STATUSES).notNull().default("PENDING"),
     ...timestamps(),
   },
   (t) => [
-    uniqueIndex("uk_mkt_prop_request_biz").on(t.requestId, t.businessId),
-    index("ix_mkt_prop_business").on(t.businessId, t.status),
-    index("ix_mkt_prop_supplier_product").on(t.supplierProductId),
-    foreignKey({
-      columns: [t.requestId],
-      foreignColumns: [marketplaceRequests.id],
-      name: "fk_mkt_prop_request",
-    })
-      .onDelete("cascade")
-      .onUpdate("cascade"),
-    foreignKey({
-      columns: [t.businessId],
-      foreignColumns: [businessProfiles.id],
-      name: "fk_mkt_prop_business",
-    })
-      .onDelete("cascade")
-      .onUpdate("cascade"),
-    foreignKey({
-      columns: [t.supplierProductId],
-      foreignColumns: [supplierProducts.id],
-      name: "fk_mkt_prop_supplier_product",
-    })
-      .onDelete("set null")
-      .onUpdate("cascade"),
+    uniqueIndex("uk_psb_request_business").on(t.requestId, t.businessId),
+    index("ix_psb_business").on(t.businessId, t.status),
   ],
 );
 
-export const marketplaceOrders = mysqlTable(
-  "marketplace_orders",
+export const productSupplyOrders = mysqlTable(
+  "product_supply_orders",
   {
     id: bigPk(),
-    requestId: bigint("request_id", { mode: "number", unsigned: true }).notNull(),
-    proposalId: bigint("proposal_id", { mode: "number", unsigned: true }).notNull(),
-    businessId: bigint("business_id", { mode: "number", unsigned: true }).notNull(),
+    requestId: bigint("request_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => productSupplyRequests.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    bidId: bigint("bid_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => productSupplyBids.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    requesterUserId: bigint("requester_user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    agreedPrice: decimal("agreed_price", { precision: 18, scale: 2 }).notNull(),
+    quantity: decimal("quantity", { precision: 15, scale: 2 }),
+    unit: mysqlEnum("unit", PRICE_UNITS),
+    status: mysqlEnum("status", SUPPLY_ORDER_STATUSES).notNull().default("ACCEPTED"),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_pso_request").on(t.requestId),
+    uniqueIndex("uk_pso_bid").on(t.bidId),
+    index("ix_pso_business").on(t.businessId, t.status),
+  ],
+);
+
+export const inputsSupplyRequests = mysqlTable(
+  "inputs_supply_requests",
+  {
+    id: bigPk(),
     requesterUserId: bigint("requester_user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    agreedPrice: decimal("agreed_price", { precision: 15, scale: 2 }).notNull(),
+    visibility: mysqlEnum("visibility", SUPPLY_VISIBILITIES).notNull().default("OPEN"),
+    requestKind: mysqlEnum("request_kind", SUPPLY_REQUEST_KINDS).notNull().default("RFP"),
+    targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }).references(
+      () => businessProfiles.id,
+      { onDelete: "set null", onUpdate: "cascade" },
+    ),
+    listingId: bigint("listing_id", { mode: "number", unsigned: true }).references(() => inputsSupplierListings.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    title: varchar("title", { length: 255 }).notNull(),
+    productType: varchar("product_type", { length: 255 }),
+    description: text("description"),
+    referenceImagePath: varchar("reference_image_path", { length: 512 }),
     quantity: decimal("quantity", { precision: 15, scale: 2 }),
     unit: mysqlEnum("unit", PRICE_UNITS),
-    status: mysqlEnum("status", MARKETPLACE_ORDER_STATUSES).notNull().default("PENDING"),
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    deliveryMode: mysqlEnum("delivery_mode", SUPPLY_DELIVERY_MODES).notNull().default("FLEXIBLE"),
+    pricePreference: mysqlEnum("price_preference", SUPPLY_PRICE_PREFERENCES).notNull().default("AWAITING_SUPPLIER"),
+    budgetPrice: decimal("budget_price", { precision: 18, scale: 2 }),
+    deadlineAt: timestamp("deadline_at", { fsp: 3, mode: "date" }),
+    expiresAt: timestamp("expires_at", { fsp: 3, mode: "date" }),
+    status: mysqlEnum("status", SUPPLY_REQUEST_STATUSES).notNull().default("PENDING_ADMIN"),
+    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
+    acceptedBidId: bigint("accepted_bid_id", { mode: "number", unsigned: true }),
+    requesterUnread: boolean("requester_unread").notNull().default(false),
+    ownerUnread: boolean("owner_unread").notNull().default(false),
     ...timestamps(),
   },
   (t) => [
-    index("ix_mkt_orders_request").on(t.requestId),
-    uniqueIndex("uk_mkt_orders_proposal").on(t.proposalId),
-    index("ix_mkt_orders_business").on(t.businessId, t.status),
-    index("ix_mkt_orders_requester").on(t.requesterUserId, t.status),
-    foreignKey({
-      columns: [t.requestId],
-      foreignColumns: [marketplaceRequests.id],
-      name: "fk_mkt_ord_request",
-    })
-      .onDelete("restrict")
-      .onUpdate("cascade"),
-    foreignKey({
-      columns: [t.proposalId],
-      foreignColumns: [marketplaceProposals.id],
-      name: "fk_mkt_ord_proposal",
-    })
-      .onDelete("restrict")
-      .onUpdate("cascade"),
-    foreignKey({
-      columns: [t.businessId],
-      foreignColumns: [businessProfiles.id],
-      name: "fk_mkt_ord_business",
-    })
-      .onDelete("restrict")
-      .onUpdate("cascade"),
+    index("ix_isr_requester").on(t.requesterUserId, t.status),
+    index("ix_isr_target").on(t.targetBusinessId, t.status),
+    index("ix_isr_listing").on(t.listingId),
+    index("ix_isr_admin").on(t.approvalStatus, t.status, t.createdAt),
+    index("ix_isr_deadline").on(t.status, t.deadlineAt),
   ],
 );
 
-// Circular FK: supplier_applications.business_profile_id → business_profiles
-// (applied after business_profiles exists; drizzle may emit separate alter).
+export const inputsSupplyBids = mysqlTable(
+  "inputs_supply_bids",
+  {
+    id: bigPk(),
+    requestId: bigint("request_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => inputsSupplyRequests.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    price: decimal("price", { precision: 18, scale: 2 }).notNull(),
+    message: text("message"),
+    availableQty: decimal("available_qty", { precision: 15, scale: 2 }),
+    deliveryDays: int("delivery_days", { unsigned: true }),
+    listingId: bigint("listing_id", { mode: "number", unsigned: true }).references(() => inputsSupplierListings.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    status: mysqlEnum("status", SUPPLY_BID_STATUSES).notNull().default("PENDING"),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_isb_request_business").on(t.requestId, t.businessId),
+    index("ix_isb_business").on(t.businessId, t.status),
+  ],
+);
+
+export const inputsSupplyOrders = mysqlTable(
+  "inputs_supply_orders",
+  {
+    id: bigPk(),
+    requestId: bigint("request_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => inputsSupplyRequests.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    bidId: bigint("bid_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => inputsSupplyBids.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    requesterUserId: bigint("requester_user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    agreedPrice: decimal("agreed_price", { precision: 18, scale: 2 }).notNull(),
+    quantity: decimal("quantity", { precision: 15, scale: 2 }),
+    unit: mysqlEnum("unit", PRICE_UNITS),
+    status: mysqlEnum("status", SUPPLY_ORDER_STATUSES).notNull().default("ACCEPTED"),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_iso_request").on(t.requestId),
+    uniqueIndex("uk_iso_bid").on(t.bidId),
+    index("ix_iso_business").on(t.businessId, t.status),
+  ],
+);

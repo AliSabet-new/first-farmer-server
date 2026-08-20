@@ -1,0 +1,46 @@
+import { Router } from "express";
+
+import { validate } from "@/core";
+
+import { businessControllerInstance } from "@modules/business/business.controller";
+import {
+  AdminApplicationListQuerySchema,
+  AdminBusinessByPhoneQuerySchema,
+  AdminProvisionBusinessSchema,
+  AdminReviewApplicationSchema,
+  AdminSuspendBusinessSchema,
+  BusinessApplicationIdParamSchema,
+} from "@modules/business/business.dto";
+import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
+import {
+  businessApplicationMediaUpload,
+  hydrateBusinessApplicationBody,
+} from "@modules/business/business-application-upload";
+
+const router = Router();
+
+router.get("/", validate({ query: AdminApplicationListQuerySchema }), businessControllerInstance.adminList);
+router.get("/by-phone", validate({ query: AdminBusinessByPhoneQuerySchema }), businessControllerInstance.adminLookupByPhone);
+router.post(
+  "/provision",
+  businessApplicationMediaUpload,
+  hydrateBusinessApplicationBody,
+  validate({ body: AdminProvisionBusinessSchema }),
+  businessControllerInstance.adminProvision,
+);
+router.get("/:id", validate({ params: BusinessApplicationIdParamSchema }), businessControllerInstance.adminGet);
+router.post(
+  "/:id/review",
+  validate({ params: BusinessApplicationIdParamSchema, body: AdminReviewApplicationSchema }),
+  businessControllerInstance.adminReview,
+);
+
+export { router as adminBusinessApplicationRoutes };
+
+const businessAdminRouter = Router();
+businessAdminRouter.post(
+  "/:id/suspend",
+  validate({ params: AdminIntIdParamSchema, body: AdminSuspendBusinessSchema }),
+  businessControllerInstance.adminSuspend,
+);
+export { businessAdminRouter as adminBusinessRoutes };

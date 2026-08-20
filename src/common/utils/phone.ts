@@ -26,7 +26,7 @@ export function normalizeIranPhone(raw: string): string {
   return digits;
 }
 
-/** First non-empty trimmed phone from listing, owner profile, or business contact. */
+/** First non-empty trimmed phone from listing or owner profile. */
 export function resolveListingContactPhone(
   ...candidates: Array<string | null | undefined>
 ): string | null {

@@ -22,7 +22,6 @@ import { ticketRoutes } from "@modules/ticket";
 import { platformSettingsRoutes } from "@modules/platform-settings";
 import { conversationRoutes } from "@modules/conversation";
 import { followRoutes } from "@modules/follow";
-import { businessFollowRoutes } from "@modules/business-follow";
 import { landingRoutes } from "@modules/landing";
 import { searchRoutes } from "@modules/search";
 import { landingControllerInstance } from "@modules/landing/landing.controller";
@@ -33,13 +32,14 @@ import { walletRoutes } from "@modules/wallet";
 import { paymentRoutes } from "@modules/payment";
 import { videoRoutes } from "@modules/video";
 import { tagRoutes } from "@modules/tag";
-import { supplierApplicationRoutes } from "@modules/supplier-application";
-import { businessRoutes } from "@modules/business";
-import { catalogProductRoutes } from "@modules/catalog-product";
-import { productOfferRoutes } from "@modules/product-offer";
-import { marketplaceRoutes } from "@modules/marketplace";
-import { supplierProductRoutes } from "@modules/supplier-product";
-import { equipmentRoutes } from "@modules/equipment";
+import {
+  businessApplicationRoutes,
+  inputsPublicRoutes,
+  myBusinessRoutes,
+  supplierRoutes,
+} from "@modules/business";
+import { productSupplyRoutes } from "@modules/product-supply/product-supply.routes";
+import { inputsSupplyRoutes } from "@modules/inputs-supply/inputs-supply.routes";
 
 const rootRouter = Router();
 
@@ -96,7 +96,6 @@ rootRouter.use("/blog", blogRoutes);
 rootRouter.use("/reports", reportRoutes);
 rootRouter.use("/saves", savedItemRoutes);
 rootRouter.use("/follows", followRoutes);
-rootRouter.use("/business-follows", businessFollowRoutes);
 rootRouter.use("/tickets", ticketRoutes);
 
 // ─── Platform settings (public config: expiry, fees, landing banners) ────────
@@ -110,18 +109,16 @@ rootRouter.get("/stats/approved-counts", landingControllerInstance.getCounts);
 // ─── Official market prices ───────────────────────────────────────────────────
 rootRouter.use("/market-prices", marketPriceRoutes);
 
-// ─── Supplier / business marketplace ─────────────────────────────────────────
-rootRouter.use("/supplier-applications", supplierApplicationRoutes);
-rootRouter.use("/businesses", businessRoutes);
-rootRouter.use("/catalog/products", catalogProductRoutes);
-rootRouter.use("/supplier-products", supplierProductRoutes);
-/** @deprecated Prefer /supplier-products — legacy priced offers. */
-rootRouter.use("/product-offers", productOfferRoutes);
-rootRouter.use("/marketplace", marketplaceRoutes);
-rootRouter.use("/equipment", equipmentRoutes);
-
 // ─── Conversations (DM + listing chats) ──────────────────────────────────────
 rootRouter.use("/conversations", conversationRoutes);
+
+// ─── Business platform (parent + PRODUCT / INPUTS catalogs & supply) ────────
+rootRouter.use("/business-applications", businessApplicationRoutes);
+rootRouter.use("/me/business", myBusinessRoutes);
+rootRouter.use("/suppliers", supplierRoutes);
+rootRouter.use("/inputs", inputsPublicRoutes);
+rootRouter.use("/product-supply", productSupplyRoutes);
+rootRouter.use("/inputs-supply", inputsSupplyRoutes);
 
 // ─── Admin ───────────────────────────────────────────────────────────────────
 rootRouter.use("/admin", adminRoutes);

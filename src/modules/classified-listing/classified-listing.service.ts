@@ -45,7 +45,7 @@ import {
 import { listingTypeFeedWhere } from "@modules/listing/listing-type.utils";
 import { resolveCategorySubtreeIds } from "@modules/category/category-subtree.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
-import { fetchSellerBadgesByUserIds, fetchSellerBusinessByUserIds } from "@modules/business/seller-badge.utils";
+import { fetchSellerBusinessByUserId } from "@modules/business/seller-badge.utils";
 
 export class ClassifiedListingService {
   constructor(
@@ -714,11 +714,7 @@ export class ClassifiedListingService {
   ) {
     const categoryIds = [...new Set(rows.map((row) => row.categoryId).filter((id): id is number => id != null))];
     const listingIds = rows.map((row) => row.id);
-    const ownerIds = rows
-      .map((row) => row.userId)
-      .filter((id): id is number => id != null && Number.isInteger(id) && id > 0);
-
-    const [covers, labels, hasVideoSet, imageCountMap, categoryRows, sellerBadgesByUser] = await Promise.all([
+    const [covers, labels, hasVideoSet, imageCountMap, categoryRows] = await Promise.all([
       fetchClassifiedCoverMap(this.db.instance, listingIds),
       this.location.getLabelsByCityIds(
         this.db.instance,
@@ -732,7 +728,6 @@ export class ClassifiedListingService {
             .from(categories)
             .where(inArray(categories.id, categoryIds))
         : Promise.resolve([]),
-      fetchSellerBadgesByUserIds(this.db.instance, ownerIds),
     ]);
 
     const categoryNameById = new Map(categoryRows.map((row) => [row.id, row.name]));
@@ -740,7 +735,7 @@ export class ClassifiedListingService {
     return rows.map((row) => {
       const cover = covers.get(row.id);
       const location = row.cityId != null ? labels.get(row.cityId) : undefined;
-      const sellerBadges = row.userId != null ? (sellerBadgesByUser.get(row.userId) ?? []) : [];
+      const sellerBadges: Array<{ slug: string; label: string }> = [];
       return enrichListingPromotion({
         ...row,
         coverImage: cover?.filePath ?? null,
@@ -762,13 +757,10 @@ export class ClassifiedListingService {
         ? Number((row as { userId: number }).userId)
         : null;
 
-    const [media, labels, video, sellerBusinessByUser] = await Promise.all([
+    const [media, labels, video] = await Promise.all([
       fetchClassifiedMediaList(this.db.instance, row.id),
       this.location.getLabelsByCityIds(this.db.instance, row.cityId != null ? [row.cityId] : []),
       videoServiceInstance.getForEntity("CLASSIFIED", row.id),
-      ownerUserId != null
-        ? fetchSellerBusinessByUserIds(this.db.instance, [ownerUserId])
-        : Promise.resolve(new Map()),
     ]);
 
     const location = row.cityId != null ? labels.get(row.cityId) : undefined;
@@ -791,13 +783,11 @@ export class ClassifiedListingService {
       sellerResponseStatus,
       ...rest
     } = ownerRow;
-    const sellerBusiness =
-      ownerRow.userId != null ? (sellerBusinessByUser.get(ownerRow.userId) ?? null) : null;
+    const sellerBusiness = await fetchSellerBusinessByUserId(this.db.instance, ownerRow.userId);
     const sellerBadges = sellerBusiness?.badges ?? [];
     const ownerContactPhone = resolveListingContactPhone(
       rest.contactPhone,
       ownerPhone,
-      sellerBusiness?.contactPhone,
     );
 
     return {

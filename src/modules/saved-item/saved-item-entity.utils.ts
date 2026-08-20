@@ -1,9 +1,8 @@
-import { and, eq, exists, isNull, ne, or, type SQL } from "drizzle-orm";
+import { and, eq, exists, isNull, or, type SQL } from "drizzle-orm";
 
 import {
   articles,
   classifiedListings,
-  equipmentServiceRequests,
   feedItems,
   ownerProductRegistrations,
   userSavedItems,
@@ -83,19 +82,6 @@ function savedEntityExistsFor(
             ),
           ),
       );
-    case "SERVICE_REQUEST":
-      return exists(
-        db
-          .select({ id: equipmentServiceRequests.id })
-          .from(equipmentServiceRequests)
-          .where(
-            and(
-              eq(equipmentServiceRequests.id, userSavedItems.entityId),
-              isNull(equipmentServiceRequests.deletedAt),
-              ne(equipmentServiceRequests.status, "CANCELLED"),
-            ),
-          ),
-      );
   }
 }
 
@@ -104,7 +90,6 @@ const ALL_SAVE_ENTITY_TYPES: SaveEntityType[] = [
   "OWNER_PRODUCT",
   "FEED_ITEM",
   "ARTICLE",
-  "SERVICE_REQUEST",
 ];
 
 /**
@@ -180,20 +165,6 @@ export async function assertSaveEntityExists(tx: DbOrTx, entityType: SaveEntityT
           .select({ id: articles.id })
           .from(articles)
           .where(and(eq(articles.id, entityId), publishableArticleWhere(articles), isNull(articles.deletedAt)))
-          .limit(1);
-        return !!row;
-      }
-      case "SERVICE_REQUEST": {
-        const [row] = await tx
-          .select({ id: equipmentServiceRequests.id })
-          .from(equipmentServiceRequests)
-          .where(
-            and(
-              eq(equipmentServiceRequests.id, entityId),
-              isNull(equipmentServiceRequests.deletedAt),
-              ne(equipmentServiceRequests.status, "CANCELLED"),
-            ),
-          )
           .limit(1);
         return !!row;
       }

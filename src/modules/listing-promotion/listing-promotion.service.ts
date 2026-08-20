@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 
-import { businessEquipmentOfferings, businessProfiles, classifiedListings, ownerProductRegistrations } from "@/config";
+import { classifiedListings, ownerProductRegistrations } from "@/config";
 import { toDecimalString } from "@/common";
 import { AppError } from "@/core";
 import type { ListingPromotionType, PromotableEntityType } from "@/config/schema/enums";
@@ -30,8 +30,6 @@ import { dbServiceInstance, DBService } from "@/core";
 const ENTITY_LABELS: Record<PromotableEntityType, string> = {
   CLASSIFIED: "آگهی",
   OWNER_PRODUCT: "محصول",
-  BUSINESS: "تأمین‌کننده",
-  EQUIPMENT_OFFERING: "ماشین",
 };
 
 const PROMOTION_LABELS: Record<ListingPromotionType, string> = {
@@ -46,10 +44,6 @@ const promotionReturnPath = (entity: PromotableEntityType, listingId: number) =>
       return `/profile/ads/${listingId}`;
     case "OWNER_PRODUCT":
       return `/profile/products/${listingId}`;
-    case "BUSINESS":
-      return `/profile/business/${listingId}`;
-    case "EQUIPMENT_OFFERING":
-      return `/equipment/${listingId}`;
     default:
       return "/profile/wallet";
   }
@@ -92,14 +86,7 @@ export class ListingPromotionService {
     type: ListingPromotionType,
     specialSaleDays?: number,
   ) {
-    const fees =
-      entity === "CLASSIFIED"
-        ? settings.classified
-        : entity === "OWNER_PRODUCT"
-          ? settings.ownerProduct
-          : entity === "BUSINESS"
-            ? settings.business
-            : settings.equipmentOffering;
+    const fees = entity === "CLASSIFIED" ? settings.classified : settings.ownerProduct;
 
     switch (type) {
       case "UPGRADE":
@@ -278,21 +265,11 @@ export class ListingPromotionService {
       return;
     }
 
-    if (entity === "BUSINESS") {
-      await db.update(businessProfiles).set(dbUpdate).where(eq(businessProfiles.id, listingId));
-      return;
-    }
-
-    await db.update(businessEquipmentOfferings).set(dbUpdate).where(eq(businessEquipmentOfferings.id, listingId));
+    throw new AppError("نوع موجودیت نامعتبر است.", 400);
   }
 
-  private toDbUpdate(entity: PromotableEntityType, update: PromotionUpdate) {
-    if (entity === "CLASSIFIED" || entity === "OWNER_PRODUCT") {
-      return update;
-    }
-
-    const { discount: _discount, promotionStyleBadge: _badge, ...rest } = update;
-    return rest;
+  private toDbUpdate(_entity: PromotableEntityType, update: PromotionUpdate) {
+    return update;
   }
 
   private async resolveStyleBadge(
@@ -392,7 +369,7 @@ export class ListingPromotionService {
       throw new AppError("برچسب نمایش فروش ویژه الزامی است.", 400);
     }
 
-    if (!skipPriceValidation && body.discountPercent && !hasPrice && entity !== "BUSINESS") {
+    if (!skipPriceValidation && body.discountPercent && !hasPrice) {
       throw new AppError("برای نمایش تخفیف، ثبت قیمت الزامی است.", 400);
     }
   }
@@ -511,56 +488,7 @@ export class ListingPromotionService {
       return row;
     }
 
-    if (entity === "BUSINESS") {
-      const [row] = await db
-        .select({
-          id: businessProfiles.id,
-          userId: businessProfiles.ownerUserId,
-          promotionTier: businessProfiles.promotionTier,
-          promotionUntil: businessProfiles.promotionUntil,
-          promotionDiscountPercent: businessProfiles.promotionDiscountPercent,
-          publishedAt: businessProfiles.publishedAt,
-        })
-        .from(businessProfiles)
-        .where(
-          and(
-            eq(businessProfiles.id, listingId),
-            scope?.ownerUserId != null ? eq(businessProfiles.ownerUserId, scope.ownerUserId) : undefined,
-            scope?.ownerUserId != null ? eq(businessProfiles.status, "ACTIVE") : undefined,
-            isNull(businessProfiles.deletedAt),
-          ),
-        )
-        .limit(1);
-
-      if (!row) throw new AppError("کسب‌وکار یافت نشد.", 404);
-      return { ...row, price: null };
-    }
-
-    const [row] = await db
-      .select({
-        id: businessEquipmentOfferings.id,
-        userId: businessProfiles.ownerUserId,
-        price: businessEquipmentOfferings.priceRate,
-        promotionTier: businessEquipmentOfferings.promotionTier,
-        promotionUntil: businessEquipmentOfferings.promotionUntil,
-        promotionDiscountPercent: businessEquipmentOfferings.promotionDiscountPercent,
-        publishedAt: businessEquipmentOfferings.publishedAt,
-      })
-      .from(businessEquipmentOfferings)
-      .innerJoin(businessProfiles, eq(businessEquipmentOfferings.businessId, businessProfiles.id))
-      .where(
-        and(
-          eq(businessEquipmentOfferings.id, listingId),
-          scope?.ownerUserId != null ? eq(businessProfiles.ownerUserId, scope.ownerUserId) : undefined,
-          scope?.ownerUserId != null ? eq(businessEquipmentOfferings.status, "ACTIVE") : undefined,
-          isNull(businessEquipmentOfferings.deletedAt),
-          isNull(businessProfiles.deletedAt),
-        ),
-      )
-      .limit(1);
-
-    if (!row) throw new AppError("ماشین یافت نشد.", 404);
-    return row;
+    throw new AppError("نوع موجودیت نامعتبر است.", 400);
   }
 }
 

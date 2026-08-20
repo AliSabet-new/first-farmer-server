@@ -348,7 +348,7 @@ export class VideoService {
   }
 
   /**
-   * Moves a video from one entity to another (e.g. SUPPLIER_APPLICATION → BUSINESS on approve).
+   * Moves a video from one entity to another.
    * Also used when replacing the intro video on resubmit.
    */
   async transferEntityLink(

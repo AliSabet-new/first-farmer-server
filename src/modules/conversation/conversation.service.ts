@@ -145,6 +145,46 @@ export class ConversationService {
     return this.getMine(userId, publicId);
   }
 
+  async findOrCreateSupplyConversation(
+    buyerUserId: number,
+    ownerUserId: number,
+    contextType: "PRODUCT_SUPPLY" | "INPUTS_SUPPLY",
+    orderId: number,
+    title: string,
+  ) {
+    assertNotSelf(buyerUserId, ownerUserId);
+    await this.assertActiveUser(ownerUserId);
+
+    const existing = await this.findExistingContext(buyerUserId, ownerUserId, contextType, orderId);
+    if (existing) {
+      await this.unhideMembership(existing.conversationId, buyerUserId);
+      return this.getMine(buyerUserId, existing.publicId);
+    }
+
+    const publicId = generateConversationPublicId();
+    await this.db.instance.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(conversations)
+        .values({
+          publicId,
+          kind: "LISTING",
+          title,
+          contextType,
+          contextId: orderId,
+          createdByUserId: buyerUserId,
+          memberCount: 2,
+        })
+        .$returningId();
+
+      await tx.insert(conversationMembers).values([
+        { conversationId: inserted.id, userId: buyerUserId, role: "MEMBER" },
+        { conversationId: inserted.id, userId: ownerUserId, role: "OWNER" },
+      ]);
+    });
+
+    return this.getMine(buyerUserId, publicId);
+  }
+
   async hideConversation(userId: number, publicId: string) {
     const access = await this.requireConversationRow(userId, publicId);
 
@@ -360,6 +400,9 @@ export class ConversationService {
       if (row.contextId == null || row.contextType === "NONE") continue;
       if (row.contextType === "CLASSIFIED") classifiedIds.push(row.contextId);
       if (row.contextType === "OWNER_PRODUCT") ownerProductIds.push(row.contextId);
+      if (row.contextType === "PRODUCT_SUPPLY" || row.contextType === "INPUTS_SUPPLY") {
+        map.set(`${row.contextType}:${row.contextId}`, { id: row.contextId, title: row.title ?? "سفارش تامین" });
+      }
     }
 
     const [classifiedRows, ownerRows] = await Promise.all([
@@ -501,7 +544,7 @@ export class ConversationService {
   private async findExistingContext(
     userId: number,
     targetUserId: number,
-    contextType: "CLASSIFIED" | "OWNER_PRODUCT",
+    contextType: "CLASSIFIED" | "OWNER_PRODUCT" | "PRODUCT_SUPPLY" | "INPUTS_SUPPLY",
     contextId: number,
     tx: DbOrTx = this.db.instance,
   ) {
@@ -559,6 +602,10 @@ export class ConversationService {
         .where(eq(ownerProductRegistrations.id, contextId))
         .limit(1);
       return row ?? null;
+    }
+
+    if (contextType === "PRODUCT_SUPPLY" || contextType === "INPUTS_SUPPLY") {
+      return { id: contextId, title: "سفارش تامین" };
     }
 
     return null;

@@ -316,6 +316,55 @@
       "when": 1784541000000,
       "tag": "0044_business_inputs_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "5",
+      "when": 1784542000000,
+      "tag": "0045_drop_supplier_drone_combine",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "5",
+      "when": 1784543000000,
+      "tag": "0046_drop_all_business",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "5",
+      "when": 1784544000000,
+      "tag": "0047_business_platform",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "5",
+      "when": 1784545000000,
+      "tag": "0048_listing_kind_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "5",
+      "when": 1784546000000,
+      "tag": "0049_child_business_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "5",
+      "when": 1784547000000,
+      "tag": "0050_product_supplier_deal_terms",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "5",
+      "when": 1784548000000,
+      "tag": "0051_inputs_supplier_deal_terms",
+      "breakpoints": true
     }
   ]
 }

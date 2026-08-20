@@ -1,0 +1,74 @@
+import { FileHelpers, fileHelpers, IMAGE_SIZES } from "@/common";
+import { ApiResponse, catchAsync } from "@/core";
+import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
+import type { BusinessKind } from "@/config/schema/enums";
+
+import { supplierListingServiceInstance, SupplierListingService } from "@modules/supply/supplier-listing.service";
+import type {
+  CreateSupplierListingSchemaType,
+  SupplierListingMineQuerySchemaType,
+  UpdateSupplierListingSchemaType,
+} from "@modules/supply/supplier-listing.dto";
+
+export class SupplierListingController {
+  constructor(
+    private readonly service: SupplierListingService,
+    private readonly files: FileHelpers,
+    private readonly kind: BusinessKind,
+  ) {}
+
+  listMine = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as SupplierListingMineQuerySchemaType;
+    const data = await this.service.listMine(req.userId!, this.kind, query);
+    res.json(ApiResponse.success(data));
+  });
+
+  getMine = catchAsync(async (req, res) => {
+    const data = await this.service.getMine(req.userId!, this.kind, Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  getPublic = catchAsync(async (req, res) => {
+    const data = await this.service.getPublic(this.kind, Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  create = catchAsync<CreateSupplierListingSchemaType>(async (req, res) => {
+    const media = this.files.getFilesByField(req, "media").map((f) => f.path);
+    const data = await this.service.create(req.userId!, this.kind, req.body, media);
+    res.status(201).json(ApiResponse.success(data, this.kind === "INPUTS" ? "نهاده ثبت شد" : "محصول ثبت شد"));
+  });
+
+  update = catchAsync<UpdateSupplierListingSchemaType>(async (req, res) => {
+    const mediaFiles = this.files.getFilesByField(req, "media");
+    const media = mediaFiles.length > 0 ? mediaFiles.map((f) => f.path) : undefined;
+    const data = await this.service.update(req.userId!, this.kind, Number(req.params.id), req.body, media);
+    res.json(ApiResponse.success(data, this.kind === "INPUTS" ? "نهاده به‌روزرسانی شد" : "محصول به‌روزرسانی شد"));
+  });
+
+  remove = catchAsync(async (req, res) => {
+    const data = await this.service.remove(req.userId!, this.kind, Number(req.params.id));
+    res.json(ApiResponse.success(data, this.kind === "INPUTS" ? "نهاده حذف شد" : "محصول حذف شد"));
+  });
+}
+
+export const productListingControllerInstance = new SupplierListingController(
+  supplierListingServiceInstance,
+  fileHelpers,
+  "PRODUCT",
+);
+export const inputsListingControllerInstance = new SupplierListingController(
+  supplierListingServiceInstance,
+  fileHelpers,
+  "INPUTS",
+);
+
+export const supplierListingMediaUpload = uploadMiddleware.multiple(
+  "media",
+  10,
+  {
+    destination: "./public/business-listings",
+    allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
+  },
+  { format: "webp", quality: 82, resize: IMAGE_SIZES.LARGE },
+);

@@ -9,6 +9,7 @@ import { AdminUtils } from "@modules/admin/admin.utils";
 import { DETAIL_COLUMNS, LIST_COLUMNS, SORT_MAP } from "@modules/admin/users/admin-user.constants";
 import { normalizeBanExpiryDate } from "@modules/user/user-ban.utils";
 import { walletServiceInstance } from "@modules/wallet/wallet.service";
+import { businessServiceInstance } from "@modules/business/business.service";
 
 import type {
   AdjustUserWalletBodyType,
@@ -140,6 +141,9 @@ export class AdminUserService {
 
     try {
       await this.db.instance.update(users).set(payload).where(eq(users.id, id));
+      if (data.isBanned === true) {
+        await businessServiceInstance.suspendByOwnerUserId(id);
+      }
       return this.findOne(id);
     } catch (error) {
       this.throwWriteError(error);

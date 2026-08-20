@@ -103,7 +103,21 @@ export function shouldShowUpgradedLabel(row: PromotionListingRow, now = new Date
   return now.getTime() - row.publishedAt.getTime() <= MS_DAY;
 }
 
-export function enrichListingPromotion<T extends PromotionListingRow>(row: T, now = new Date()) {
+export type EnrichedListingPromotion<T extends PromotionListingRow = PromotionListingRow> = T & {
+  promotionTier: PromotionTier;
+  promotionUntil: Date | null;
+  promotionDiscountPercent: number | null;
+  discount: string | number | null;
+  promotionBadgeLabel: string | null;
+  promotionIsSpecialSale: boolean;
+  promotionIsQuickSale: boolean;
+  promotionStyleBadge: string | null;
+};
+
+export function enrichListingPromotion<T extends PromotionListingRow>(
+  row: T,
+  now = new Date(),
+): EnrichedListingPromotion<T> {
   const tier = (row.promotionTier ?? PROMOTION_TIER.NONE) as PromotionTier;
   const discountPercent = getEffectivePromotionDiscount(row, now);
 

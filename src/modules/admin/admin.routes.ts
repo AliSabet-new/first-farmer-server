@@ -16,13 +16,11 @@ import { adminMarketPriceRoutes } from "@modules/admin/market-prices";
 import { adminVideoRoutes } from "@modules/admin/videos/admin-video.routes";
 import { adminTagRoutes } from "@modules/admin/tags/admin-tag.routes";
 import { adminReviewRoutes } from "@modules/admin/reviews";
-import { adminSupplierApplicationRoutes } from "@modules/admin/supplier-applications";
-import { adminSupplierTrustRoutes } from "@modules/admin/supplier-trust";
-import { adminBusinessRoutes } from "@modules/admin/businesses";
-import { adminEquipmentRoutes } from "@modules/admin/businesses/admin-equipment.routes";
 import { adminListingPromotionRoutes } from "@modules/admin/listing-promotions/admin-listing-promotion.routes";
 import { adminPromotionStyleBadgeRoutes } from "@modules/admin/promotion-style-badges/admin-promotion-style-badge.routes";
-import { adminMarketplaceRequestRoutes } from "@modules/admin/marketplace";
+import { adminBusinessApplicationRoutes, adminBusinessRoutes } from "@modules/admin/business-applications/admin-business-application.routes";
+import { adminProductSupplyRoutes } from "@modules/product-supply/product-supply.routes";
+import { adminInputsSupplyRoutes } from "@modules/inputs-supply/inputs-supply.routes";
 
 const router = Router();
 
@@ -42,12 +40,11 @@ router.use("/platform-settings", adminPlatformSettingsRoutes);
 router.use("/market-prices", adminMarketPriceRoutes);
 router.use("/videos", adminVideoRoutes);
 router.use("/tags", adminTagRoutes);
-router.use("/supplier-applications", adminSupplierApplicationRoutes);
-router.use("/supplier-trust-verifications", adminSupplierTrustRoutes);
-router.use("/businesses", adminBusinessRoutes);
-router.use("/equipment", adminEquipmentRoutes);
 router.use("/promotions", adminListingPromotionRoutes);
 router.use("/promotion-style-badges", adminPromotionStyleBadgeRoutes);
-router.use("/marketplace/requests", adminMarketplaceRequestRoutes);
+router.use("/business-applications", adminBusinessApplicationRoutes);
+router.use("/businesses", adminBusinessRoutes);
+router.use("/product-supply", adminProductSupplyRoutes);
+router.use("/inputs-supply", adminInputsSupplyRoutes);
 
 export { router as adminRoutes };

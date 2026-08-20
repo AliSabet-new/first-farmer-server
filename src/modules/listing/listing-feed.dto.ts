@@ -36,7 +36,6 @@ export type ListingFeedQuerySchemaType = z.infer<typeof ListingFeedQuerySchema>;
 export const ListingMineQuerySchema = PaginationQuerySchema.extend({
   approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
   status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
-  businessId: z.coerce.number().int().positive().optional(),
 });
 
 export type ListingMineQuerySchemaType = z.infer<typeof ListingMineQuerySchema>;

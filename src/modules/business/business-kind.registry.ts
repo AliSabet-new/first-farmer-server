@@ -1,0 +1,66 @@
+import { z } from "zod";
+
+import {
+  CAPACITY_PERIODS,
+  INPUTS_ACTIVITY_CATEGORIES,
+  INPUTS_SUPPLIER_ROLES,
+  PRICE_UNITS,
+  PRODUCT_SUPPLIER_PAYMENT_TERMS,
+  PRODUCT_SUPPLIER_ROLES,
+  PRODUCT_SUPPLIER_TRANSACTION_TYPES,
+} from "@/config/schema/enums";
+import type { BusinessKind } from "@/config/schema/enums";
+
+const coverageFields = {
+  coverageProvinceIds: z.array(z.coerce.number().int().positive()).max(50).default([]),
+  coverageNationwide: z.boolean().default(false),
+  coverageExport: z.boolean().default(false),
+  coverageNotes: z.string().trim().max(2000).optional().nullable(),
+  capacityAmount: z.coerce.number().positive().optional().nullable(),
+  capacityUnit: z.enum(PRICE_UNITS).optional().nullable(),
+  capacityPeriod: z.enum(CAPACITY_PERIODS).optional().nullable(),
+  yearsOfExperience: z.coerce.number().int().min(0).max(80).optional().nullable(),
+  interestTags: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
+};
+
+export const ProductKindPayloadSchema = z.object({
+  schemaVersion: z.literal(1).default(1),
+  roles: z.array(z.enum(PRODUCT_SUPPLIER_ROLES)).min(1, "حداقل یک نقش انتخاب کنید").max(8),
+  activityCategories: z.array(z.string().trim().min(1)).min(1, "حداقل یک دسته انتخاب کنید").max(2, "حداکثر ۲ دسته فعالیت مجاز است"),
+  transactionTypes: z
+    .array(z.enum(PRODUCT_SUPPLIER_TRANSACTION_TYPES))
+    .default([])
+    .refine((values) => values.length > 0, "حداقل یک نوع معامله انتخاب کنید"),
+  paymentTerms: z
+    .array(z.enum(PRODUCT_SUPPLIER_PAYMENT_TERMS))
+    .default([])
+    .refine((values) => values.length > 0, "حداقل یک شرط پرداخت انتخاب کنید"),
+  ...coverageFields,
+});
+
+export const InputsKindPayloadSchema = z.object({
+  schemaVersion: z.literal(1).default(1),
+  roles: z.array(z.enum(INPUTS_SUPPLIER_ROLES)).min(1, "حداقل یک نقش انتخاب کنید").max(8),
+  activityCategories: z
+    .array(z.enum(INPUTS_ACTIVITY_CATEGORIES))
+    .min(1, "حداقل یک دسته انتخاب کنید")
+    .max(2, "حداکثر ۲ دسته فعالیت مجاز است"),
+  transactionTypes: z
+    .array(z.enum(PRODUCT_SUPPLIER_TRANSACTION_TYPES))
+    .default([])
+    .refine((values) => values.length > 0, "حداقل یک نوع معامله انتخاب کنید"),
+  paymentTerms: z
+    .array(z.enum(PRODUCT_SUPPLIER_PAYMENT_TERMS))
+    .default([])
+    .refine((values) => values.length > 0, "حداقل یک شرط پرداخت انتخاب کنید"),
+  ...coverageFields,
+});
+
+export type ProductKindPayload = z.infer<typeof ProductKindPayloadSchema>;
+export type InputsKindPayload = z.infer<typeof InputsKindPayloadSchema>;
+export type KindPayload = ProductKindPayload | InputsKindPayload;
+
+export function parseKindPayload(kind: BusinessKind, raw: unknown): KindPayload {
+  if (kind === "PRODUCT") return ProductKindPayloadSchema.parse(raw);
+  return InputsKindPayloadSchema.parse(raw);
+}

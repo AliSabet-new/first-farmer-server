@@ -1,1331 +1,816 @@
-import { and, asc, avg, count, desc, eq, exists, inArray, isNull, like, lte, ne, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 
 import {
-  businessEquipmentOfferings,
+  auditLogs,
+  businessApplications,
   businessProfiles,
-  businessSupplierProfiles,
-  businessTypeMembers,
-  businessTypes,
   cities,
-  listingReviews,
-  marketplaceOrders,
-  ownerProductRegistrations,
-  provinces,
-  supplierApplications,
-  supplierProductMedia,
-  supplierProducts,
+  inputsBusinessProfiles,
+  productBusinessProfiles,
   users,
 } from "@/config";
-import { ErrorDefinitions, parseJsonArray, parseStringArray, patchPayload, toDecimalString } from "@/common";
+import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
-import type { UploadedFileDetails } from "@/common/types/express";
-import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
+import { slugify } from "@/common/utils/slug";
 import { AppError, DBService, dbServiceInstance } from "@/core";
-import { fetchOwnerProductCoverMap } from "@modules/listing/listing-media.utils";
-import { enrichListingPromotion, promotionPinOrder } from "@modules/listing-promotion/listing-promotion.utils";
-import { parseActivityScopes, parseSupplierRoles, splitActivityScopes } from "@modules/supplier-application/supplier-application.utils";
-import { videoServiceInstance } from "@modules/video/video.service";
-import { buildBusinessMedia } from "@modules/business/business-media.utils";
-import { touchBusinessLastActive } from "@modules/business/business-activity.utils";
-import { businessCoworkerServiceInstance } from "@modules/business-coworker/business-coworker.service";
-import { businessFollowServiceInstance } from "@modules/business-follow/business-follow.service";
+import { locationServiceInstance, type ResolvedCity } from "@modules/location";
+import { notificationServiceInstance } from "@modules/notification/notification.service";
+import { videoServiceInstance } from "@modules/video";
 
+import { parseKindPayload, type KindPayload } from "@modules/business/business-kind.registry";
 import type {
-  BusinessPublicListQuerySchemaType,
-  CreateBusinessReviewSchemaType,
-  UpdateMyBusinessSchemaType,
+  AdminApplicationListQuerySchemaType,
+  AdminBusinessByPhoneQuerySchemaType,
+  AdminProvisionBusinessSchemaType,
+  AdminReviewApplicationSchemaType,
+  AdminSuspendBusinessSchemaType,
+  BusinessMineQuerySchemaType,
+  CreateBusinessApplicationSchemaType,
+  PatchBusinessChildSchemaType,
+  PatchMyBusinessSchemaType,
+  PublicSupplierQuerySchemaType,
+  UpdateBusinessApplicationSchemaType,
 } from "@modules/business/business.dto";
+import type { BusinessKind } from "@/config/schema/enums";
+import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
+import { normalizeIranPhone } from "@/common/utils/phone";
+
+function mysqlAffectedRows(result: unknown): number {
+  const header = Array.isArray(result) ? result[0] : result;
+  if (!header || typeof header !== "object") return 0;
+  const row = header as { affectedRows?: number; rowsAffected?: number };
+  return Number(row.affectedRows ?? row.rowsAffected ?? 0);
+}
+
+const OPEN_APPLICATION_STATUSES = ["DRAFT", "PENDING", "CHANGES_REQUESTED"] as const;
+
+function defaultAdminKindPayload(kind: BusinessKind) {
+  if (kind === "PRODUCT") {
+    return {
+      schemaVersion: 1 as const,
+      roles: ["TRADER"],
+      activityCategories: ["عمده"],
+      transactionTypes: ["SELL"],
+      paymentTerms: ["CASH"],
+      coverageProvinceIds: [] as number[],
+      coverageNationwide: true,
+      coverageExport: false,
+      interestTags: [] as string[],
+    };
+  }
+  return {
+    schemaVersion: 1 as const,
+    roles: ["DISTRIBUTOR"],
+    activityCategories: ["FERTILIZER"],
+    transactionTypes: ["SELL"],
+    paymentTerms: ["CASH"],
+    coverageProvinceIds: [] as number[],
+    coverageNationwide: true,
+    coverageExport: false,
+    interestTags: [] as string[],
+  };
+}
+
+type ChildRow = typeof productBusinessProfiles.$inferSelect;
 
 export class BusinessService {
   constructor(private readonly db: DBService) {}
 
-  async getMine(userId: number) {
-    const profiles = await this.db.instance
-      .select({
-        profile: businessProfiles,
-        cityName: cities.name,
-        provinceName: provinces.name,
+  async createApplication(userId: number, data: CreateBusinessApplicationSchemaType) {
+    await this.assertCanApply(userId, data.kind);
+    const city = await this.requireCity(data.cityId);
+    const kindPayload = parseKindPayload(data.kind, data.kindPayload);
+
+    const [inserted] = await this.db.instance
+      .insert(businessApplications)
+      .values({
+        userId,
+        kind: data.kind,
+        status: "DRAFT",
+        ...this.introColumns(data, city),
+        kindPayload,
       })
-      .from(businessProfiles)
-      .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
-      .leftJoin(provinces, eq(businessProfiles.provinceId, provinces.id))
-      .where(and(eq(businessProfiles.ownerUserId, userId), isNull(businessProfiles.deletedAt)))
-      .orderBy(desc(businessProfiles.createdAt));
+      .$returningId();
 
-    const businesses = await Promise.all(
-      profiles.map(async (row) => {
-        const [types, productCount, equipmentOfferings, video, followersCount] = await Promise.all([
-          this.fetchBusinessTypes(row.profile.id),
-          this.countBusinessProducts(row.profile.id, true, row.profile.kind),
-          this.fetchEquipmentOfferingsPreview(row.profile.id),
-          videoServiceInstance.getForEntity("BUSINESS", row.profile.id),
-          businessFollowServiceInstance.followersCount(row.profile.id),
-        ]);
-        const media = buildBusinessMedia({
-          logoPath: row.profile.logoPath,
-          coverPath: row.profile.coverPath,
-          galleryPaths: row.profile.galleryPaths,
-          video,
-        });
-        return {
-          ...row.profile,
-          kind: row.profile.kind ?? "SUPPLIER",
-          applicationCategory: row.profile.kind ?? "SUPPLIER",
-          offeredServices: parseStringArray(row.profile.offeredServices),
-          equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(row.profile.equipmentCapabilities).filter(
-            (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
-          ),
-          media,
-          logoPath: media.logoUrl,
-          coverPath: media.coverUrl,
-          galleryPaths: media.galleryUrls,
-          video: media.video,
-          videoPublicId: media.videoPublicId,
-          hasVideo: media.hasVideo,
-          cityName: row.cityName,
-          provinceName: row.provinceName,
-          types,
-          productCount,
-          equipmentOfferings,
-          equipmentCount: equipmentOfferings.length,
-          followersCount,
-        };
-      }),
-    );
-
-    return { businesses };
+    return this.getApplication(userId, inserted.id);
   }
 
-  async getMineById(userId: number, businessId: number) {
-    const profile = await this.findOwnedProfileById(userId, businessId, { required: true });
-    const [[types, productCount], location, products, equipmentOfferings, supplierExt, video, followersCount] =
-      await Promise.all([
-        Promise.all([
-          this.fetchBusinessTypes(profile.id),
-          this.countBusinessProducts(profile.id, true, profile.kind),
-        ]),
-        this.fetchLocationNames(profile.provinceId, profile.cityId),
-        this.fetchOwnedProducts(profile.id, profile.kind),
-        this.fetchEquipmentOfferingsPreview(profile.id),
-        this.fetchSupplierExtension(profile.id),
-        videoServiceInstance.getForEntity("BUSINESS", profile.id),
-        businessFollowServiceInstance.followersCount(profile.id),
-      ]);
-
-    const media = buildBusinessMedia({
-      logoPath: profile.logoPath,
-      coverPath: profile.coverPath,
-      galleryPaths: profile.galleryPaths,
-      video,
-    });
-
-    return enrichListingPromotion({
-      ...profile,
-      latitude: profile.latitude != null ? Number(profile.latitude) : null,
-      longitude: profile.longitude != null ? Number(profile.longitude) : null,
-      serviceRadiusKm: profile.serviceRadiusKm != null ? Number(profile.serviceRadiusKm) : null,
-      offeredServices: parseStringArray(supplierExt?.offeredServices ?? profile.offeredServices),
-      equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(profile.equipmentCapabilities).filter(
-        (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
-      ),
-      interestTags: parseStringArray(supplierExt?.interestTags),
-      coverageNotes: supplierExt?.coverageNotes ?? profile.coverageNotes,
-      supplierRoles: parseSupplierRoles(supplierExt?.supplierRoles),
-      activityScopes: parseActivityScopes(supplierExt?.activityScopes),
-      ...splitActivityScopes(parseActivityScopes(supplierExt?.activityScopes)),
-      specialtyProfile: supplierExt?.specialtyProfile ?? null,
-      specialtyCompletedAt: supplierExt?.specialtyCompletedAt ?? null,
-      media,
-      logoPath: media.logoUrl,
-      coverPath: media.coverUrl,
-      galleryPaths: media.galleryUrls,
-      video: media.video,
-      videoPublicId: media.videoPublicId,
-      profileCompletionPercent: this.computeProfileCompletion({
-        profile,
-        supplierExt,
-        productCount,
-      }),
-      ...location,
-      types,
-      productCount,
-      products,
-      equipmentOfferings,
-      equipmentCount: equipmentOfferings.length,
-      followersCount,
-    });
-  }
-
-  async updateMineById(
-    userId: number,
-    businessId: number,
-    data: UpdateMyBusinessSchemaType,
-    media?: {
-      gallery?: UploadedFileDetails[];
-      logo?: UploadedFileDetails | null;
-      cover?: UploadedFileDetails | null;
-    },
-  ) {
-    const profile = await this.findOwnedProfileById(userId, businessId, { required: true });
-
-    if (profile.status !== "ACTIVE") {
-      throw new AppError("فقط کسب‌وکارهای فعال قابل ویرایش هستند.", 400);
+  async updateApplication(userId: number, id: number, data: UpdateBusinessApplicationSchemaType) {
+    const existing = await this.requireOwnedApplication(userId, id);
+    if (existing.status === "APPROVED") {
+      throw new AppError("درخواست تأییدشده قابل ویرایش نیست.", 409);
+    }
+    if (existing.status === "PENDING") {
+      throw new AppError("درخواست در حال بررسی است. منتظر نتیجه بمانید یا صبر کنید تا وضعیت تغییر کند.", 409);
     }
 
-    const galleryFiles = media?.gallery ?? [];
-    const currentGallery = parseStringArray(profile.galleryPaths);
-    const keptSet = new Set((data.keptGalleryPaths ?? []).map((path) => path.trim()).filter(Boolean));
-    const retainedGallery =
-      data.keptGalleryPaths != null
-        ? currentGallery.filter((path) => {
-            const publicPath = toPublicStoragePath(path) ?? path;
-            return keptSet.has(path) || keptSet.has(publicPath);
-          })
-        : currentGallery;
-    const nextGallery = [...retainedGallery, ...galleryFiles.map((file) => file.path)].slice(0, 12);
+    const kind = data.kind ?? existing.kind;
+    if (data.kind && data.kind !== existing.kind) {
+      await this.assertCanApply(userId, data.kind, existing.id);
+    }
 
-    const hasMediaChange =
-      galleryFiles.length > 0 || data.keptGalleryPaths != null || Boolean(media?.logo) || Boolean(media?.cover);
+    let cityId = existing.cityId;
+    let provinceId = existing.provinceId;
+    if (data.cityId != null) {
+      const city = await this.requireCity(data.cityId);
+      cityId = city.cityId;
+      provinceId = city.provinceId;
+    }
+
+    const kindPayload =
+      data.kindPayload !== undefined || data.kind
+        ? parseKindPayload(kind, data.kindPayload ?? existing.kindPayload)
+        : undefined;
+
+    const payload = patchPayload({
+      kind,
+      displayName: data.displayName,
+      description: data.description,
+      contactPhone: data.contactPhone,
+      whatsappPhone: data.whatsappPhone,
+      websiteUrl: data.websiteUrl,
+      instagramUrl: data.instagramUrl,
+      telegramUrl: data.telegramUrl,
+      cityId,
+      provinceId,
+      latitude: data.latitude !== undefined ? toDecimalString(data.latitude) : undefined,
+      longitude: data.longitude !== undefined ? toDecimalString(data.longitude) : undefined,
+      address: data.address,
+      logoPath: data.logoPath,
+      coverPath: data.coverPath,
+      galleryPaths: data.galleryPaths,
+      videoPublicId: data.videoPublicId,
+      kindPayload,
+      status: existing.status === "REJECTED" ? ("DRAFT" as const) : undefined,
+    });
+
+    if (Object.keys(payload).length > 0) {
+      await this.db.instance.update(businessApplications).set(payload).where(eq(businessApplications.id, id));
+    }
+
+    return this.getApplication(userId, id);
+  }
+
+  async submitApplication(userId: number, id: number) {
+    const existing = await this.requireOwnedApplication(userId, id);
+    if (existing.status === "APPROVED" || existing.status === "PENDING") {
+      throw new AppError("این درخواست قبلاً ارسال شده است.", 409);
+    }
+    if (!existing.termsAcceptedAt && existing.status !== "CHANGES_REQUESTED") {
+      // submit DTO already required terms; stamp now
+    }
+
+    await this.assertCanApply(userId, existing.kind, existing.id);
+    parseKindPayload(existing.kind, existing.kindPayload);
+
+    await this.db.instance
+      .update(businessApplications)
+      .set({
+        status: "PENDING",
+        termsAcceptedAt: existing.termsAcceptedAt ?? new Date(),
+        rejectReason: null,
+      })
+      .where(eq(businessApplications.id, id));
+
+    return this.getApplication(userId, id);
+  }
+
+  async listMine(userId: number, query: BusinessMineQuerySchemaType) {
+    const { page, limit, kind, status } = query;
+    const where = and(
+      eq(businessApplications.userId, userId),
+      isNull(businessApplications.deletedAt),
+      kind ? eq(businessApplications.kind, kind) : undefined,
+      status ? eq(businessApplications.status, status) : undefined,
+    );
+
+    const [rows, [{ total }]] = await Promise.all([
+      this.db.instance
+        .select()
+        .from(businessApplications)
+        .where(where)
+        .orderBy(desc(businessApplications.createdAt))
+        .limit(limit)
+        .offset(page * limit),
+      this.db.instance.select({ total: count() }).from(businessApplications).where(where),
+    ]);
+
+    return { data: rows, pagination: buildPagePagination(page, limit, total) };
+  }
+
+  async getApplication(userId: number, id: number) {
+    return this.requireOwnedApplication(userId, id);
+  }
+
+  async getMine(userId: number) {
+    const parent = await this.findParentByOwner(userId);
+    if (!parent) return { business: null, product: null, inputs: null };
+
+    const [product, inputs] = await Promise.all([
+      this.findChild("PRODUCT", parent.id),
+      this.findChild("INPUTS", parent.id),
+    ]);
+
+    return { business: parent, product, inputs };
+  }
+
+  async patchMine(userId: number, data: PatchMyBusinessSchemaType) {
+    const parent = await this.requireParentByOwner(userId);
+    if (parent.status === "SUSPENDED") throw new AppError("این کسب‌وکار مسدود است.", 403);
+
+    let cityId = parent.cityId;
+    let provinceId = parent.provinceId;
+    if (data.cityId != null) {
+      const city = await this.requireCity(data.cityId);
+      cityId = city.cityId;
+      provinceId = city.provinceId;
+    }
 
     const payload = patchPayload({
       name: data.name,
       description: data.description,
       contactPhone: data.contactPhone,
-      contactEmail: data.contactEmail,
+      whatsappPhone: data.whatsappPhone,
       websiteUrl: data.websiteUrl,
       instagramUrl: data.instagramUrl,
       telegramUrl: data.telegramUrl,
-      whatsappPhone: data.whatsappPhone,
-      addressLine: data.addressLine,
-      operatingHours: data.operatingHours,
-      offeredServices: data.offeredServices,
-      yearsOfExperience: data.yearsOfExperience,
-      licensesNotes: data.licensesNotes,
-      insuranceNotes: data.insuranceNotes,
-      equipmentCapabilities: data.equipmentCapabilities,
-      provinceId: data.provinceId,
-      cityId: data.cityId,
-      coverageNotes: data.coverageNotes,
-      latitude: toDecimalString(data.latitude),
-      longitude: toDecimalString(data.longitude),
-      serviceRadiusKm: toDecimalString(data.serviceRadiusKm),
-      logoPath: media?.logo?.path,
-      coverPath: media?.cover?.path,
-      galleryPaths: hasMediaChange ? nextGallery : undefined,
+      cityId,
+      provinceId,
+      latitude: data.latitude !== undefined ? toDecimalString(data.latitude) : undefined,
+      longitude: data.longitude !== undefined ? toDecimalString(data.longitude) : undefined,
+      address: data.address,
+      logoPath: data.logoPath,
+      coverPath: data.coverPath,
+      galleryPaths: data.galleryPaths,
+      status: data.status,
     });
 
-    await this.db.instance.transaction(async (tx) => {
       if (Object.keys(payload).length > 0) {
-        await tx.update(businessProfiles).set(payload).where(eq(businessProfiles.id, profile.id));
-      }
+      await this.db.instance.update(businessProfiles).set(payload).where(eq(businessProfiles.id, parent.id));
+    }
 
-      if (
-        profile.kind === "SUPPLIER" &&
-        (data.specialtyProfile !== undefined ||
-          data.markSpecialtyComplete !== undefined ||
-          data.offeredServices !== undefined ||
-          data.coverageNotes !== undefined ||
-          data.whatsappPhone !== undefined)
-      ) {
-        const supplierPatch = patchPayload({
-          specialtyProfile: data.specialtyProfile === null ? null : data.specialtyProfile,
-          specialtyCompletedAt: data.markSpecialtyComplete ? new Date() : undefined,
-          offeredServices: data.offeredServices,
-          coverageNotes: data.coverageNotes,
-          whatsappPhone: data.whatsappPhone,
-        });
-        if (Object.keys(supplierPatch).length > 0) {
-          await tx.update(businessSupplierProfiles).set(supplierPatch).where(eq(businessSupplierProfiles.businessId, profile.id));
-        }
-      }
+    if (data.videoPublicId) {
+      await videoServiceInstance.linkToEntity(this.db.instance, userId, data.videoPublicId, "BUSINESS", parent.id);
+    }
 
-      if (data.clearVideo) {
-        await videoServiceInstance.unlinkFromEntity(tx, "BUSINESS", profile.id);
-      } else if (data.videoPublicId) {
-        await videoServiceInstance.unlinkFromEntity(tx, "BUSINESS", profile.id);
-        await videoServiceInstance.linkToEntity(tx, userId, data.videoPublicId, "BUSINESS", profile.id);
-      }
-
-      await touchBusinessLastActive(tx, profile.id);
-    });
-
-    return this.getMineById(userId, businessId);
+    return this.getMine(userId);
   }
 
-  async listPublicSuppliers(query: BusinessPublicListQuerySchemaType) {
-    const { page, limit, search, provinceId, cityId, equipmentKind, supplierRole, verified, hasProducts, sort } =
-      query;
-    const offset = page * limit;
+  async patchChild(userId: number, kind: BusinessKind, data: PatchBusinessChildSchemaType) {
+    const parent = await this.requireParentByOwner(userId);
+    if (parent.status === "SUSPENDED") throw new AppError("این کسب‌وکار مسدود است.", 403);
+    const child = await this.findChild(kind, parent.id);
+    if (!child) throw new AppError("این نوع فعالیت هنوز تأیید نشده است.", 404);
 
-    // Product-supplier marketplace (/suppliers) must not mix in drone/combine operators.
-    // Pass equipmentKind to list equipment-capable businesses instead.
-    const equipmentFilter = equipmentKind
-      ? or(
-          eq(businessProfiles.kind, equipmentKind),
-          sql`JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), ${`"${equipmentKind}"`})`,
-          exists(
-            this.db.instance
-              .select({ one: sql`1` })
-              .from(businessEquipmentOfferings)
-              .where(
-                and(
-                  eq(businessEquipmentOfferings.businessId, businessProfiles.id),
-                  eq(businessEquipmentOfferings.equipmentKind, equipmentKind),
-                  eq(businessEquipmentOfferings.status, "ACTIVE"),
-                  isNull(businessEquipmentOfferings.deletedAt),
-                ),
-              ),
-          ),
-        )
-      : eq(businessProfiles.kind, "SUPPLIER");
+    const table = kind === "PRODUCT" ? productBusinessProfiles : inputsBusinessProfiles;
+    const payload: Record<string, unknown> = {};
+    if (data.status) payload.status = data.status;
+    if (data.name !== undefined) payload.name = data.name.trim();
+    if (data.description !== undefined) payload.description = data.description?.trim() || null;
+    if (data.kindPayload !== undefined) {
+      const parsed = parseKindPayload(kind, data.kindPayload);
+      Object.assign(payload, this.childColumnsFromPayload(parsed));
+    }
+
+    if (Object.keys(payload).length > 0) {
+      await this.db.instance.update(table).set(payload).where(eq(table.businessId, parent.id));
+    }
+
+    return this.getMine(userId);
+  }
+
+  async listPublic(kind: BusinessKind, query: PublicSupplierQuerySchemaType) {
+    const { page, limit, cityId, provinceId, search } = query;
+    const child = kind === "PRODUCT" ? productBusinessProfiles : inputsBusinessProfiles;
 
     const where = and(
       eq(businessProfiles.status, "ACTIVE"),
       isNull(businessProfiles.deletedAt),
-      equipmentFilter,
+      eq(child.status, "ACTIVE"),
       cityId ? eq(businessProfiles.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
-      supplierRole
-        ? sql`JSON_CONTAINS(COALESCE(${businessSupplierProfiles.supplierRoles}, JSON_ARRAY()), ${`"${supplierRole}"`})`
-        : undefined,
-      verified ? sql`${businessProfiles.trustLevel} >= 2` : undefined,
-      hasProducts
-        ? exists(
-            this.db.instance
-              .select({ one: sql`1` })
-              .from(supplierProducts)
-              .where(
-                and(
-                  eq(supplierProducts.businessId, businessProfiles.id),
-                  eq(supplierProducts.status, "ACTIVE"),
-                  isNull(supplierProducts.deletedAt),
-                ),
-              ),
-          )
-        : undefined,
       search
-        ? or(
-            like(users.firstName, `%${search}%`),
-            like(users.lastName, `%${search}%`),
-            like(users.phone, `%${search}%`),
-            like(businessProfiles.description, `%${search}%`),
-            like(businessProfiles.name, `%${search}%`),
-          )
+        ? or(like(child.name, `%${search}%`), like(businessProfiles.name, `%${search}%`))
         : undefined,
     );
 
-    const pinOrder = promotionPinOrder(businessProfiles);
-    const defaultOrder = [
-      pinOrder,
-      desc(businessProfiles.trustLevel),
-      desc(
-        sql`COALESCE(${businessProfiles.lastActiveAt}, ${businessProfiles.publishedAt}, ${businessProfiles.createdAt})`,
-      ),
-      desc(businessProfiles.id),
-    ] as const;
-
-    const orderBy =
-      sort === "newest"
-        ? [pinOrder, desc(businessProfiles.createdAt), desc(businessProfiles.id)]
-        : sort === "experience"
-          ? [
-              pinOrder,
-              desc(
-                sql`COALESCE(${businessSupplierProfiles.yearsOfExperience}, ${businessProfiles.yearsOfExperience}, 0)`,
-              ),
-              desc(businessProfiles.trustLevel),
-              desc(businessProfiles.id),
-            ]
-          : sort === "rating"
-            ? [
-                pinOrder,
-                desc(sql`(
-                  SELECT COALESCE(AVG(${listingReviews.score}), 0)
-                  FROM ${listingReviews}
-                  WHERE ${listingReviews.entityType} = 'BUSINESS'
-                    AND ${listingReviews.entityId} = ${businessProfiles.id}
-                    AND ${listingReviews.approvalStatus} = 'APPROVED'
-                    AND ${listingReviews.deletedAt} IS NULL
-                    AND ${listingReviews.replyToId} IS NULL
-                    AND ${listingReviews.score} IS NOT NULL
-                    AND ${listingReviews.score} > 0
-                )`),
-                desc(businessProfiles.trustLevel),
-                desc(businessProfiles.id),
-              ]
-            : sort === "products"
-              ? [
-                  pinOrder,
-                  desc(sql`(
-                    SELECT COUNT(*)
-                    FROM ${supplierProducts}
-                    WHERE ${supplierProducts.businessId} = ${businessProfiles.id}
-                      AND ${supplierProducts.status} = 'ACTIVE'
-                      AND ${supplierProducts.deletedAt} IS NULL
-                  )`),
-                  desc(businessProfiles.trustLevel),
-                  desc(businessProfiles.id),
-                ]
-              : defaultOrder;
-
-    const baseQuery = this.db.instance
+    const base = this.db.instance
       .select({
         id: businessProfiles.id,
-        ownerUserId: businessProfiles.ownerUserId,
-        name: businessProfiles.name,
+        name: child.name,
         slug: businessProfiles.slug,
-        kind: businessProfiles.kind,
+        description: sql<string | null>`COALESCE(${child.description}, ${businessProfiles.description})`,
         logoPath: businessProfiles.logoPath,
-        yearsOfExperience: businessProfiles.yearsOfExperience,
-        provinceId: businessProfiles.provinceId,
+        coverPath: businessProfiles.coverPath,
         cityId: businessProfiles.cityId,
-        supplierRoles: businessSupplierProfiles.supplierRoles,
-        trustLevel: businessProfiles.trustLevel,
-        createdAt: businessProfiles.createdAt,
-        cityName: cities.name,
-        provinceName: provinces.name,
-        ownerAvatar: users.avatar,
-        ownerIsVerified: users.isVerified,
+        publishedAt: businessProfiles.publishedAt,
+        supplierRoles: child.roles,
+        activityCategories: child.activityCategories,
+        yearsOfExperience: child.yearsOfExperience,
+        interestTags: child.interestTags,
       })
       .from(businessProfiles)
-      .innerJoin(users, eq(businessProfiles.ownerUserId, users.id))
-      .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
-      .leftJoin(provinces, eq(businessProfiles.provinceId, provinces.id))
-      .leftJoin(businessSupplierProfiles, eq(businessSupplierProfiles.businessId, businessProfiles.id))
-      .where(where)
-      .orderBy(...orderBy)
-      .limit(limit)
-      .offset(offset);
+      .innerJoin(child, eq(child.businessId, businessProfiles.id))
+      .leftJoin(cities, eq(businessProfiles.cityId, cities.id));
 
-    const countQuery = this.db.instance
+    const [rows, [{ total }]] = await Promise.all([
+      base.where(where).orderBy(desc(businessProfiles.publishedAt), desc(businessProfiles.id)).limit(limit).offset(page * limit),
+      this.db.instance
       .select({ total: count() })
       .from(businessProfiles)
-      .innerJoin(users, eq(businessProfiles.ownerUserId, users.id))
+        .innerJoin(child, eq(child.businessId, businessProfiles.id))
       .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
-      .leftJoin(businessSupplierProfiles, eq(businessSupplierProfiles.businessId, businessProfiles.id))
-      .where(where);
-
-    const [rows, [{ total }]] = await Promise.all([baseQuery, countQuery]);
-    const [productsByBusiness, reviewStatsByBusiness] = await Promise.all([
-      this.fetchProductsPreview(
-        rows.map((row) => ({ id: row.id, ownerUserId: row.ownerUserId })),
-        3,
-      ),
-      this.fetchReviewStatsByBusinessIds(rows.map((row) => row.id)),
+        .where(where),
     ]);
+
+    const labels = await locationServiceInstance.getLabelsByCityIds(
+      this.db.instance,
+      rows.map((r) => r.cityId).filter((id): id is number => id != null),
+    );
 
     return {
       data: rows.map((row) => {
-        const productsEntry = productsByBusiness.get(row.id);
-        const reviewStats = reviewStatsByBusiness.get(row.id) ?? { reviewsCount: 0, averageScore: null };
-        const logoUrl = toPublicStoragePath(row.logoPath) ?? row.logoPath ?? null;
-        const ownerAvatarUrl = toPublicStoragePath(row.ownerAvatar) ?? row.ownerAvatar ?? null;
-        const displayLogoUrl = logoUrl || ownerAvatarUrl;
-
+        const location = row.cityId != null ? labels.get(row.cityId) : undefined;
         return {
-          id: row.id,
-          ownerUserId: row.ownerUserId,
-          slug: row.slug,
-          kind: row.kind ?? "SUPPLIER",
-          name: row.name,
-          logoPath: displayLogoUrl,
-          cityId: row.cityId,
-          provinceId: row.provinceId,
-          cityName: row.cityName,
-          provinceName: row.provinceName,
-          supplierRoles: parseSupplierRoles(row.supplierRoles),
-          yearsOfExperience: row.yearsOfExperience,
-          trustLevel: row.trustLevel ?? 1,
-          createdAt: row.createdAt,
-          media: {
-            logoUrl,
-            displayLogoUrl,
-            ownerAvatarUrl,
-          },
-          owner: {
-            id: row.ownerUserId,
-            avatar: row.ownerAvatar,
-            isVerified: row.ownerIsVerified,
-          },
-          products: productsEntry?.items ?? [],
-          productsCount: productsEntry?.count ?? 0,
-          stats: {
-            reviewsCount: reviewStats.reviewsCount,
-            averageScore: reviewStats.averageScore,
-          },
+          ...row,
+          kind,
+          cityName: location?.cityName ?? null,
+          provinceName: location?.provinceName ?? null,
+          locationLabel: location?.label ?? null,
         };
       }),
       pagination: buildPagePagination(page, limit, total),
     };
   }
 
-  async getPublicBySlug(slug: string, viewerId: number | null = null) {
-    const [row] = await this.db.instance
-      .select({
-        profile: businessProfiles,
-        cityName: cities.name,
-        provinceName: provinces.name,
-        ownerFirstName: users.firstName,
-        ownerLastName: users.lastName,
-        ownerPhone: users.phone,
-        ownerAvatar: users.avatar,
-        ownerIsVerified: users.isVerified,
-      })
-      .from(businessProfiles)
-      .innerJoin(users, eq(businessProfiles.ownerUserId, users.id))
-      .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
-      .leftJoin(provinces, eq(businessProfiles.provinceId, provinces.id))
-      .where(and(eq(businessProfiles.slug, slug), eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt)))
-      .limit(1);
-
-    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
-
-    const profile = row.profile;
-
-    const [types, productsEntry, stats, interestTags, recentReviews, equipmentOfferings, supplierExt, video, followersCount, isFollowing, coworkers] =
-      await Promise.all([
-        this.fetchBusinessTypes(profile.id),
-        this.fetchProductsPreview([{ id: profile.id, ownerUserId: profile.ownerUserId }], 12),
-        this.fetchTrustStats(profile.id, profile.ownerUserId),
-        this.fetchInterestTags(profile.sourceApplicationId, profile.id),
-        this.fetchRecentProductReviews(profile.id, 10),
-        this.fetchEquipmentOfferingsPreview(profile.id),
-        this.fetchSupplierExtension(profile.id),
-        videoServiceInstance.getForEntity("BUSINESS", profile.id),
-        businessFollowServiceInstance.followersCount(profile.id),
-        viewerId != null && viewerId !== profile.ownerUserId
-          ? businessFollowServiceInstance.isFollowing(viewerId, profile.id)
-          : Promise.resolve(false),
-        businessCoworkerServiceInstance.listPublic(profile.id).catch(() => []),
-      ]);
-    const productsMeta = productsEntry.get(profile.id);
-    const media = buildBusinessMedia({
-      logoPath: profile.logoPath,
-      coverPath: profile.coverPath,
-      galleryPaths: profile.galleryPaths,
-      ownerAvatar: row.ownerAvatar,
-      video,
-    });
-
-    return enrichListingPromotion({
-      ...profile,
-      contactPhone: (profile.kind ?? "SUPPLIER") === "SUPPLIER" ? null : profile.contactPhone,
-      latitude: profile.latitude != null ? Number(profile.latitude) : null,
-      longitude: profile.longitude != null ? Number(profile.longitude) : null,
-      serviceRadiusKm: profile.serviceRadiusKm != null ? Number(profile.serviceRadiusKm) : null,
-      offeredServices: parseStringArray(supplierExt?.offeredServices ?? profile.offeredServices),
-      equipmentCapabilities: parseJsonArray<"DRONE" | "COMBINE">(profile.equipmentCapabilities).filter(
-        (item): item is "DRONE" | "COMBINE" => item === "DRONE" || item === "COMBINE",
-      ),
-      name: profile.name,
-      media,
-      logoPath: media.logoUrl || media.ownerAvatarUrl,
-      coverPath: media.coverUrl,
-      galleryPaths: media.galleryUrls,
-      video: media.video,
-      videoPublicId: media.videoPublicId,
-      hasVideo: media.hasVideo,
-      supplierRoles: parseSupplierRoles(supplierExt?.supplierRoles),
-      activityScopes: parseActivityScopes(supplierExt?.activityScopes),
-      ...splitActivityScopes(parseActivityScopes(supplierExt?.activityScopes)),
-      specialtyProfile: supplierExt?.specialtyProfile ?? null,
-      coverageNotes: supplierExt?.coverageNotes ?? profile.coverageNotes,
-      cityName: row.cityName,
-      provinceName: row.provinceName,
-      followersCount,
-      isFollowing,
-      owner: {
-        id: profile.ownerUserId,
-        firstName: row.ownerFirstName,
-        lastName: row.ownerLastName,
-        phone: (profile.kind ?? "SUPPLIER") === "SUPPLIER" ? null : row.ownerPhone,
-        avatar: row.ownerAvatar,
-        isVerified: row.ownerIsVerified,
-      },
-      types,
-      products: productsMeta?.items ?? [],
-      productsCount: productsMeta?.count ?? 0,
-      equipmentOfferings,
-      equipmentCount: equipmentOfferings.length,
-      stats,
-      interestTags,
-      recentReviews,
-      coworkers,
-    });
-  }
-
-  private async fetchEquipmentOfferingsPreview(businessId: number) {
-    const rows = await this.db.instance
-      .select({
-        id: businessEquipmentOfferings.id,
-        equipmentKind: businessEquipmentOfferings.equipmentKind,
-        title: businessEquipmentOfferings.title,
-        modes: businessEquipmentOfferings.modes,
-        priceRate: businessEquipmentOfferings.priceRate,
-        pricingBasis: businessEquipmentOfferings.pricingBasis,
-        includesOperator: businessEquipmentOfferings.includesOperator,
-        isAvailable: businessEquipmentOfferings.isAvailable,
-        latitude: businessEquipmentOfferings.latitude,
-        longitude: businessEquipmentOfferings.longitude,
-        brand: businessEquipmentOfferings.brand,
-        model: businessEquipmentOfferings.model,
-        images: businessEquipmentOfferings.images,
-        cityName: cities.name,
-        promotionTier: businessEquipmentOfferings.promotionTier,
-        promotionUntil: businessEquipmentOfferings.promotionUntil,
-        promotionDiscountPercent: businessEquipmentOfferings.promotionDiscountPercent,
-        publishedAt: businessEquipmentOfferings.publishedAt,
-      })
-      .from(businessEquipmentOfferings)
-      .leftJoin(cities, eq(businessEquipmentOfferings.cityId, cities.id))
-      .where(
-        and(
-          eq(businessEquipmentOfferings.businessId, businessId),
-          eq(businessEquipmentOfferings.status, "ACTIVE"),
-          isNull(businessEquipmentOfferings.deletedAt),
-        ),
-      )
-      .orderBy(
-        promotionPinOrder(businessEquipmentOfferings),
-        desc(sql`COALESCE(${businessEquipmentOfferings.publishedAt}, ${businessEquipmentOfferings.createdAt})`),
-        desc(businessEquipmentOfferings.id),
-      )
-      .limit(20);
-
-    return rows.map((row) => {
-      const images = Array.isArray(row.images) ? row.images : [];
-      const first = images[0] as { path?: string; url?: string } | undefined;
-      return enrichListingPromotion({
-        ...row,
-        latitude: Number(row.latitude),
-        longitude: Number(row.longitude),
-        coverImage: first?.url ?? first?.path ?? null,
-      });
-    });
-  }
-
-  /** Owner products for a business: any published product owned by the business owner. */
-  private ownerProductsWhere(businessId: number, ownerUserId?: number) {
-    if (ownerUserId != null) {
-      return eq(ownerProductRegistrations.userId, ownerUserId);
-    }
-    return eq(ownerProductRegistrations.businessId, businessId);
-  }
-
-  private async fetchReviewStatsByBusinessIds(businessIds: number[]) {
-    const map = new Map<number, { reviewsCount: number; averageScore: number | null }>();
-    if (!businessIds.length) return map;
-
-    const rows = await this.db.instance
-      .select({
-        businessId: listingReviews.entityId,
-        reviewsCount: count(),
-        averageScore: avg(listingReviews.score),
-      })
-      .from(listingReviews)
-      .where(
-        and(
-          eq(listingReviews.entityType, "BUSINESS"),
-          inArray(listingReviews.entityId, businessIds),
-          eq(listingReviews.approvalStatus, "APPROVED"),
-          isNull(listingReviews.deletedAt),
-          isNull(listingReviews.replyToId),
-          sql`${listingReviews.score} IS NOT NULL AND ${listingReviews.score} > 0`,
-        ),
-      )
-      .groupBy(listingReviews.entityId);
-
-    for (const row of rows) {
-      const averageScoreRaw = row.averageScore != null ? Number(row.averageScore) : null;
-      map.set(row.businessId, {
-        reviewsCount: Number(row.reviewsCount) || 0,
-        averageScore: averageScoreRaw != null && Number.isFinite(averageScoreRaw) ? Math.round(averageScoreRaw * 10) / 10 : null,
-      });
-    }
-
-    return map;
-  }
-
-  /** Aggregated trust signals shown on the public supplier profile. */
-  private async fetchTrustStats(businessId: number, ownerUserId?: number) {
-    const productScope = this.ownerProductsWhere(businessId, ownerUserId);
-
-    const reviewsQuery = this.db.instance
-      .select({
-        reviewsCount: count(),
-        averageScore: avg(listingReviews.score),
-      })
-      .from(listingReviews)
-      .where(
-        and(
-          eq(listingReviews.entityType, "BUSINESS"),
-          eq(listingReviews.entityId, businessId),
-          eq(listingReviews.approvalStatus, "APPROVED"),
-          isNull(listingReviews.deletedAt),
-          isNull(listingReviews.replyToId),
-          sql`${listingReviews.score} IS NOT NULL AND ${listingReviews.score} > 0`,
-        ),
-      );
-
-    const ordersQuery = this.db.instance
-      .select({ completedOrders: count() })
-      .from(marketplaceOrders)
-      .where(and(eq(marketplaceOrders.businessId, businessId), inArray(marketplaceOrders.status, ["CONFIRMED", "COMPLETED"])));
-
-    const viewsQuery = this.db.instance
-      .select({ totalViews: sql<number>`COALESCE(SUM(${ownerProductRegistrations.viewCount}), 0)` })
-      .from(ownerProductRegistrations)
-      .where(
-        and(
-          productScope,
-          eq(ownerProductRegistrations.status, "ACTIVE"),
-          eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
-          isNull(ownerProductRegistrations.deletedAt),
-        ),
-      );
-
-    const [[reviewRow], [orderRow], [viewsRow]] = await Promise.all([reviewsQuery, ordersQuery, viewsQuery]);
-
-    const averageScoreRaw = reviewRow?.averageScore != null ? Number(reviewRow.averageScore) : null;
-
-    return {
-      reviewsCount: reviewRow?.reviewsCount ?? 0,
-      averageScore: averageScoreRaw != null && Number.isFinite(averageScoreRaw) ? Math.round(averageScoreRaw * 10) / 10 : null,
-      completedOrders: orderRow?.completedOrders ?? 0,
-      totalViews: Number(viewsRow?.totalViews ?? 0),
-    };
-  }
-
-  /** Supply-interest tags from supplier extension, falling back to the source application. */
-  private async fetchInterestTags(sourceApplicationId: number | null, businessId?: number) {
-    if (businessId) {
-      const [ext] = await this.db.instance
-        .select({ interestTags: businessSupplierProfiles.interestTags })
-        .from(businessSupplierProfiles)
-        .where(eq(businessSupplierProfiles.businessId, businessId))
-        .limit(1);
-      const fromExt = parseStringArray(ext?.interestTags);
-      if (fromExt.length > 0) return fromExt;
-    }
-
-    if (!sourceApplicationId) return [] as string[];
-
-    const [row] = await this.db.instance
-      .select({ interestTags: supplierApplications.interestTags })
-      .from(supplierApplications)
-      .where(eq(supplierApplications.id, sourceApplicationId))
-      .limit(1);
-
-    return parseStringArray(row?.interestTags);
-  }
-
-  /** Latest approved business reviews. */
-  private async fetchRecentProductReviews(businessId: number, limit = 3) {
-    const rows = await this.db.instance
-      .select({
-        id: listingReviews.id,
-        score: listingReviews.score,
-        body: listingReviews.body,
-        createdAt: listingReviews.createdAt,
-        reviewerFirstName: users.firstName,
-        reviewerLastName: users.lastName,
-      })
-      .from(listingReviews)
-      .innerJoin(users, eq(users.id, listingReviews.userId))
-      .where(
-        and(
-          eq(listingReviews.entityType, "BUSINESS"),
-          eq(listingReviews.entityId, businessId),
-          eq(listingReviews.approvalStatus, "APPROVED"),
-          isNull(listingReviews.deletedAt),
-          isNull(listingReviews.replyToId),
-          isNull(users.deletedAt),
-        ),
-      )
-      .orderBy(desc(listingReviews.createdAt))
-      .limit(limit);
-
-    return rows.map((row) => ({
-      id: row.id,
-      score: row.score,
-      body: row.body,
-      createdAt: row.createdAt,
-      productId: null,
-      productTitle: null,
-      reviewerName: `${row.reviewerFirstName ?? ""} ${row.reviewerLastName ?? ""}`.trim() || "کاربر میدان",
-    }));
-  }
-
-  async getActiveSupplierBusinessForOwner(userId: number, businessId?: number, tx: DbOrTx = this.db.instance) {
-    const rows = await this.listActiveSupplierBusinessesForOwner(userId, tx);
-    if (businessId != null) {
-      return rows.find((row) => row.id === businessId) ?? null;
-    }
-    return rows[0] ?? null;
-  }
-
-  async listActiveSupplierBusinessesForOwner(userId: number, tx: DbOrTx = this.db.instance) {
-    const rows = await tx
-      .select({ profile: businessProfiles })
-      .from(businessProfiles)
-      .where(
-        and(
-          eq(businessProfiles.ownerUserId, userId),
-          eq(businessProfiles.status, "ACTIVE"),
-          isNull(businessProfiles.deletedAt),
-          eq(businessProfiles.kind, "SUPPLIER"),
-        ),
-      )
-      .orderBy(asc(businessProfiles.createdAt));
-
-    return rows.map((row) => row.profile);
-  }
-
-  /** Distinct owner user IDs of ACTIVE product-supplier businesses (for open-bid fanout). */
-  async listActiveSupplierOwnerUserIds(
-    excludeUserId?: number,
-    options?: { supplierRoles?: string[] | null },
-    tx: DbOrTx = this.db.instance,
-  ) {
-    const roles = parseStringArray(options?.supplierRoles);
-    const roleMatch =
-      roles.length === 0
-        ? undefined
-        : or(
-            ...roles.map(
-              (role) =>
-                sql`JSON_CONTAINS(COALESCE(${businessSupplierProfiles.supplierRoles}, JSON_ARRAY()), ${JSON.stringify(role)})`,
-            ),
-          );
-
-    const rows = await tx
-      .selectDistinct({ ownerUserId: businessProfiles.ownerUserId })
-      .from(businessProfiles)
-      .innerJoin(businessSupplierProfiles, eq(businessSupplierProfiles.businessId, businessProfiles.id))
-      .where(
-        and(
-          eq(businessProfiles.status, "ACTIVE"),
-          isNull(businessProfiles.deletedAt),
-          eq(businessProfiles.kind, "SUPPLIER"),
-          excludeUserId != null ? ne(businessProfiles.ownerUserId, excludeUserId) : undefined,
-          roleMatch,
-        ),
-      );
-
-    return rows.map((row) => row.ownerUserId);
-  }
-
-  async getActiveEquipmentBusinessForOwner(
-    userId: number,
-    businessId?: number,
-    equipmentKind?: "DRONE" | "COMBINE",
-    tx: DbOrTx = this.db.instance,
-  ) {
-    const rows = await this.listActiveEquipmentBusinessesForOwner(userId, equipmentKind, tx);
-    if (businessId != null) {
-      return rows.find((row) => row.id === businessId) ?? null;
-    }
-    return rows[0] ?? null;
-  }
-
-  /** ACTIVE drone/combine businesses owned by the user (optionally filtered by kind). */
-  async listActiveEquipmentBusinessesForOwner(
-    userId: number,
-    equipmentKind?: "DRONE" | "COMBINE",
-    tx: DbOrTx = this.db.instance,
-  ) {
-    const kindFilter = equipmentKind
-      ? or(
-          eq(businessProfiles.kind, equipmentKind),
-          sql`JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), ${`"${equipmentKind}"`})`,
-        )
-      : inArray(businessProfiles.kind, ["DRONE", "COMBINE"]);
-
-    const rows = await tx
-      .select({ profile: businessProfiles })
-      .from(businessProfiles)
-      .where(
-        and(
-          eq(businessProfiles.ownerUserId, userId),
-          eq(businessProfiles.status, "ACTIVE"),
-          isNull(businessProfiles.deletedAt),
-          kindFilter,
-        ),
-      )
-      .orderBy(asc(businessProfiles.createdAt));
-
-    return rows.map((row) => row.profile);
-  }
-
-  /** Distinct owners of ACTIVE drone/combine businesses for open-bid fanout. */
-  async listActiveEquipmentOwnerUserIds(
-    equipmentKind: "DRONE" | "COMBINE",
-    excludeUserId?: number,
-    tx: DbOrTx = this.db.instance,
-  ) {
-    const rows = await tx
-      .selectDistinct({ ownerUserId: businessProfiles.ownerUserId })
-      .from(businessProfiles)
-      .where(
-        and(
-          eq(businessProfiles.status, "ACTIVE"),
-          isNull(businessProfiles.deletedAt),
-          or(
-            eq(businessProfiles.kind, equipmentKind),
-            sql`JSON_CONTAINS(COALESCE(${businessProfiles.equipmentCapabilities}, JSON_ARRAY()), ${`"${equipmentKind}"`})`,
-            exists(
-              tx
-                .select({ one: sql`1` })
-                .from(businessEquipmentOfferings)
-                .where(
-                  and(
-                    eq(businessEquipmentOfferings.businessId, businessProfiles.id),
-                    eq(businessEquipmentOfferings.equipmentKind, equipmentKind),
-                    eq(businessEquipmentOfferings.status, "ACTIVE"),
-                    isNull(businessEquipmentOfferings.deletedAt),
-                  ),
-                ),
-            ),
-          ),
-          excludeUserId != null ? ne(businessProfiles.ownerUserId, excludeUserId) : undefined,
-        ),
-      );
-
-    return rows.map((row) => row.ownerUserId);
-  }
-
-  private async countBusinessProducts(businessId: number, includePending = false, kind?: string) {
-    if (kind === "SUPPLIER" || kind == null) {
-      const [{ productCount }] = await this.db.instance
-        .select({ productCount: count() })
-        .from(supplierProducts)
-        .where(
-          and(
-            eq(supplierProducts.businessId, businessId),
-            isNull(supplierProducts.deletedAt),
-            includePending ? undefined : eq(supplierProducts.status, "ACTIVE"),
-          ),
-        );
-
-      if (kind === "SUPPLIER" || productCount > 0) {
-        return productCount;
-      }
-    }
-
-    const [{ productCount }] = await this.db.instance
-      .select({ productCount: count() })
-      .from(ownerProductRegistrations)
-      .where(
-        and(
-          eq(ownerProductRegistrations.businessId, businessId),
-          isNull(ownerProductRegistrations.deletedAt),
-          includePending
-            ? undefined
-            : and(
-                eq(ownerProductRegistrations.status, "ACTIVE"),
-                eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
-              ),
-        ),
-      );
-
-    return productCount;
-  }
-
-  private async fetchOwnedProducts(businessId: number, kind?: string) {
-    if (kind === "SUPPLIER") {
-      return this.fetchOwnedSupplierCatalog(businessId);
-    }
-
-    const rows = await this.db.instance
-      .select({
-        id: ownerProductRegistrations.id,
-        title: ownerProductRegistrations.title,
-        price: ownerProductRegistrations.price,
-        isNegotiable: ownerProductRegistrations.isNegotiable,
-        status: ownerProductRegistrations.status,
-        approvalStatus: ownerProductRegistrations.approvalStatus,
-        cityName: cities.name,
-        createdAt: ownerProductRegistrations.createdAt,
-      })
-      .from(ownerProductRegistrations)
-      .leftJoin(cities, eq(ownerProductRegistrations.cityId, cities.id))
-      .where(and(eq(ownerProductRegistrations.businessId, businessId), isNull(ownerProductRegistrations.deletedAt)))
-      .orderBy(desc(ownerProductRegistrations.createdAt))
-      .limit(50);
-
-    const covers = await fetchOwnerProductCoverMap(
-      this.db.instance,
-      rows.map((row) => row.id),
-    );
-
-    return rows.map((row) => ({
-      id: row.id,
-      title: row.title ?? "بدون عنوان",
-      price: row.price,
-      isNegotiable: Boolean(row.isNegotiable),
-      status: row.status,
-      approvalStatus: row.approvalStatus,
-      cityName: row.cityName,
-      coverImage: covers.get(row.id)?.filePath ?? null,
-      createdAt: row.createdAt,
-      kind: "OWNER_PRODUCT" as const,
-      priceOnRequest: false as const,
-    }));
-  }
-
-  private async fetchOwnedSupplierCatalog(businessId: number) {
-    const rows = await this.db.instance
-      .select({
-        id: supplierProducts.id,
-        title: supplierProducts.title,
-        unit: supplierProducts.unit,
-        basePrice: supplierProducts.basePrice,
-        priceUnit: supplierProducts.priceUnit,
-        minOrderQty: supplierProducts.minOrderQty,
-        minOrderUnit: supplierProducts.minOrderUnit,
-        capacityAmount: supplierProducts.capacityAmount,
-        capacityUnit: supplierProducts.capacityUnit,
-        capacityPeriod: supplierProducts.capacityPeriod,
-        status: supplierProducts.status,
-        createdAt: supplierProducts.createdAt,
-      })
-      .from(supplierProducts)
-      .where(and(eq(supplierProducts.businessId, businessId), isNull(supplierProducts.deletedAt)))
-      .orderBy(desc(supplierProducts.updatedAt))
-      .limit(50);
-
-    const covers = await this.fetchSupplierProductCoverMap(rows.map((row) => row.id));
-
-    return rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      price: row.basePrice,
-      isNegotiable: true,
-      status: row.status,
-      approvalStatus: "APPROVED" as const,
-      cityName: null as string | null,
-      coverImage: covers.get(row.id) ?? null,
-      createdAt: row.createdAt,
-      unit: row.priceUnit ?? row.unit,
-      priceUnit: row.priceUnit ?? row.unit,
-      basePrice: row.basePrice,
-      minOrderQty: row.minOrderQty,
-      minOrderUnit: row.minOrderUnit ?? row.unit,
-      capacityAmount: row.capacityAmount,
-      capacityUnit: row.capacityUnit,
-      capacityPeriod: row.capacityPeriod,
-      kind: "SUPPLIER_CATALOG" as const,
-      priceOnRequest: true as const,
-    }));
-  }
-
-  private async fetchSupplierProductCoverMap(productIds: number[]) {
-    const map = new Map<number, string | null>();
-    if (!productIds.length) return map;
-
-    const rows = await this.db.instance
-      .select({
-        supplierProductId: supplierProductMedia.supplierProductId,
-        filePath: supplierProductMedia.filePath,
-        sortOrder: supplierProductMedia.sortOrder,
-      })
-      .from(supplierProductMedia)
-      .where(
-        and(inArray(supplierProductMedia.supplierProductId, productIds), isNull(supplierProductMedia.deletedAt)),
-      )
-      .orderBy(asc(supplierProductMedia.sortOrder), asc(supplierProductMedia.id));
-
-    for (const row of rows) {
-      if (!map.has(row.supplierProductId)) {
-        map.set(row.supplierProductId, toPublicStoragePath(row.filePath) ?? row.filePath);
-      }
-    }
-
-    return map;
-  }
-
-  private async fetchLocationNames(provinceId: number | null, cityId: number | null) {
-    const [[city], [province]] = await Promise.all([
-      cityId
-        ? this.db.instance.select({ name: cities.name }).from(cities).where(eq(cities.id, cityId)).limit(1)
-        : Promise.resolve([] as Array<{ name: string }>),
-      provinceId
-        ? this.db.instance.select({ name: provinces.name }).from(provinces).where(eq(provinces.id, provinceId)).limit(1)
-        : Promise.resolve([] as Array<{ name: string }>),
-    ]);
-
-    return {
-      cityName: city?.name ?? null,
-      provinceName: province?.name ?? null,
-    };
-  }
-
-  private async fetchProductsPreview(businesses: Array<{ id: number; ownerUserId: number }>, itemsLimit = 4) {
-    const map = new Map<
-      number,
-      {
-        count: number;
-        items: Array<{
-          id: number;
-          title: string;
-          price: string | null;
-          isNegotiable?: boolean;
-          coverImage?: string | null;
-          cityName?: string | null;
-          kind?: "SUPPLIER_CATALOG" | "OWNER_PRODUCT";
-          priceOnRequest?: boolean;
-          unit?: string | null;
-          basePrice?: string | null;
-          minOrderQty?: string | null;
-          capacityAmount?: string | null;
-          capacityUnit?: string | null;
-          capacityPeriod?: string | null;
-        }>;
-      }
-    >();
-
-    if (!businesses.length) return map;
-
-    const businessIds = businesses.map((business) => business.id);
-    const catalogRows = await this.db.instance
-      .select({
-        id: supplierProducts.id,
-        businessId: supplierProducts.businessId,
-        title: supplierProducts.title,
-        unit: supplierProducts.unit,
-        basePrice: supplierProducts.basePrice,
-        priceUnit: supplierProducts.priceUnit,
-        minOrderQty: supplierProducts.minOrderQty,
-        minOrderUnit: supplierProducts.minOrderUnit,
-        capacityAmount: supplierProducts.capacityAmount,
-        capacityUnit: supplierProducts.capacityUnit,
-        capacityPeriod: supplierProducts.capacityPeriod,
-      })
-      .from(supplierProducts)
-      .where(
-        and(
-          inArray(supplierProducts.businessId, businessIds),
-          eq(supplierProducts.status, "ACTIVE"),
-          isNull(supplierProducts.deletedAt),
-        ),
-      )
-      .orderBy(desc(supplierProducts.publishedAt), desc(supplierProducts.id));
-
-    const covers = await this.fetchSupplierProductCoverMap(catalogRows.map((row) => row.id));
-
-    for (const row of catalogRows) {
-      const entry = map.get(row.businessId) ?? { count: 0, items: [] };
-      entry.count += 1;
-      if (entry.items.length < itemsLimit) {
-        entry.items.push({
-          id: row.id,
-          title: row.title,
-          price: row.basePrice,
-          isNegotiable: true,
-          coverImage: covers.get(row.id) ?? null,
-          cityName: null,
-          kind: "SUPPLIER_CATALOG",
-          priceOnRequest: true,
-          unit: row.priceUnit ?? row.unit,
-          priceUnit: row.priceUnit ?? row.unit,
-          basePrice: row.basePrice,
-          minOrderQty: row.minOrderQty,
-          minOrderUnit: row.minOrderUnit ?? row.unit,
-          capacityAmount: row.capacityAmount,
-          capacityUnit: row.capacityUnit,
-          capacityPeriod: row.capacityPeriod,
-        });
-      }
-      map.set(row.businessId, entry);
-    }
-
-    // Supplier directory must not fall back to priced owner harvest products.
-    // Catalog items live in supplier_products only.
-    return map;
-  }
-
-  private async findOwnedProfileById(
-    userId: number,
-    businessId: number,
-    opts: { required: true },
-  ): Promise<typeof businessProfiles.$inferSelect>;
-  private async findOwnedProfileById(
-    userId: number,
-    businessId: number,
-    opts: { required: false },
-  ): Promise<typeof businessProfiles.$inferSelect | null>;
-  private async findOwnedProfileById(userId: number, businessId: number, opts: { required: boolean }) {
-    const [row] = await this.db.instance
+  async getPublicBySlug(kind: BusinessKind, slug: string) {
+    const [parent] = await this.db.instance
       .select()
       .from(businessProfiles)
-      .where(
-        and(eq(businessProfiles.id, businessId), eq(businessProfiles.ownerUserId, userId), isNull(businessProfiles.deletedAt)),
-      )
+      .where(and(eq(businessProfiles.slug, slug), eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt)))
       .limit(1);
+    if (!parent) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
-    if (!row) {
-      if (opts.required) throw new AppError("پروفایل کسب‌وکار یافت نشد.", 404);
-      return null;
-    }
+    const child = await this.findChild(kind, parent.id);
+    if (!child || child.status !== "ACTIVE") throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const labels = await locationServiceInstance.getLabelsByCityIds(
+      this.db.instance,
+      parent.cityId != null ? [parent.cityId] : [],
+    );
+    const location = parent.cityId != null ? labels.get(parent.cityId) : undefined;
+
+    return {
+      ...parent,
+      kind,
+      name: child.name || parent.name,
+      displayName: child.name || parent.name,
+      description: child.description ?? parent.description,
+      cityName: location?.cityName ?? null,
+      provinceName: location?.provinceName ?? null,
+      locationLabel: location?.label ?? null,
+      supplierRoles: child.roles ?? [],
+      activityCategories: child.activityCategories ?? [],
+      transactionTypes: "transactionTypes" in child ? (child.transactionTypes ?? []) : [],
+      paymentTerms: "paymentTerms" in child ? (child.paymentTerms ?? []) : [],
+      interestTags: child.interestTags ?? [],
+      yearsOfExperience: child.yearsOfExperience ?? null,
+      coverageNationwide: child.coverageNationwide,
+      coverageExport: child.coverageExport,
+      coverageNotes: child.coverageNotes,
+      product: kind === "PRODUCT" ? child : null,
+      inputs: kind === "INPUTS" ? child : null,
+    };
+  }
+
+  async adminGetApplication(id: number) {
+    const [row] = await this.db.instance
+      .select()
+      .from(businessApplications)
+      .where(and(eq(businessApplications.id, id), isNull(businessApplications.deletedAt)))
+      .limit(1);
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
     return row;
   }
 
-  private async fetchBusinessVideos(businessIds: number[]) {
-    return videoServiceInstance.getForEntities("BUSINESS", businessIds);
-  }
+  async adminListApplications(query: AdminApplicationListQuerySchemaType) {
+    const { page, limit, kind, status, search } = query;
+    const needle = search?.trim();
+    const where = and(
+      isNull(businessApplications.deletedAt),
+      kind ? eq(businessApplications.kind, kind) : undefined,
+      status ? eq(businessApplications.status, status) : undefined,
+      needle
+        ? or(
+            like(businessApplications.displayName, `%${needle}%`),
+            like(businessApplications.contactPhone, `%${needle}%`),
+            like(users.phone, `%${needle}%`),
+          )
+        : undefined,
+    );
 
-  private async fetchSupplierExtension(businessId: number) {
-    const [row] = await this.db.instance
-      .select()
-      .from(businessSupplierProfiles)
-      .where(eq(businessSupplierProfiles.businessId, businessId))
-      .limit(1);
-    return row ?? null;
-  }
-
-  private computeProfileCompletion(input: {
-    profile: typeof businessProfiles.$inferSelect;
-    supplierExt: typeof businessSupplierProfiles.$inferSelect | null;
-    productCount: number;
-  }) {
-    const checks = [
-      Boolean(input.profile.description?.trim()),
-      Boolean(input.profile.logoPath),
-      Boolean(input.profile.contactPhone),
-      Boolean(input.profile.instagramUrl || input.profile.telegramUrl || input.profile.websiteUrl),
-      Boolean(input.supplierExt?.specialtyProfile),
-      Boolean(input.supplierExt?.specialtyCompletedAt),
-      input.productCount > 0,
-      Boolean(input.supplierExt?.coverageNotes || input.profile.coverageNotes),
-    ];
-    const done = checks.filter(Boolean).length;
-    return Math.round((done / checks.length) * 100);
-  }
-
-  private async fetchBusinessTypes(businessId: number) {
-    return this.db.instance
-      .select({
-        id: businessTypes.id,
-        slug: businessTypes.slug,
-        name: businessTypes.name,
-      })
-      .from(businessTypeMembers)
-      .innerJoin(businessTypes, eq(businessTypeMembers.typeId, businessTypes.id))
-      .where(eq(businessTypeMembers.businessId, businessId));
-  }
-
-  async listBusinessReviews(businessId: number) {
-    const rows = await this.db.instance
-      .select({
-        id: listingReviews.id,
-        score: listingReviews.score,
-        body: listingReviews.body,
-        createdAt: listingReviews.createdAt,
-        userId: users.id,
-        firstName: users.firstName,
-        lastName: users.lastName,
-        phone: users.phone,
-      })
-      .from(listingReviews)
-      .innerJoin(users, eq(users.id, listingReviews.userId))
-      .where(
-        and(
-          eq(listingReviews.entityType, "BUSINESS"),
-          eq(listingReviews.entityId, businessId),
-          eq(listingReviews.approvalStatus, "APPROVED"),
-          isNull(listingReviews.deletedAt),
-          isNull(users.deletedAt),
-        ),
-      )
-      .orderBy(desc(listingReviews.createdAt));
-
-    const reviews = rows.map((row) => ({
-      id: row.id,
-      score: row.score,
-      body: row.body,
-      createdAt: row.createdAt,
-      user: {
-        id: row.userId,
-        firstName: row.firstName,
-        lastName: row.lastName,
-        phone: row.phone,
-      },
-    }));
-
-    const scored = reviews.filter((r) => r.score != null && r.score > 0);
-    const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } as Record<number, number>;
-    for (const review of scored) {
-      const star = review.score as number;
-      if (star >= 1 && star <= 5) distribution[star] += 1;
-    }
-
-    const averageScore =
-      scored.length > 0 ? Math.round((scored.reduce((sum, r) => sum + (r.score ?? 0), 0) / scored.length) * 10) / 10 : null;
+    const [rows, [{ total }]] = await Promise.all([
+      this.db.instance
+        .select({ application: businessApplications, ownerPhone: users.phone })
+        .from(businessApplications)
+        .leftJoin(users, eq(users.id, businessApplications.userId))
+        .where(where)
+        .orderBy(desc(businessApplications.createdAt))
+        .limit(limit)
+        .offset(page * limit),
+      this.db.instance
+        .select({ total: count() })
+        .from(businessApplications)
+        .leftJoin(users, eq(users.id, businessApplications.userId))
+        .where(where),
+    ]);
 
     return {
-      reviews,
-      summary: { total: reviews.length, averageScore, distribution },
+      data: rows.map((row) => ({ ...row.application, ownerPhone: row.ownerPhone })),
+      pagination: buildPagePagination(page, limit, total),
     };
   }
 
-  async createBusinessReview(userId: number, businessId: number, data: CreateBusinessReviewSchemaType) {
-    const [business] = await this.db.instance
-      .select({ id: businessProfiles.id, ownerUserId: businessProfiles.ownerUserId })
-      .from(businessProfiles)
-      .where(and(eq(businessProfiles.id, businessId), eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt)))
+  async adminLookupByPhone(query: AdminBusinessByPhoneQuerySchemaType) {
+    const phone = normalizeIranPhone(query.phone);
+    const [user] = await this.db.instance
+      .select({
+        id: users.id,
+        phone: users.phone,
+        firstName: users.firstName,
+        lastName: users.lastName,
+      })
+      .from(users)
+      .where(and(eq(users.phone, phone), isNull(users.deletedAt)))
       .limit(1);
 
-    if (!business) throw new AppError("کسب‌وکار یافت نشد.", 404);
-    if (business.ownerUserId === userId) throw new AppError("نمی‌توانید برای کسب‌وکار خود نظر ثبت کنید.", 403);
+    if (!user) {
+      return { user: null, business: null, child: null };
+    }
 
-    const reviewBody = data.body?.trim() || (data.score ? "امتیاز بدون توضیحات" : "");
+    const parent = await this.findParentByOwner(user.id);
+    const child = parent ? await this.findChild(query.kind, parent.id) : null;
+    return { user, business: parent, child };
+  }
+
+  async adminProvisionByPhone(adminUserId: number, data: AdminProvisionBusinessSchemaType) {
+    const phone = normalizeIranPhone(data.ownerPhone);
+    const userId = await resolveOrCreateListingOwner(this.db.instance, {
+      ownerPhone: phone,
+      ownerFirstName: data.ownerFirstName,
+      ownerLastName: data.ownerLastName,
+    });
+
+    await this.assertCanApply(userId, data.kind);
+    const city = await this.requireCity(data.cityId);
+    const kindPayload = parseKindPayload(data.kind, data.kindPayload ?? defaultAdminKindPayload(data.kind));
+    const contactPhone = data.contactPhone ? normalizeIranPhone(data.contactPhone) : phone;
+    const intro = {
+      kind: data.kind,
+      kindPayload,
+      displayName: data.displayName.trim(),
+      description: data.description?.trim() || null,
+      contactPhone,
+      whatsappPhone: data.whatsappPhone ?? null,
+      websiteUrl: data.websiteUrl ?? null,
+      instagramUrl: data.instagramUrl ?? null,
+      telegramUrl: data.telegramUrl ?? null,
+      cityId: data.cityId,
+      latitude: data.latitude ?? 32.4279,
+      longitude: data.longitude ?? 53.688,
+      address: data.address ?? null,
+      logoPath: data.logoPath ?? null,
+      coverPath: data.coverPath ?? null,
+      galleryPaths: data.galleryPaths ?? [],
+      videoPublicId: data.videoPublicId,
+    };
 
     const [inserted] = await this.db.instance
-      .insert(listingReviews)
+      .insert(businessApplications)
       .values({
-        entityType: "BUSINESS",
-        entityId: businessId,
         userId,
-        score: data.score ?? null,
-        body: reviewBody,
-        replyToId: null,
-        approvalStatus: "PENDING",
+        kind: data.kind,
+        status: "PENDING",
+        termsAcceptedAt: new Date(),
+        ...this.introColumns(intro, city),
+        kindPayload,
       })
       .$returningId();
 
-    const [row] = await this.db.instance
-      .select({
-        id: listingReviews.id,
-        score: listingReviews.score,
-        body: listingReviews.body,
-        approvalStatus: listingReviews.approvalStatus,
-        createdAt: listingReviews.createdAt,
-        userId: users.id,
-        firstName: users.firstName,
-        lastName: users.lastName,
-        phone: users.phone,
+    return this.approveApplication(adminUserId, inserted.id);
+  }
+
+  async adminReviewApplication(adminUserId: number, id: number, data: AdminReviewApplicationSchemaType) {
+    if (data.action === "APPROVE") {
+      return this.approveApplication(adminUserId, id);
+    }
+
+    const updated = await this.db.instance
+      .update(businessApplications)
+      .set({
+        status: data.action === "REJECT" ? "REJECTED" : "CHANGES_REQUESTED",
+        rejectReason: data.reason ?? null,
+        reviewedBy: adminUserId,
+        reviewedAt: new Date(),
       })
-      .from(listingReviews)
-      .innerJoin(users, eq(users.id, listingReviews.userId))
-      .where(eq(listingReviews.id, inserted.id))
+      .where(and(eq(businessApplications.id, id), eq(businessApplications.status, "PENDING")));
+
+    if (mysqlAffectedRows(updated) === 0) {
+      throw new AppError("این درخواست در انتظار بررسی نیست.", 409);
+    }
+
+    const [row] = await this.db.instance.select().from(businessApplications).where(eq(businessApplications.id, id)).limit(1);
+    if (row) {
+      await notificationServiceInstance.createForUser(row.userId, {
+        type: "BUSINESS_APPLICATION",
+        title: data.action === "REJECT" ? "درخواست کسب‌وکار رد شد" : "نیاز به اصلاح درخواست کسب‌وکار",
+        message: data.reason ?? "",
+        actionUrl: "/profile/business",
+        metadata: { applicationId: id, action: data.action },
+      });
+    }
+
+    return row;
+  }
+
+  async suspendBusiness(adminUserId: number, businessId: number, data: AdminSuspendBusinessSchemaType) {
+    const [row] = await this.db.instance
+      .select()
+      .from(businessProfiles)
+      .where(and(eq(businessProfiles.id, businessId), isNull(businessProfiles.deletedAt)))
       .limit(1);
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
-    if (!row) throw new AppError("خطا در ثبت نظر.", 500);
+    await this.db.instance
+      .update(businessProfiles)
+      .set({ status: data.status })
+      .where(eq(businessProfiles.id, businessId));
 
-    return {
-      id: row.id,
-      score: row.score,
-      body: row.body,
-      approvalStatus: row.approvalStatus,
-      createdAt: row.createdAt,
-      user: {
-        id: row.userId,
-        firstName: row.firstName,
-        lastName: row.lastName,
-        phone: row.phone,
-      },
+    await this.writeAudit(adminUserId, "BUSINESS_SUSPEND", "BUSINESS", businessId, {
+      status: data.status,
+      reason: data.reason ?? null,
+    });
+
+    return this.db.instance.select().from(businessProfiles).where(eq(businessProfiles.id, businessId)).limit(1).then((r) => r[0]);
+  }
+
+  async suspendByOwnerUserId(ownerUserId: number) {
+    await this.db.instance
+      .update(businessProfiles)
+      .set({ status: "SUSPENDED" })
+      .where(and(eq(businessProfiles.ownerUserId, ownerUserId), isNull(businessProfiles.deletedAt)));
+  }
+
+  private async approveApplication(adminUserId: number, id: number) {
+    const result = await this.db.instance.transaction(async (tx) => {
+      const [application] = await tx
+        .select()
+        .from(businessApplications)
+        .where(and(eq(businessApplications.id, id), eq(businessApplications.status, "PENDING"), isNull(businessApplications.deletedAt)))
+        .limit(1);
+
+      if (!application) throw new AppError("این درخواست در انتظار بررسی نیست.", 409);
+
+      const kindPayload = parseKindPayload(application.kind, application.kindPayload);
+      let parent = await this.findParentByOwner(application.userId, tx);
+
+      if (!parent) {
+        const slug = await this.allocateSlug(tx, application.displayName);
+        const [inserted] = await tx
+          .insert(businessProfiles)
+          .values({
+            ownerUserId: application.userId,
+            name: application.displayName,
+            slug,
+            description: application.description,
+            logoPath: application.logoPath,
+            coverPath: application.coverPath,
+            galleryPaths: application.galleryPaths ?? [],
+            contactPhone: application.contactPhone,
+            whatsappPhone: application.whatsappPhone,
+            websiteUrl: application.websiteUrl,
+            instagramUrl: application.instagramUrl,
+            telegramUrl: application.telegramUrl,
+            provinceId: application.provinceId,
+            cityId: application.cityId,
+            latitude: application.latitude,
+            longitude: application.longitude,
+            address: application.address,
+            status: "ACTIVE",
+            publishedAt: new Date(),
+          })
+          .$returningId();
+        const [created] = await tx.select().from(businessProfiles).where(eq(businessProfiles.id, inserted.id)).limit(1);
+        parent = created!;
+      }
+
+      const existingChild = await this.findChild(application.kind, parent.id, tx);
+      if (existingChild) throw new AppError("این نوع فعالیت قبلاً برای این کسب‌وکار فعال است.", 409);
+
+      await this.insertChild(tx, application.kind, parent.id, kindPayload, {
+        name: application.displayName,
+        description: application.description,
+      });
+
+      const stamp = await tx
+        .update(businessApplications)
+        .set({
+          status: "APPROVED",
+          businessId: parent.id,
+          reviewedBy: adminUserId,
+          reviewedAt: new Date(),
+          rejectReason: null,
+        })
+        .where(and(eq(businessApplications.id, id), eq(businessApplications.status, "PENDING")));
+
+      if (mysqlAffectedRows(stamp) === 0) {
+        throw new AppError("این درخواست در انتظار بررسی نیست.", 409);
+      }
+
+      if (application.videoPublicId) {
+        await videoServiceInstance.linkToEntity(tx, application.userId, application.videoPublicId, "BUSINESS", parent.id);
+      }
+
+      return { application, parent };
+    });
+
+    await this.writeAudit(adminUserId, "BUSINESS_APPLICATION_REVIEW", "BUSINESS", result.parent.id, {
+      applicationId: id,
+      action: "APPROVE",
+      kind: result.application.kind,
+    });
+
+    await notificationServiceInstance.createForUser(result.application.userId, {
+      type: "BUSINESS_APPLICATION",
+      title: "درخواست کسب‌وکار تأیید شد",
+      message: "پروفایل کسب‌وکار شما فعال شد.",
+      actionUrl: "/profile/business",
+      metadata: { applicationId: id, businessId: result.parent.id, kind: result.application.kind },
+    });
+
+    return result.application;
+  }
+
+  private async insertChild(
+    tx: DbOrTx,
+    kind: BusinessKind,
+    businessId: number,
+    payload: KindPayload,
+    identity: { name: string; description?: string | null },
+  ) {
+    const columns = this.childColumnsFromPayload(payload);
+    const values = {
+      businessId,
+      status: "ACTIVE" as const,
+      name: identity.name.trim(),
+      description: identity.description?.trim() || null,
+      ...columns,
     };
+    if (kind === "PRODUCT") {
+      await tx.insert(productBusinessProfiles).values(values);
+      return;
+    }
+    await tx.insert(inputsBusinessProfiles).values(values);
+  }
+
+  private childColumnsFromPayload(payload: KindPayload) {
+    return {
+      roles: payload.roles,
+      activityCategories: payload.activityCategories,
+      transactionTypes: payload.transactionTypes,
+      paymentTerms: payload.paymentTerms,
+      coverageProvinceIds: payload.coverageProvinceIds,
+      coverageNationwide: payload.coverageNationwide,
+      coverageExport: payload.coverageExport,
+      coverageNotes: payload.coverageNotes ?? null,
+      capacityAmount: payload.capacityAmount != null ? toDecimalString(payload.capacityAmount) : null,
+      capacityUnit: payload.capacityUnit ?? null,
+      capacityPeriod: payload.capacityPeriod ?? null,
+      yearsOfExperience: payload.yearsOfExperience ?? null,
+      interestTags: payload.interestTags,
+    };
+  }
+
+  private introColumns(data: CreateBusinessApplicationSchemaType, city: ResolvedCity) {
+    return {
+      displayName: data.displayName,
+      description: data.description ?? null,
+      contactPhone: data.contactPhone,
+      whatsappPhone: data.whatsappPhone ?? null,
+      websiteUrl: data.websiteUrl ?? null,
+      instagramUrl: data.instagramUrl ?? null,
+      telegramUrl: data.telegramUrl ?? null,
+      cityId: city.cityId,
+      provinceId: city.provinceId,
+      latitude: toDecimalString(data.latitude),
+      longitude: toDecimalString(data.longitude),
+      address: data.address ?? null,
+      logoPath: data.logoPath ?? null,
+      coverPath: data.coverPath ?? null,
+      galleryPaths: data.galleryPaths ?? [],
+      videoPublicId: data.videoPublicId ?? null,
+    };
+  }
+
+  private async assertCanApply(userId: number, kind: BusinessKind, exceptId?: number) {
+    const open = await this.db.instance
+      .select({ id: businessApplications.id })
+      .from(businessApplications)
+      .where(
+        and(
+          eq(businessApplications.userId, userId),
+          eq(businessApplications.kind, kind),
+          inArray(businessApplications.status, [...OPEN_APPLICATION_STATUSES]),
+          isNull(businessApplications.deletedAt),
+          exceptId ? sql`${businessApplications.id} <> ${exceptId}` : undefined,
+        ),
+      )
+      .limit(1);
+    if (open[0]) throw new AppError("برای این نوع فعالیت درخواست باز دارید.", 409);
+
+    const parent = await this.findParentByOwner(userId);
+    if (parent) {
+      const child = await this.findChild(kind, parent.id);
+      if (child) throw new AppError("این نوع فعالیت قبلاً برای کسب‌وکار شما فعال است.", 409);
+    }
+  }
+
+  private async requireOwnedApplication(userId: number, id: number) {
+    const [row] = await this.db.instance
+      .select()
+      .from(businessApplications)
+      .where(and(eq(businessApplications.id, id), eq(businessApplications.userId, userId), isNull(businessApplications.deletedAt)))
+      .limit(1);
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    return row;
+  }
+
+  async findParentByOwner(ownerUserId: number, tx: DbOrTx = this.db.instance) {
+    const [row] = await tx
+      .select()
+      .from(businessProfiles)
+      .where(and(eq(businessProfiles.ownerUserId, ownerUserId), isNull(businessProfiles.deletedAt)))
+      .limit(1);
+    return row ?? null;
+    }
+
+  private async requireParentByOwner(ownerUserId: number) {
+    const row = await this.findParentByOwner(ownerUserId);
+    if (!row) throw new AppError("کسب‌وکاری ثبت نشده است.", 404);
+    return row;
+  }
+
+  async findChild(kind: BusinessKind, businessId: number, tx: DbOrTx = this.db.instance): Promise<ChildRow | null> {
+    const table = kind === "PRODUCT" ? productBusinessProfiles : inputsBusinessProfiles;
+    const [row] = await tx.select().from(table).where(eq(table.businessId, businessId)).limit(1);
+    return row ?? null;
+  }
+
+  async requireActiveChild(kind: BusinessKind, businessId: number, tx: DbOrTx = this.db.instance) {
+    const [parent] = await tx
+      .select()
+      .from(businessProfiles)
+      .where(and(eq(businessProfiles.id, businessId), isNull(businessProfiles.deletedAt)))
+      .limit(1);
+    if (!parent || parent.status !== "ACTIVE") throw new AppError("کسب‌وکار فعال نیست.", 400);
+    const child = await this.findChild(kind, businessId, tx);
+    if (!child || child.status !== "ACTIVE") {
+      throw new AppError(kind === "PRODUCT" ? "این کسب‌وکار تامین‌کننده محصول فعال نیست." : "این کسب‌وکار تامین‌کننده نهاده فعال نیست.", 400);
+    }
+    return { parent, child };
+  }
+
+  private async requireCity(cityId: number) {
+    const city = await locationServiceInstance.resolveCity(this.db.instance, cityId);
+    if (!city) throw new AppError("شهر انتخاب‌شده معتبر نیست.", 400);
+    return city;
+  }
+
+  private async allocateSlug(tx: DbOrTx, name: string) {
+    for (let i = 0; i < 8; i += 1) {
+      const candidate = slugify(name, "biz") + (i === 0 ? "" : `-${i + 1}`);
+      const [existing] = await tx.select({ id: businessProfiles.id }).from(businessProfiles).where(eq(businessProfiles.slug, candidate)).limit(1);
+      if (!existing) return candidate;
+    }
+    return slugify(name, "biz");
+  }
+
+  private async writeAudit(
+    actorUserId: number,
+    action: string,
+    entityType: string,
+    entityId: number,
+    metadata: Record<string, unknown>,
+  ) {
+    await this.db.instance.insert(auditLogs).values({
+      actorUserId,
+      action,
+      category: "ADMIN",
+      entityType,
+      entityId,
+      metadata,
+    });
   }
 }
 

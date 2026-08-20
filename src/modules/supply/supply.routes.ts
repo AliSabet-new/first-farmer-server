@@ -1,0 +1,112 @@
+import { Router } from "express";
+
+import { authMiddlewareInstance, validate } from "@/core";
+import type { BusinessKind } from "@/config/schema/enums";
+
+import {
+  inputsListingControllerInstance,
+  productListingControllerInstance,
+  supplierListingMediaUpload,
+  type SupplierListingController,
+} from "@modules/supply/supplier-listing.controller";
+import {
+  inputsSupplyControllerInstance,
+  productSupplyControllerInstance,
+  type SupplyRequestController,
+} from "@modules/supply/supply-request.controller";
+import {
+  CreateInputsListingSchema,
+  CreateProductListingSchema,
+  SupplierListingIdParamSchema,
+  SupplierListingMineQuerySchema,
+  UpdateInputsListingSchema,
+  UpdateProductListingSchema,
+} from "@modules/supply/supplier-listing.dto";
+import {
+  AcceptSupplyBidSchema,
+  AdminSupplyRequestListQuerySchema,
+  AdminSupplyRequestReviewSchema,
+  CreatePriceInquirySchema,
+  CreateSupplyBidSchema,
+  CreateSupplyRequestSchema,
+  PatchSupplyOrderSchema,
+  SupplyIdParamSchema,
+  SupplyMineQuerySchema,
+  UpdateSupplyBidSchema,
+} from "@modules/supply/supply-request.dto";
+
+function listingController(kind: BusinessKind): SupplierListingController {
+  return kind === "PRODUCT" ? productListingControllerInstance : inputsListingControllerInstance;
+}
+
+function supplyController(kind: BusinessKind): SupplyRequestController {
+  return kind === "PRODUCT" ? productSupplyControllerInstance : inputsSupplyControllerInstance;
+}
+
+export function createOwnerListingRoutes(kind: BusinessKind) {
+  const router = Router();
+  const controller = listingController(kind);
+  const createSchema = kind === "INPUTS" ? CreateInputsListingSchema : CreateProductListingSchema;
+  const updateSchema = kind === "INPUTS" ? UpdateInputsListingSchema : UpdateProductListingSchema;
+  router.use(authMiddlewareInstance.authenticate);
+  router.get("/", validate({ query: SupplierListingMineQuerySchema }), controller.listMine);
+  router.post("/", supplierListingMediaUpload, validate({ body: createSchema }), controller.create);
+  router.get("/:id", validate({ params: SupplierListingIdParamSchema }), controller.getMine);
+  router.patch(
+    "/:id",
+    supplierListingMediaUpload,
+    validate({ params: SupplierListingIdParamSchema, body: updateSchema }),
+    controller.update,
+  );
+  router.delete("/:id", validate({ params: SupplierListingIdParamSchema }), controller.remove);
+  return router;
+}
+
+export function createOwnerInboxRoutes(kind: BusinessKind) {
+  const router = Router();
+  const controller = supplyController(kind);
+  router.use(authMiddlewareInstance.authenticate);
+  router.get("/", validate({ query: SupplyMineQuerySchema }), controller.listInbox);
+  return router;
+}
+
+export function createSupplyKindRoutes(kind: BusinessKind) {
+  const router = Router();
+  const controller = supplyController(kind);
+  const listings = listingController(kind);
+
+  router.get("/listings/:id", validate({ params: SupplierListingIdParamSchema }), listings.getPublic);
+
+  router.use(authMiddlewareInstance.authenticate);
+  router.post("/price-inquiries", validate({ body: CreatePriceInquirySchema }), controller.createPriceInquiry);
+  router.post("/requests", validate({ body: CreateSupplyRequestSchema }), controller.createRequest);
+  router.get("/requests/mine", validate({ query: SupplyMineQuerySchema }), controller.listMine);
+  router.get("/requests/:id", validate({ params: SupplyIdParamSchema }), controller.getRequest);
+  router.post("/requests/:id/cancel", validate({ params: SupplyIdParamSchema }), controller.cancelRequest);
+  router.post(
+    "/requests/:id/bids",
+    validate({ params: SupplyIdParamSchema, body: CreateSupplyBidSchema }),
+    controller.createBid,
+  );
+  router.post(
+    "/requests/:id/accept-bid",
+    validate({ params: SupplyIdParamSchema, body: AcceptSupplyBidSchema }),
+    controller.acceptBid,
+  );
+  router.patch("/bids/:id", validate({ params: SupplyIdParamSchema, body: UpdateSupplyBidSchema }), controller.updateBid);
+  router.post("/bids/:id/withdraw", validate({ params: SupplyIdParamSchema }), controller.withdrawBid);
+  router.patch("/orders/:id", validate({ params: SupplyIdParamSchema, body: PatchSupplyOrderSchema }), controller.patchOrder);
+  return router;
+}
+
+export function createAdminSupplyRoutes(kind: BusinessKind) {
+  const router = Router();
+  const controller = supplyController(kind);
+  router.get("/requests", validate({ query: AdminSupplyRequestListQuerySchema }), controller.adminList);
+  router.post(
+    "/requests/:id/review",
+    validate({ params: SupplyIdParamSchema, body: AdminSupplyRequestReviewSchema }),
+    controller.adminReview,
+  );
+  return router;
+}

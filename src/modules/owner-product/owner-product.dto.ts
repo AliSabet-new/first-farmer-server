@@ -138,7 +138,6 @@ export const CreateOwnerProductBaseSchema = z.object({
     .default(PRE_SALE_DAYS_MIN),
   /** Optional Arvan VOD video (already uploaded via the video module) to attach on create. */
   videoPublicId: z.string().trim().uuid().optional(),
-  businessId: positiveInt("شناسه کسب‌وکار نامعتبر است").optional(),
 });
 
 export const CreateOwnerProductSchema = CreateOwnerProductBaseSchema.superRefine((data, ctx) => {
@@ -201,8 +200,6 @@ export const UpdateOwnerProductSchema = CreateOwnerProductBaseSchema.partial()
 export type UpdateOwnerProductSchemaType = z.infer<typeof UpdateOwnerProductSchema>;
 
 export const OwnerProductFeedQuerySchema = ListingFeedQuerySchema.omit({ listingType: true }).extend({
-  /** Filter products belonging to a specific business profile. */
-  businessId: positiveInt("شناسه کسب‌وکار نامعتبر است").optional(),
   /** Alias used by some clients — same as userId. */
   ownerUserId: positiveInt("شناسه کاربر نامعتبر است").optional(),
   /** Only products that have map coordinates (lat + lng). */

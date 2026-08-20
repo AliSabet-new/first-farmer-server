@@ -272,8 +272,12 @@ export class NotificationService {
       .limit(1);
 
     if (row) {
-      this.gateway.emitToUser(String(userId), WS_EVENTS.PRIVATE, row);
-      await this.pushUnreadCount(userId);
+      try {
+        this.gateway.emitToUser(String(userId), WS_EVENTS.PRIVATE, row);
+        await this.pushUnreadCount(userId);
+      } catch {
+        // Notifications should persist even if the socket server is not running.
+      }
     }
 
     return row ?? null;

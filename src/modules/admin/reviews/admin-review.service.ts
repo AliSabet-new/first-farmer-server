@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, isNull, like, or, sql } from "drizzle-orm";
 
-import { businessProfiles, classifiedListings, listingReviews, ownerProductRegistrations, users } from "@/config";
+import { classifiedListings, listingReviews, ownerProductRegistrations, users } from "@/config";
 import { createError, Errors, patchPayload } from "@/common";
 import { DBService, dbServiceInstance } from "@/core";
 
@@ -41,7 +41,6 @@ export class AdminReviewService {
           authorLastName: users.lastName,
           classifiedTitle: classifiedListings.title,
           ownerProductTitle: ownerProductRegistrations.title,
-          businessName: businessProfiles.name,
         })
         .from(listingReviews)
         .innerJoin(users, eq(users.id, listingReviews.userId))
@@ -52,10 +51,6 @@ export class AdminReviewService {
         .leftJoin(
           ownerProductRegistrations,
           and(eq(listingReviews.entityType, "OWNER_PRODUCT"), eq(ownerProductRegistrations.id, listingReviews.entityId)),
-        )
-        .leftJoin(
-          businessProfiles,
-          and(eq(listingReviews.entityType, "BUSINESS"), eq(businessProfiles.id, listingReviews.entityId)),
         )
         .where(where)
         .orderBy(orderBy)
@@ -88,7 +83,6 @@ export class AdminReviewService {
         authorLastName: users.lastName,
         classifiedTitle: classifiedListings.title,
         ownerProductTitle: ownerProductRegistrations.title,
-        businessName: businessProfiles.name,
       })
       .from(listingReviews)
       .innerJoin(users, eq(users.id, listingReviews.userId))
@@ -99,10 +93,6 @@ export class AdminReviewService {
       .leftJoin(
         ownerProductRegistrations,
         and(eq(listingReviews.entityType, "OWNER_PRODUCT"), eq(ownerProductRegistrations.id, listingReviews.entityId)),
-      )
-      .leftJoin(
-        businessProfiles,
-        and(eq(listingReviews.entityType, "BUSINESS"), eq(businessProfiles.id, listingReviews.entityId)),
       )
       .where(and(eq(listingReviews.id, id), isNull(listingReviews.deletedAt)))
       .limit(1);
@@ -131,7 +121,7 @@ export class AdminReviewService {
 
   private mapRow(row: {
     id: number;
-    entityType: "CLASSIFIED" | "OWNER_PRODUCT" | "BUSINESS";
+    entityType: "CLASSIFIED" | "OWNER_PRODUCT";
     entityId: number;
     userId: number;
     score: number | null;
@@ -145,21 +135,12 @@ export class AdminReviewService {
     authorLastName: string | null;
     classifiedTitle: string | null;
     ownerProductTitle: string | null;
-    businessName: string | null;
   }) {
     const entityTitle =
-      row.entityType === "CLASSIFIED"
-        ? row.classifiedTitle
-        : row.entityType === "BUSINESS"
-          ? row.businessName
-          : row.ownerProductTitle;
+      row.entityType === "CLASSIFIED" ? row.classifiedTitle : row.ownerProductTitle;
 
     const publicHref =
-      row.entityType === "CLASSIFIED"
-        ? `/ads/${row.entityId}`
-        : row.entityType === "BUSINESS"
-          ? `/businesses/${row.entityId}`
-          : `/products/${row.entityId}`;
+      row.entityType === "CLASSIFIED" ? `/ads/${row.entityId}` : `/products/${row.entityId}`;
 
     return {
       id: row.id,

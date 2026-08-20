@@ -1,0 +1,105 @@
+import { z } from "zod";
+
+import {
+  CAPACITY_PERIODS,
+  INPUTS_ACTIVITY_CATEGORIES,
+  INPUTS_ITEM_CONDITIONS,
+  INPUTS_ORIGIN_TYPES,
+  PRICE_UNITS,
+  STATUSES,
+} from "@/config/schema/enums";
+import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
+import { keptMediaIdsField } from "@modules/listing/listing-update-media.dto";
+
+const emptyToNull = (value: unknown) => (value === "" || value === undefined ? null : value);
+
+const optionalText = (max: number) =>
+  z.preprocess(emptyToNull, z.string().trim().max(max).nullable().optional());
+
+const optionalPositive = z.preprocess(
+  (value) => (value === "" || value === undefined ? null : value),
+  z.coerce.number().nonnegative().nullable().optional(),
+);
+
+const optionalUnit = z.preprocess(emptyToNull, z.enum(PRICE_UNITS).nullable().optional());
+
+const jsonRecord = z.preprocess((value) => {
+  if (value == null || value === "") return {};
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}, z.record(z.string(), z.union([z.string(), z.number(), z.null()])).default({}));
+
+const listingCommerceFields = {
+  title: z.string().trim().min(3).max(255),
+  description: optionalText(5000),
+  categoryId: z.preprocess(
+    (value) => (value === "" || value === "0" || value === 0 ? null : value),
+    z.coerce.number().int().positive().nullable().optional(),
+  ),
+  unit: z.enum(PRICE_UNITS).optional(),
+  basePrice: optionalPositive,
+  priceUnit: optionalUnit,
+  minOrderQty: optionalPositive,
+  minOrderUnit: optionalUnit,
+  capacityNotes: optionalText(2000),
+  capacityAmount: optionalPositive,
+  capacityUnit: optionalUnit,
+  capacityPeriod: z.preprocess(emptyToNull, z.enum(CAPACITY_PERIODS).nullable().optional()),
+};
+
+export const CreateProductListingSchema = z.object({
+  ...listingCommerceFields,
+  unit: z.enum(PRICE_UNITS).default("TON"),
+  variety: optionalText(120),
+  grade: optionalText(80),
+  originRegion: optionalText(160),
+  moistureNotes: optionalText(2000),
+  seasonalityNotes: optionalText(2000),
+  packagingNotes: optionalText(2000),
+});
+export type CreateProductListingSchemaType = z.infer<typeof CreateProductListingSchema>;
+
+export const CreateInputsListingSchema = z.object({
+  ...listingCommerceFields,
+  unit: z.enum(PRICE_UNITS).default("KG"),
+  activityCategory: z.enum(INPUTS_ACTIVITY_CATEGORIES),
+  brand: optionalText(120),
+  originType: z.preprocess(emptyToNull, z.enum(INPUTS_ORIGIN_TYPES).nullable().optional()),
+  itemCondition: z.preprocess(emptyToNull, z.enum(INPUTS_ITEM_CONDITIONS).nullable().optional()),
+  packSize: optionalText(80),
+  specs: jsonRecord,
+});
+export type CreateInputsListingSchemaType = z.infer<typeof CreateInputsListingSchema>;
+
+export const CreateSupplierListingSchema = CreateProductListingSchema;
+export type CreateSupplierListingSchemaType = CreateProductListingSchemaType | CreateInputsListingSchemaType;
+
+export const UpdateProductListingSchema = CreateProductListingSchema.partial().extend({
+  keptMediaIds: keptMediaIdsField,
+  status: z.enum(STATUSES).optional(),
+});
+export type UpdateProductListingSchemaType = z.infer<typeof UpdateProductListingSchema>;
+
+export const UpdateInputsListingSchema = CreateInputsListingSchema.partial().extend({
+  keptMediaIds: keptMediaIdsField,
+  status: z.enum(STATUSES).optional(),
+});
+export type UpdateInputsListingSchemaType = z.infer<typeof UpdateInputsListingSchema>;
+
+export const UpdateSupplierListingSchema = UpdateProductListingSchema;
+export type UpdateSupplierListingSchemaType = UpdateProductListingSchemaType | UpdateInputsListingSchemaType;
+
+export const SupplierListingIdParamSchema = z.object({
+  id: z.coerce.number().int().positive(),
+});
+
+export const SupplierListingMineQuerySchema = PaginationQuerySchema.extend({
+  status: z.enum(STATUSES).optional(),
+});
+export type SupplierListingMineQuerySchemaType = z.infer<typeof SupplierListingMineQuerySchema>;

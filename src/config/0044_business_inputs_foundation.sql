@@ -1,18 +1,23 @@
 ALTER TABLE `supplier_applications`
   MODIFY `application_category` enum('SUPPLIER','DRONE','COMBINE','INPUTS') NOT NULL DEFAULT 'SUPPLIER';
+--> statement-breakpoint
 
 ALTER TABLE `business_profiles`
   MODIFY `kind` enum('SUPPLIER','DRONE','COMBINE','INPUTS') NOT NULL DEFAULT 'SUPPLIER';
+--> statement-breakpoint
 
 ALTER TABLE `supplier_applications`
   ADD COLUMN `kind_payload` json NULL;
+--> statement-breakpoint
 
 UPDATE `supplier_applications`
 SET `kind_payload` = JSON_OBJECT()
 WHERE `kind_payload` IS NULL;
+--> statement-breakpoint
 
 ALTER TABLE `supplier_applications`
   MODIFY `kind_payload` json NOT NULL;
+--> statement-breakpoint
 
 CREATE TABLE `business_inputs_profiles` (
   `business_id` bigint unsigned NOT NULL,
@@ -39,6 +44,7 @@ CREATE TABLE `business_inputs_profiles` (
     FOREIGN KEY (`business_id`) REFERENCES `business_profiles` (`id`)
     ON DELETE CASCADE ON UPDATE CASCADE
 );
+--> statement-breakpoint
 
 INSERT INTO `business_types` (`slug`, `name`, `description`, `is_active`, `sort_order`)
 SELECT 'inputs', 'تأمین‌کننده نهاده', 'تأمین و فروش نهاده و تجهیزات کشاورزی', 1, 40
