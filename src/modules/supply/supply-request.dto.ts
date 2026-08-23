@@ -44,6 +44,7 @@ export type CreatePriceInquirySchemaType = z.infer<typeof CreatePriceInquirySche
 
 export const CreateSupplyBidSchema = z.object({
   price: z.coerce.number().positive("قیمت الزامی است"),
+  unit: z.enum(PRICE_UNITS).optional().nullable(),
   message: z.string().trim().max(2000).optional().nullable(),
   availableQty: z.coerce.number().positive().optional().nullable(),
   deliveryDays: z.coerce.number().int().min(0).max(365).optional().nullable(),

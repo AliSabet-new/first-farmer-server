@@ -1,4 +1,5 @@
 import { ApiResponse, catchAsync } from "@/core";
+import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 import type { BusinessKind } from "@/config/schema/enums";
 
 import { supplyRequestServiceInstance, SupplyRequestService } from "@modules/supply/supply-request.service";
@@ -26,7 +27,12 @@ export class SupplyRequestController {
   });
 
   createPriceInquiry = catchAsync<CreatePriceInquirySchemaType>(async (req, res) => {
-    const data = await this.service.createPriceInquiry(req.userId!, this.kind, req.body);
+    const data = await this.service.createPriceInquiry(
+      req.userId!,
+      this.kind,
+      req.body,
+      req.file ?? null,
+    );
     res.status(201).json(ApiResponse.success(data, "استعلام قیمت ارسال شد"));
   });
 
@@ -54,7 +60,19 @@ export class SupplyRequestController {
 
   cancelRequest = catchAsync(async (req, res) => {
     const data = await this.service.cancelRequest(req.userId!, this.kind, Number(req.params.id));
-    res.json(ApiResponse.success(data, "درخواست لغو شد"));
+    const deleted = Boolean((data as { deleted?: boolean }).deleted);
+    res.json(
+      ApiResponse.success(data, deleted ? "استعلام حذف شد" : "درخواست لغو شد"),
+    );
+  });
+
+  deletePriceInquiry = catchAsync(async (req, res) => {
+    const data = await this.service.deletePriceInquiry(
+      req.userId!,
+      this.kind,
+      Number(req.params.id),
+    );
+    res.json(ApiResponse.success(data, "استعلام حذف شد"));
   });
 
   createBid = catchAsync<CreateSupplyBidSchemaType>(async (req, res) => {
@@ -96,3 +114,13 @@ export class SupplyRequestController {
 
 export const productSupplyControllerInstance = new SupplyRequestController(supplyRequestServiceInstance, "PRODUCT");
 export const inputsSupplyControllerInstance = new SupplyRequestController(supplyRequestServiceInstance, "INPUTS");
+
+export const priceInquiryImageUpload = uploadMiddleware.single(
+  "referenceImage",
+  {
+    destination: "./public/supply-requests",
+    allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
+    maxFileSize: 8 * 1024 * 1024,
+  },
+  { format: "webp", quality: 82 },
+);

@@ -11,6 +11,7 @@ import {
 } from "@modules/supply/supplier-listing.controller";
 import {
   inputsSupplyControllerInstance,
+  priceInquiryImageUpload,
   productSupplyControllerInstance,
   type SupplyRequestController,
 } from "@modules/supply/supply-request.controller";
@@ -79,7 +80,17 @@ export function createSupplyKindRoutes(kind: BusinessKind) {
 
   router.use(authMiddlewareInstance.authenticate);
   router.get("/price-inquiries/unread-count", controller.priceInquiryUnreadCount);
-  router.post("/price-inquiries", validate({ body: CreatePriceInquirySchema }), controller.createPriceInquiry);
+  router.post(
+    "/price-inquiries",
+    priceInquiryImageUpload,
+    validate({ body: CreatePriceInquirySchema }),
+    controller.createPriceInquiry,
+  );
+  router.delete(
+    "/price-inquiries/:id",
+    validate({ params: SupplyIdParamSchema }),
+    controller.deletePriceInquiry,
+  );
   router.post("/requests", validate({ body: CreateSupplyRequestSchema }), controller.createRequest);
   router.get("/requests/mine", validate({ query: SupplyMineQuerySchema }), controller.listMine);
   router.get("/requests/:id", validate({ params: SupplyIdParamSchema }), controller.getRequest);

@@ -1814,6 +1814,8 @@ export const productSupplyRequests = mysqlTable(
     acceptedBidId: bigint("accepted_bid_id", { mode: "number", unsigned: true }),
     requesterUnread: boolean("requester_unread").notNull().default(false),
     ownerUnread: boolean("owner_unread").notNull().default(false),
+    requesterDeletedAt: timestamp("requester_deleted_at", { fsp: 3, mode: "date" }),
+    ownerDeletedAt: timestamp("owner_deleted_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
   (t) => [
@@ -1836,6 +1838,7 @@ export const productSupplyBids = mysqlTable(
       .notNull()
       .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
     price: decimal("price", { precision: 18, scale: 2 }).notNull(),
+    unit: mysqlEnum("unit", PRICE_UNITS),
     message: text("message"),
     availableQty: decimal("available_qty", { precision: 15, scale: 2 }),
     deliveryDays: int("delivery_days", { unsigned: true }),
@@ -1922,6 +1925,8 @@ export const inputsSupplyRequests = mysqlTable(
     acceptedBidId: bigint("accepted_bid_id", { mode: "number", unsigned: true }),
     requesterUnread: boolean("requester_unread").notNull().default(false),
     ownerUnread: boolean("owner_unread").notNull().default(false),
+    requesterDeletedAt: timestamp("requester_deleted_at", { fsp: 3, mode: "date" }),
+    ownerDeletedAt: timestamp("owner_deleted_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
   (t) => [
@@ -1944,6 +1949,7 @@ export const inputsSupplyBids = mysqlTable(
       .notNull()
       .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
     price: decimal("price", { precision: 18, scale: 2 }).notNull(),
+    unit: mysqlEnum("unit", PRICE_UNITS),
     message: text("message"),
     availableQty: decimal("available_qty", { precision: 15, scale: 2 }),
     deliveryDays: int("delivery_days", { unsigned: true }),

@@ -1,20 +1,24 @@
-import { and, count, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
 import {
   businessProfiles,
   inputsBusinessProfiles,
   inputsSupplyBids,
   inputsSupplierListings,
+  inputsSupplierListingMedia,
   inputsSupplyOrders,
   inputsSupplyRequests,
   productBusinessProfiles,
   productSupplyBids,
   productSupplierListings,
+  productSupplierListingMedia,
   productSupplyOrders,
   productSupplyRequests,
 } from "@/config";
 import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
+import type { UploadedFileDetails } from "@/common/types/express";
+import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import type { BusinessKind } from "@/config/schema/enums";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance } from "@modules/location";
@@ -42,6 +46,7 @@ type RequestTable = typeof productSupplyRequests | typeof inputsSupplyRequests;
 type BidTable = typeof productSupplyBids | typeof inputsSupplyBids;
 type OrderTable = typeof productSupplyOrders | typeof inputsSupplyOrders;
 type ListingTable = typeof productSupplierListings | typeof inputsSupplierListings;
+type ListingMediaTable = typeof productSupplierListingMedia | typeof inputsSupplierListingMedia;
 
 function mysqlAffectedRows(result: unknown): number {
   const header = Array.isArray(result) ? result[0] : result;
@@ -55,6 +60,7 @@ function tables(kind: BusinessKind): {
   bids: BidTable;
   orders: OrderTable;
   listings: ListingTable;
+  listingMedia: ListingMediaTable;
   notifyRequest: "PRODUCT_SUPPLY_REQUEST" | "INPUTS_SUPPLY_REQUEST";
   notifyBid: "PRODUCT_SUPPLY_BID" | "INPUTS_SUPPLY_BID";
   notifyOrder: "PRODUCT_SUPPLY_ORDER" | "INPUTS_SUPPLY_ORDER";
@@ -66,6 +72,7 @@ function tables(kind: BusinessKind): {
       bids: productSupplyBids,
       orders: productSupplyOrders,
       listings: productSupplierListings,
+      listingMedia: productSupplierListingMedia,
       notifyRequest: "PRODUCT_SUPPLY_REQUEST",
       notifyBid: "PRODUCT_SUPPLY_BID",
       notifyOrder: "PRODUCT_SUPPLY_ORDER",
@@ -77,12 +84,18 @@ function tables(kind: BusinessKind): {
     bids: inputsSupplyBids,
     orders: inputsSupplyOrders,
     listings: inputsSupplierListings,
+    listingMedia: inputsSupplierListingMedia,
     notifyRequest: "INPUTS_SUPPLY_REQUEST",
     notifyBid: "INPUTS_SUPPLY_BID",
     notifyOrder: "INPUTS_SUPPLY_ORDER",
     conversationContext: "INPUTS_SUPPLY",
   };
 }
+
+const toStoredPublicPath = (raw?: string | null) => {
+  if (!raw) return null;
+  return toPublicStoragePath(raw)?.replace(/^\//, "") ?? raw.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+};
 
 export class SupplyRequestService {
   constructor(private readonly db: DBService) {}
@@ -145,7 +158,12 @@ export class SupplyRequestService {
     return this.getRequestForUser(userId, kind, inserted.id);
   }
 
-  async createPriceInquiry(userId: number, kind: BusinessKind, data: CreatePriceInquirySchemaType) {
+  async createPriceInquiry(
+    userId: number,
+    kind: BusinessKind,
+    data: CreatePriceInquirySchemaType,
+    referenceImage?: UploadedFileDetails | null,
+  ) {
     const t = tables(kind);
     const listing = await this.requireActiveListing(kind, data.listingId);
     const { parent } = await businessServiceInstance.requireActiveChild(kind, listing.businessId);
@@ -165,8 +183,9 @@ export class SupplyRequestService {
         requestKind: "PRICE_INQUIRY",
         targetBusinessId: listing.businessId,
         listingId: listing.id,
-        title: `استعلام قیمت: ${listing.title}`,
+        title: listing.title,
         description: data.message ?? null,
+        referenceImagePath: toStoredPublicPath(referenceImage?.path ?? referenceImage?.url) ?? null,
         quantity: toDecimalString(data.quantity),
         unit: listing.unit,
         cityId: data.cityId ?? null,
@@ -214,13 +233,20 @@ export class SupplyRequestService {
     const where = and(
       eq(t.requests.requesterUserId, userId),
       isNull(t.requests.deletedAt),
+      isNull(t.requests.requesterDeletedAt),
       status ? eq(t.requests.status, status) : undefined,
     );
     const [rows, [{ total }]] = await Promise.all([
       this.db.instance.select().from(t.requests).where(where).orderBy(desc(t.requests.createdAt)).limit(limit).offset(page * limit),
       this.db.instance.select({ total: count() }).from(t.requests).where(where),
     ]);
-    return { data: rows.map((row) => ({ ...row, supplierUnread: row.ownerUnread })), pagination: buildPagePagination(page, limit, total) };
+    const synced = await this.syncAnsweredPriceInquiries(kind, rows);
+    const withCounts = await this.withProposalCounts(kind, synced);
+    const enriched = await this.enrichRequestRows(kind, withCounts);
+    return {
+      data: enriched.map((row) => ({ ...row, supplierUnread: row.ownerUnread })),
+      pagination: buildPagePagination(page, limit, total),
+    };
   }
 
   async listInbox(userId: number, kind: BusinessKind, query: SupplyMineQuerySchemaType) {
@@ -232,6 +258,7 @@ export class SupplyRequestService {
     const { page, limit, status } = query;
     const where = and(
       isNull(t.requests.deletedAt),
+      isNull(t.requests.ownerDeletedAt),
       eq(t.requests.approvalStatus, "APPROVED"),
       inArray(t.requests.status, ["OPEN", "ORDERED", "EXPIRED", "CLOSED", "CANCELLED"]),
       or(eq(t.requests.visibility, "OPEN"), eq(t.requests.targetBusinessId, parent.id)),
@@ -242,7 +269,13 @@ export class SupplyRequestService {
       this.db.instance.select().from(t.requests).where(where).orderBy(desc(t.requests.createdAt)).limit(limit).offset(page * limit),
       this.db.instance.select({ total: count() }).from(t.requests).where(where),
     ]);
-    return { data: rows.map((row) => ({ ...row, supplierUnread: row.ownerUnread })), pagination: buildPagePagination(page, limit, total) };
+    const synced = await this.syncAnsweredPriceInquiries(kind, rows);
+    const withCounts = await this.withProposalCounts(kind, synced);
+    const enriched = await this.enrichRequestRows(kind, withCounts);
+    return {
+      data: enriched.map((row) => ({ ...row, supplierUnread: row.ownerUnread })),
+      pagination: buildPagePagination(page, limit, total),
+    };
   }
 
   async getRequestForUser(userId: number, kind: BusinessKind, id: number) {
@@ -254,23 +287,44 @@ export class SupplyRequestService {
       .limit(1);
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
+    const [synced] = await this.syncAnsweredPriceInquiries(kind, [row]);
+    const request = synced ?? row;
+
     const parent = await businessServiceInstance.findParentByOwner(userId);
-    const isRequester = row.requesterUserId === userId;
-    const isOwner = parent != null && (row.targetBusinessId === parent.id || row.visibility === "OPEN");
+    const isRequester = request.requesterUserId === userId;
+    const isOwner = parent != null && (request.targetBusinessId === parent.id || request.visibility === "OPEN");
     if (!isRequester && !isOwner) throw new AppError(...ErrorDefinitions.Http.Forbidden);
 
-    const bids = await this.visibleBids(kind, row, userId, parent?.id ?? null);
-
-    let requesterUnread = row.requesterUnread;
-    let ownerUnread = row.ownerUnread;
-    if (row.requestKind === "PRICE_INQUIRY") {
-      await this.markPriceInquiryRead(kind, row, userId, parent?.id ?? null);
-      if (isRequester) requesterUnread = false;
-      if (parent != null && row.targetBusinessId === parent.id) ownerUnread = false;
+    if (request.requestKind === "PRICE_INQUIRY") {
+      if (isRequester && request.requesterDeletedAt) {
+        throw new AppError(...ErrorDefinitions.Resource.NotFound);
+      }
+      if (
+        parent != null &&
+        request.targetBusinessId === parent.id &&
+        request.ownerDeletedAt
+      ) {
+        throw new AppError(...ErrorDefinitions.Resource.NotFound);
+      }
     }
 
+    const bids = await this.enrichBids(
+      kind,
+      await this.visibleBids(kind, request, userId, parent?.id ?? null),
+    );
+
+    let requesterUnread = request.requesterUnread;
+    let ownerUnread = request.ownerUnread;
+    if (request.requestKind === "PRICE_INQUIRY") {
+      await this.markPriceInquiryRead(kind, request, userId, parent?.id ?? null);
+      if (isRequester) requesterUnread = false;
+      if (parent != null && request.targetBusinessId === parent.id) ownerUnread = false;
+    }
+
+    const [enriched] = await this.enrichRequestRows(kind, [request]);
+
     return {
-      ...row,
+      ...(enriched ?? request),
       requesterUnread,
       ownerUnread,
       supplierUnread: ownerUnread,
@@ -283,9 +337,17 @@ export class SupplyRequestService {
     const [row] = await this.db.instance
       .select()
       .from(t.requests)
-      .where(and(eq(t.requests.id, id), eq(t.requests.requesterUserId, userId), isNull(t.requests.deletedAt)))
+      .where(and(eq(t.requests.id, id), isNull(t.requests.deletedAt)))
       .limit(1);
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    if (row.requestKind === "PRICE_INQUIRY") {
+      return this.deletePriceInquiry(userId, kind, id);
+    }
+
+    if (row.requesterUserId !== userId) {
+      throw new AppError(...ErrorDefinitions.Http.Forbidden);
+    }
     if (row.status !== "OPEN" && row.status !== "PENDING_ADMIN") {
       throw new AppError("این درخواست قابل لغو نیست.", 409);
     }
@@ -296,6 +358,57 @@ export class SupplyRequestService {
       .set({ status: "REJECTED" })
       .where(and(eq(t.bids.requestId, id), eq(t.bids.status, "PENDING")));
     return { id, cancelled: true };
+  }
+
+  /** Hide a price inquiry only for the current party (buyer or supplier). */
+  async deletePriceInquiry(userId: number, kind: BusinessKind, id: number) {
+    const t = tables(kind);
+    const [row] = await this.db.instance
+      .select()
+      .from(t.requests)
+      .where(and(eq(t.requests.id, id), isNull(t.requests.deletedAt)))
+      .limit(1);
+    if (!row || row.requestKind !== "PRICE_INQUIRY") {
+      throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    }
+
+    const parent = await businessServiceInstance.findParentByOwner(userId);
+    const isRequester = row.requesterUserId === userId;
+    const isTargetSupplier = parent != null && row.targetBusinessId === parent.id;
+    if (!isRequester && !isTargetSupplier) {
+      throw new AppError(...ErrorDefinitions.Http.Forbidden);
+    }
+
+    const now = new Date();
+    if (isRequester) {
+      if (row.requesterDeletedAt) {
+        throw new AppError(...ErrorDefinitions.Resource.NotFound);
+      }
+      const bothSidesGone = row.ownerDeletedAt != null;
+      await this.db.instance
+        .update(t.requests)
+        .set({
+          requesterDeletedAt: now,
+          requesterUnread: false,
+          ...(bothSidesGone ? { deletedAt: now } : {}),
+        })
+        .where(eq(t.requests.id, id));
+    } else {
+      if (row.ownerDeletedAt) {
+        throw new AppError(...ErrorDefinitions.Resource.NotFound);
+      }
+      const bothSidesGone = row.requesterDeletedAt != null;
+      await this.db.instance
+        .update(t.requests)
+        .set({
+          ownerDeletedAt: now,
+          ownerUnread: false,
+          ...(bothSidesGone ? { deletedAt: now } : {}),
+        })
+        .where(eq(t.requests.id, id));
+    }
+
+    return { id, deleted: true };
   }
 
   async createBid(userId: number, kind: BusinessKind, requestId: number, data: CreateSupplyBidSchemaType) {
@@ -322,7 +435,10 @@ export class SupplyRequestService {
       throw new AppError("این درخواست برای کسب‌وکار شما نیست.", 403);
     }
     assertNotSelfDeal(request.requesterUserId, parent.ownerUserId);
-    assertBidUnit(request.unit, request.unit);
+    const bidUnit = data.unit ?? request.unit ?? null;
+    if (request.requestKind !== "PRICE_INQUIRY") {
+      assertBidUnit(request.unit, bidUnit);
+    }
 
     if (data.listingId != null) {
       const listing = await this.requireActiveListing(kind, data.listingId);
@@ -336,6 +452,7 @@ export class SupplyRequestService {
           requestId,
           businessId: parent.id,
           price: toDecimalString(data.price)!,
+          unit: bidUnit,
           message: data.message ?? null,
           availableQty: data.availableQty != null ? toDecimalString(data.availableQty) : null,
           deliveryDays: data.deliveryDays ?? null,
@@ -344,10 +461,17 @@ export class SupplyRequestService {
         })
         .$returningId();
 
-      await this.db.instance.update(t.requests).set({ requesterUnread: true }).where(eq(t.requests.id, requestId));
-
       // Price-inquiry replies stay on the messages unread badge (no push notification).
-      if (request.requestKind !== "PRICE_INQUIRY") {
+      if (request.requestKind === "PRICE_INQUIRY") {
+        await this.db.instance
+          .update(t.requests)
+          .set({ status: "CLOSED", requesterUnread: true })
+          .where(eq(t.requests.id, requestId));
+      } else {
+        await this.db.instance
+          .update(t.requests)
+          .set({ requesterUnread: true })
+          .where(eq(t.requests.id, requestId));
         await notificationServiceInstance.createForUser(request.requesterUserId, {
           type: t.notifyBid,
           title: "پیشنهاد جدید",
@@ -385,11 +509,15 @@ export class SupplyRequestService {
 
     const payload = patchPayload({
       price: data.price !== undefined ? String(data.price) : undefined,
+      unit: data.unit === undefined ? undefined : data.unit,
       message: data.message,
       availableQty: data.availableQty !== undefined ? toDecimalString(data.availableQty) : undefined,
       deliveryDays: data.deliveryDays,
       listingId: data.listingId,
     });
+    if (data.unit !== undefined && request.requestKind !== "PRICE_INQUIRY") {
+      assertBidUnit(request.unit, data.unit);
+    }
     if (Object.keys(payload).length > 0) {
       await this.db.instance.update(t.bids).set(payload).where(eq(t.bids.id, bidId));
     }
@@ -457,7 +585,7 @@ export class SupplyRequestService {
           requesterUserId: userId,
           agreedPrice: bid.price,
           quantity: request.quantity,
-          unit: request.unit,
+          unit: bid.unit ?? request.unit,
           status: "ACCEPTED",
         })
         .$returningId();
@@ -610,6 +738,175 @@ export class SupplyRequestService {
     return { expired };
   }
 
+  /**
+   * Price inquiries that already have a reply should show as answered (CLOSED).
+   * Persists the fix for older rows that stayed OPEN after a bid.
+   */
+  private async syncAnsweredPriceInquiries<T extends { id: number; requestKind: string; status: string }>(
+    kind: BusinessKind,
+    rows: T[],
+  ): Promise<T[]> {
+    const openInquiryIds = rows
+      .filter((row) => row.requestKind === "PRICE_INQUIRY" && row.status === "OPEN")
+      .map((row) => row.id);
+    if (openInquiryIds.length === 0) return rows;
+
+    const t = tables(kind);
+    const answered = await this.db.instance
+      .selectDistinct({ requestId: t.bids.requestId })
+      .from(t.bids)
+      .where(and(inArray(t.bids.requestId, openInquiryIds), isNull(t.bids.deletedAt)));
+    if (answered.length === 0) return rows;
+
+    const answeredIds = answered.map((row) => row.requestId);
+    await this.db.instance
+      .update(t.requests)
+      .set({ status: "CLOSED" })
+      .where(and(inArray(t.requests.id, answeredIds), eq(t.requests.status, "OPEN")));
+
+    const answeredSet = new Set(answeredIds);
+    return rows.map((row) =>
+      answeredSet.has(row.id) ? ({ ...row, status: "CLOSED" } as T) : row,
+    );
+  }
+
+  /** Attach listing title/cover + target business name for cards and detail. */
+  private async enrichRequestRows<
+    T extends {
+      listingId?: number | null;
+      targetBusinessId?: number | null;
+      referenceImagePath?: string | null;
+      title?: string;
+    },
+  >(kind: BusinessKind, rows: T[]) {
+    if (rows.length === 0) return [];
+
+    const t = tables(kind);
+    const listingIds = [
+      ...new Set(rows.map((row) => row.listingId).filter((id): id is number => id != null && id > 0)),
+    ];
+    const businessIds = [
+      ...new Set(
+        rows.map((row) => row.targetBusinessId).filter((id): id is number => id != null && id > 0),
+      ),
+    ];
+
+    const [listings, mediaRows, businesses] = await Promise.all([
+      listingIds.length === 0
+        ? Promise.resolve([] as Array<{ id: number; title: string; unit: string | null }>)
+        : this.db.instance
+            .select({
+              id: t.listings.id,
+              title: t.listings.title,
+              unit: t.listings.unit,
+            })
+            .from(t.listings)
+            .where(inArray(t.listings.id, listingIds)),
+      listingIds.length === 0
+        ? Promise.resolve([] as Array<{ listingId: number; filePath: string; sortOrder: number }>)
+        : this.db.instance
+            .select({
+              listingId: t.listingMedia.listingId,
+              filePath: t.listingMedia.filePath,
+              sortOrder: t.listingMedia.sortOrder,
+            })
+            .from(t.listingMedia)
+            .where(and(inArray(t.listingMedia.listingId, listingIds), isNull(t.listingMedia.deletedAt)))
+            .orderBy(asc(t.listingMedia.sortOrder)),
+      businessIds.length === 0
+        ? Promise.resolve([] as Array<{ id: number; name: string; slug: string | null }>)
+        : this.db.instance
+            .select({
+              id: businessProfiles.id,
+              name: businessProfiles.name,
+              slug: businessProfiles.slug,
+            })
+            .from(businessProfiles)
+            .where(inArray(businessProfiles.id, businessIds)),
+    ]);
+
+    const listingById = new Map(listings.map((row) => [row.id, row]));
+    const coverByListing = new Map<number, string>();
+    for (const media of mediaRows) {
+      if (!coverByListing.has(media.listingId)) {
+        coverByListing.set(media.listingId, media.filePath);
+      }
+    }
+    const businessById = new Map(businesses.map((row) => [row.id, row]));
+
+    return rows.map((row) => {
+      const listing = row.listingId != null ? listingById.get(row.listingId) : undefined;
+      const coverPath = row.listingId != null ? coverByListing.get(row.listingId) ?? null : null;
+      const business =
+        row.targetBusinessId != null ? businessById.get(row.targetBusinessId) : undefined;
+
+      return {
+        ...row,
+        title: listing?.title ?? row.title,
+        referenceImagePath: row.referenceImagePath ?? null,
+        supplierProductId: row.listingId ?? null,
+        supplierProduct: listing
+          ? {
+              id: listing.id,
+              title: listing.title,
+              unit: listing.unit,
+              coverImagePath: coverPath,
+            }
+          : null,
+        targetBusiness: business
+          ? {
+              id: business.id,
+              name: business.name,
+              slug: business.slug,
+            }
+          : null,
+      };
+    });
+  }
+
+  private async enrichBids<T extends { businessId: number }>(kind: BusinessKind, bids: T[]) {
+    if (bids.length === 0) return [];
+    const businessIds = [...new Set(bids.map((bid) => bid.businessId))];
+    const businesses = await this.db.instance
+      .select({
+        id: businessProfiles.id,
+        name: businessProfiles.name,
+        slug: businessProfiles.slug,
+      })
+      .from(businessProfiles)
+      .where(inArray(businessProfiles.id, businessIds));
+    const byId = new Map(businesses.map((row) => [row.id, row]));
+    return bids.map((bid) => {
+      const business = byId.get(bid.businessId);
+      return {
+        ...bid,
+        business: business
+          ? { id: business.id, name: business.name, slug: business.slug }
+          : null,
+      };
+    });
+  }
+
+  /** Attach bid counts so list badges can show answered without loading full bid rows. */
+  private async withProposalCounts<T extends { id: number }>(
+    kind: BusinessKind,
+    rows: T[],
+  ): Promise<Array<T & { proposalsCount: number }>> {
+    if (rows.length === 0) return [];
+    const t = tables(kind);
+    const ids = rows.map((row) => row.id);
+    const counts = await this.db.instance
+      .select({ requestId: t.bids.requestId, total: count() })
+      .from(t.bids)
+      .where(and(inArray(t.bids.requestId, ids), isNull(t.bids.deletedAt)))
+      .groupBy(t.bids.requestId);
+    const byId = new Map(counts.map((row) => [row.requestId, Number(row.total)]));
+    return rows.map((row) => ({
+      ...row,
+      proposalsCount: byId.get(row.id) ?? 0,
+    }));
+  }
+
   private async visibleBids(
     kind: BusinessKind,
     request: { id: number; requesterUserId: number },
@@ -637,6 +934,7 @@ export class SupplyRequestService {
           eq(t.requests.requesterUserId, userId),
           eq(t.requests.requesterUnread, true),
           isNull(t.requests.deletedAt),
+          isNull(t.requests.requesterDeletedAt),
         ),
       );
     return Number(row?.total ?? 0);
@@ -653,6 +951,7 @@ export class SupplyRequestService {
           eq(t.requests.targetBusinessId, businessId),
           eq(t.requests.ownerUnread, true),
           isNull(t.requests.deletedAt),
+          isNull(t.requests.ownerDeletedAt),
         ),
       );
     return Number(row?.total ?? 0);
