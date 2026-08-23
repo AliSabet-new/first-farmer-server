@@ -28,6 +28,24 @@ export const refineNegotiablePrice = (
   }
 };
 
+/** Only validate price when PATCH explicitly includes price or negotiability fields. */
+export const refinePartialNegotiablePrice = (
+  data: { isNegotiable?: boolean; price?: number | null },
+  ctx: z.RefinementCtx,
+) => {
+  if (data.isNegotiable === undefined && data.price === undefined) return;
+  if (data.isNegotiable === true) return;
+  refineNegotiablePrice({ isNegotiable: data.isNegotiable ?? false, price: data.price }, ctx);
+};
+
+/** PATCH overrides — no `.default()` so omitted keys (e.g. video-only updates) stay omitted. */
+export const classifiedListingPatchFieldOverrides = {
+  listingType: z.enum(LISTING_TYPES).optional(),
+  isFixedPrice: formBoolean.optional(),
+  isNegotiable: formBoolean.optional(),
+  isExchangeable: formBoolean.optional(),
+};
+
 const locationFields = {
   provinceId: positiveInt("انتخاب استان الزامی است"),
   cityId: positiveInt("انتخاب شهر الزامی است"),
@@ -71,6 +89,7 @@ export type CreateClassifiedListingSchemaType = z.infer<typeof CreateClassifiedL
 
 export const UpdateClassifiedListingSchema = CreateClassifiedListingBaseSchema.partial()
   .extend({
+    ...classifiedListingPatchFieldOverrides,
     description: z
       .string()
       .trim()
@@ -83,12 +102,7 @@ export const UpdateClassifiedListingSchema = CreateClassifiedListingBaseSchema.p
     ),
     keptMediaIds: keptMediaIdsField,
   })
-  .superRefine((data, ctx) => {
-    if (data.isNegotiable === true) return;
-    if (data.isNegotiable === false) {
-      refineNegotiablePrice({ isNegotiable: false, price: data.price }, ctx);
-    }
-  });
+  .superRefine(refinePartialNegotiablePrice);
 export type UpdateClassifiedListingSchemaType = z.infer<typeof UpdateClassifiedListingSchema>;
 
 export const ClassifiedFeedQuerySchema = ListingFeedQuerySchema;

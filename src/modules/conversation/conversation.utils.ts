@@ -7,6 +7,35 @@ import { MESSAGE_PREVIEW_MAX_LENGTH } from "@modules/conversation/conversation.c
 
 type ConversationMessageKind = (typeof CONVERSATION_MESSAGE_KINDS)[number];
 
+export const parseMessageMetadata = (raw: unknown): Record<string, unknown> | null => {
+  if (raw == null) return null;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  return null;
+};
+
+const attachmentPreviewLabel = (metadata?: Record<string, unknown> | null): string => {
+  const mime = typeof metadata?.mimeType === "string" ? metadata.mimeType : "";
+  if (mime.startsWith("image/")) return "🖼️ تصویر";
+  if (mime.startsWith("video/")) return "🎬 ویدیو";
+  if (mime.startsWith("audio/")) return "🎵 صوت";
+  return "📎 فایل";
+};
+
 export function generateConversationPublicId(): string {
   return randomUUID();
 }
@@ -25,8 +54,8 @@ export function buildMessagePreview(
   if (kind === "ATTACHMENT") {
     const caption = body?.trim();
     if (caption) return caption.slice(0, MESSAGE_PREVIEW_MAX_LENGTH);
-    const fileName = typeof metadata?.fileName === "string" ? metadata.fileName : "فایل";
-    return `📎 ${fileName}`.slice(0, MESSAGE_PREVIEW_MAX_LENGTH);
+    const meta = parseMessageMetadata(metadata);
+    return attachmentPreviewLabel(meta).slice(0, MESSAGE_PREVIEW_MAX_LENGTH);
   }
 
   if (kind === "LISTING_CARD") {

@@ -7,8 +7,8 @@ export class SearchController {
   constructor(private readonly service: SearchService) {}
 
   search = catchAsync(async (req, res) => {
-    const { q } = req.validatedQuery as SearchQuerySchemaType;
-    const data = await this.service.search(q, req.userId);
+    const { q, scope } = req.validatedQuery as SearchQuerySchemaType;
+    const data = await this.service.search(q, req.userId, scope);
     res.json(ApiResponse.success(data, "نتایج جستجو"));
   });
 

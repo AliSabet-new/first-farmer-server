@@ -180,16 +180,32 @@ export class SupplyRequestService {
       })
       .$returningId();
 
-    await this.notifyBusinessOwner(
-      kind,
-      listing.businessId,
-      t.notifyRequest,
-      "استعلام قیمت جدید",
-      listing.title,
-      inserted.id,
-    );
-
+    // No push notification — supplier sees this via messages unread badge.
     return this.getRequestForUser(userId, kind, inserted.id);
+  }
+
+  async getPriceInquiryUnreadCounts(userId: number) {
+    const [buyerProduct, buyerInputs] = await Promise.all([
+      this.countRequesterUnread("PRODUCT", userId),
+      this.countRequesterUnread("INPUTS", userId),
+    ]);
+    const buyerUnread = buyerProduct + buyerInputs;
+
+    const parent = await businessServiceInstance.findParentByOwner(userId);
+    let supplierUnread = 0;
+    if (parent) {
+      const [productUnread, inputsUnread] = await Promise.all([
+        this.countOwnerUnread("PRODUCT", parent.id),
+        this.countOwnerUnread("INPUTS", parent.id),
+      ]);
+      supplierUnread = productUnread + inputsUnread;
+    }
+
+    return {
+      buyerUnread,
+      supplierUnread,
+      unread: buyerUnread + supplierUnread,
+    };
   }
 
   async listMineAsRequester(userId: number, kind: BusinessKind, query: SupplyMineQuerySchemaType) {
@@ -204,7 +220,7 @@ export class SupplyRequestService {
       this.db.instance.select().from(t.requests).where(where).orderBy(desc(t.requests.createdAt)).limit(limit).offset(page * limit),
       this.db.instance.select({ total: count() }).from(t.requests).where(where),
     ]);
-    return { data: rows, pagination: buildPagePagination(page, limit, total) };
+    return { data: rows.map((row) => ({ ...row, supplierUnread: row.ownerUnread })), pagination: buildPagePagination(page, limit, total) };
   }
 
   async listInbox(userId: number, kind: BusinessKind, query: SupplyMineQuerySchemaType) {
@@ -226,7 +242,7 @@ export class SupplyRequestService {
       this.db.instance.select().from(t.requests).where(where).orderBy(desc(t.requests.createdAt)).limit(limit).offset(page * limit),
       this.db.instance.select({ total: count() }).from(t.requests).where(where),
     ]);
-    return { data: rows, pagination: buildPagePagination(page, limit, total) };
+    return { data: rows.map((row) => ({ ...row, supplierUnread: row.ownerUnread })), pagination: buildPagePagination(page, limit, total) };
   }
 
   async getRequestForUser(userId: number, kind: BusinessKind, id: number) {
@@ -244,7 +260,22 @@ export class SupplyRequestService {
     if (!isRequester && !isOwner) throw new AppError(...ErrorDefinitions.Http.Forbidden);
 
     const bids = await this.visibleBids(kind, row, userId, parent?.id ?? null);
-    return { ...row, bids };
+
+    let requesterUnread = row.requesterUnread;
+    let ownerUnread = row.ownerUnread;
+    if (row.requestKind === "PRICE_INQUIRY") {
+      await this.markPriceInquiryRead(kind, row, userId, parent?.id ?? null);
+      if (isRequester) requesterUnread = false;
+      if (parent != null && row.targetBusinessId === parent.id) ownerUnread = false;
+    }
+
+    return {
+      ...row,
+      requesterUnread,
+      ownerUnread,
+      supplierUnread: ownerUnread,
+      bids,
+    };
   }
 
   async cancelRequest(userId: number, kind: BusinessKind, id: number) {
@@ -314,13 +345,17 @@ export class SupplyRequestService {
         .$returningId();
 
       await this.db.instance.update(t.requests).set({ requesterUnread: true }).where(eq(t.requests.id, requestId));
-      await notificationServiceInstance.createForUser(request.requesterUserId, {
-        type: t.notifyBid,
-        title: "پیشنهاد جدید",
-        message: request.title,
-        actionUrl: `/profile/business`,
-        metadata: { requestId, bidId: inserted.id, kind },
-      });
+
+      // Price-inquiry replies stay on the messages unread badge (no push notification).
+      if (request.requestKind !== "PRICE_INQUIRY") {
+        await notificationServiceInstance.createForUser(request.requesterUserId, {
+          type: t.notifyBid,
+          title: "پیشنهاد جدید",
+          message: request.title,
+          actionUrl: `/profile/business`,
+          metadata: { requestId, bidId: inserted.id, kind },
+        });
+      }
 
       const [bid] = await this.db.instance.select().from(t.bids).where(eq(t.bids.id, inserted.id)).limit(1);
       return bid;
@@ -589,6 +624,71 @@ export class SupplyRequestService {
       isRequester ? undefined : businessId ? eq(t.bids.businessId, businessId) : sql`1 = 0`,
     );
     return this.db.instance.select().from(t.bids).where(where).orderBy(desc(t.bids.createdAt));
+  }
+
+  private async countRequesterUnread(kind: BusinessKind, userId: number) {
+    const t = tables(kind);
+    const [row] = await this.db.instance
+      .select({ total: count() })
+      .from(t.requests)
+      .where(
+        and(
+          eq(t.requests.requestKind, "PRICE_INQUIRY"),
+          eq(t.requests.requesterUserId, userId),
+          eq(t.requests.requesterUnread, true),
+          isNull(t.requests.deletedAt),
+        ),
+      );
+    return Number(row?.total ?? 0);
+  }
+
+  private async countOwnerUnread(kind: BusinessKind, businessId: number) {
+    const t = tables(kind);
+    const [row] = await this.db.instance
+      .select({ total: count() })
+      .from(t.requests)
+      .where(
+        and(
+          eq(t.requests.requestKind, "PRICE_INQUIRY"),
+          eq(t.requests.targetBusinessId, businessId),
+          eq(t.requests.ownerUnread, true),
+          isNull(t.requests.deletedAt),
+        ),
+      );
+    return Number(row?.total ?? 0);
+  }
+
+  private async markPriceInquiryRead(
+    kind: BusinessKind,
+    request: {
+      id: number;
+      requesterUserId: number;
+      targetBusinessId: number | null;
+      requesterUnread: boolean;
+      ownerUnread: boolean;
+    },
+    userId: number,
+    ownedBusinessId: number | null,
+  ) {
+    const t = tables(kind);
+    if (request.requesterUserId === userId && request.requesterUnread) {
+      await this.db.instance
+        .update(t.requests)
+        .set({ requesterUnread: false })
+        .where(eq(t.requests.id, request.id));
+      return;
+    }
+
+    if (
+      ownedBusinessId != null &&
+      request.targetBusinessId === ownedBusinessId &&
+      request.ownerUnread
+    ) {
+      await this.db.instance
+        .update(t.requests)
+        .set({ ownerUnread: false })
+        .where(eq(t.requests.id, request.id));
+    }
   }
 
   private async requireActiveListing(kind: BusinessKind, listingId: number) {

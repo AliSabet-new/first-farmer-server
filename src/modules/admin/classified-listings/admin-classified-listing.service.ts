@@ -300,7 +300,8 @@ export class AdminClassifiedListingService {
     const patched = Object.keys(payload).length > 0;
     const statusChanged =
       data.approvalStatus != null && data.approvalStatus !== before?.approvalStatus;
-    if (patched || statusChanged || data.videoPublicId) {
+    // Video-only PATCH must not notify — admin media attach is silent for the owner.
+    if (patched || statusChanged) {
       const ownerUserId = data.userId ?? before?.userId;
       const title = data.title ?? before?.title ?? "";
       if (ownerUserId != null) {

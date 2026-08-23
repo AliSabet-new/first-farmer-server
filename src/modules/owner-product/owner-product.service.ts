@@ -42,8 +42,10 @@ import {
 import { allocateListingOrderCode } from "@modules/listing/listing-order-code.utils";
 import { videoServiceInstance } from "@modules/video";
 import {
+  isListingVisibilityExpired,
   listingCategoryWhere,
   listingSearchWhere,
+  listingVisibilityMeta,
   listingVisibilityWhere,
   mergeWhere,
   publishableFeedWhere,
@@ -53,6 +55,7 @@ import { resolveCategorySubtreeIds } from "@modules/category/category-subtree.ut
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import { fetchSellerBusinessByUserId } from "@modules/business/seller-badge.utils";
 
+const EXPIRED_PRODUCT_MESSAGE = "مدت نمایش این محصول به پایان رسیده و قابل ویرایش یا ارتقا نیست.";
 export class OwnerProductService {
   constructor(
     private readonly db: DBService,
@@ -497,7 +500,7 @@ export class OwnerProductService {
       status ? eq(ownerProductRegistrations.status, status) : undefined,
     );
 
-    const [rows, [{ total }]] = await Promise.all([
+    const [rows, [{ total }], expiry] = await Promise.all([
       this.db.instance
         .select(OWNER_PRODUCT_DETAIL_SELECT)
         .from(ownerProductRegistrations)
@@ -506,17 +509,29 @@ export class OwnerProductService {
         .limit(limit)
         .offset(offset),
       this.db.instance.select({ total: count() }).from(ownerProductRegistrations).where(where),
+      platformSettingsServiceInstance.get("listing_expiry"),
     ]);
 
+    const packed = await this.packList(rows);
     return {
-      data: await this.packList(rows),
+      data: packed.map((row) => ({
+        ...row,
+        ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays),
+      })),
       pagination: buildPagePagination(page, limit, total),
     };
   }
 
   async getMine(userId: number, id: number) {
     const row = await this.findOwnedRow(id, userId);
-    return this.packDetail(row);
+    const [packed, expiry] = await Promise.all([
+      this.packDetail(row),
+      platformSettingsServiceInstance.get("listing_expiry"),
+    ]);
+    return {
+      ...packed,
+      ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays),
+    };
   }
 
   async create(userId: number, data: CreateOwnerProductSchemaType, mediaPaths: string[], videoUploaderUserId?: number) {
@@ -588,6 +603,7 @@ export class OwnerProductService {
 
     return this.db.instance.transaction(async (tx) => {
       const existing = await this.findOwnedRow(id, userId, tx);
+      await this.assertNotVisibilityExpired(existing.publishedAt);
 
       if (data.categoryId != null) await this.assertCategory(tx, data.categoryId);
 
@@ -648,7 +664,8 @@ export class OwnerProductService {
   }
 
   async setVisibility(userId: number, id: number, status: "ACTIVE" | "INACTIVE") {
-    await this.findOwnedRow(id, userId);
+    const existing = await this.findOwnedRow(id, userId);
+    await this.assertNotVisibilityExpired(existing.publishedAt);
     await this.db.instance
       .update(ownerProductRegistrations)
       .set({ status, updatedAt: new Date() })
@@ -746,6 +763,13 @@ export class OwnerProductService {
 
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
     return row;
+  }
+
+  private async assertNotVisibilityExpired(publishedAt: Date | string | null | undefined) {
+    const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    if (isListingVisibilityExpired(publishedAt, expiry.ownerProductVisibilityDays)) {
+      throw new AppError(EXPIRED_PRODUCT_MESSAGE, 403);
+    }
   }
 
   private async findRowById(tx: DbOrTx, id: number) {

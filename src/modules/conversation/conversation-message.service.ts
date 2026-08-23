@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, sql } from "dri
 import { conversationMembers, conversationMessages, conversations } from "@/config";
 import { ErrorDefinitions } from "@/common";
 import type { DbOrTx } from "@/common/types/db.types";
+import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { type WebSocketGateway, webSocketGatewayInstance } from "@/gateway";
 
@@ -12,13 +13,43 @@ import {
 } from "@modules/conversation/conversation.constants";
 import type { MarkReadSchemaType, MessagesQuerySchemaType, SendMessageSchemaType } from "@modules/conversation/conversation.dto";
 import { isUserViewingConversation } from "@modules/conversation/conversation-presence";
-import { buildMessagePreview } from "@modules/conversation/conversation.utils";
+import { buildMessagePreview, parseMessageMetadata } from "@modules/conversation/conversation.utils";
 import { OFFICIAL_CHANNEL, ensureOfficialMembership, isAdminRole } from "@modules/conversation/official-channel";
 
 type ConversationAccess = {
   conversationId: number;
   publicId: string;
   kind: (typeof conversations.$inferSelect)["kind"];
+};
+
+const toWebPublicPath = (raw: string) =>
+  toPublicStoragePath(raw)?.replace(/^\//, "") ??
+  raw.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+
+const parseAttachmentMetadata = parseMessageMetadata;
+
+const INVALID_ATTACHMENT_PATH = /^(blob:|data:)/i;
+
+/** Fix legacy/double-encoded attachment metadata so clients can resolve media. */
+const normalizeMessageRow = <T extends { kind: string; metadata: unknown }>(row: T): T => {
+  if (row.kind !== "ATTACHMENT") return row;
+
+  const meta = parseAttachmentMetadata(row.metadata);
+  if (!meta) return { ...row, metadata: null } as T;
+
+  const rawPath = meta.filePath ?? meta.url ?? meta.path;
+  if (typeof rawPath !== "string" || !rawPath.trim() || INVALID_ATTACHMENT_PATH.test(rawPath.trim())) {
+    return { ...row, metadata: meta } as T;
+  }
+
+  const filePath = toWebPublicPath(rawPath);
+  return {
+    ...row,
+    metadata: {
+      ...meta,
+      filePath,
+    },
+  } as T;
 };
 
 export class ConversationMessageService {
@@ -48,9 +79,10 @@ export class ConversationMessageService {
         .orderBy(asc(conversationMessages.id))
         .limit(limit);
 
+      const data = rows.map(normalizeMessageRow);
       return {
-        data: rows,
-        cursor: this.buildCursor(rows, "after"),
+        data,
+        cursor: this.buildCursor(data, "after"),
       };
     }
 
@@ -61,7 +93,7 @@ export class ConversationMessageService {
       .orderBy(desc(conversationMessages.id))
       .limit(limit);
 
-    const ordered = rows.reverse();
+    const ordered = rows.reverse().map(normalizeMessageRow);
 
     return {
       data: ordered,
@@ -79,6 +111,14 @@ export class ConversationMessageService {
     if (data.clientMessageId) {
       const existing = await this.findByClientMessageId(access.conversationId, userId, data.clientMessageId);
       if (existing) return existing;
+    }
+
+    if (data.kind === "ATTACHMENT" && data.metadata) {
+      const meta = parseAttachmentMetadata(data.metadata);
+      const rawPath = meta?.filePath ?? meta?.url ?? meta?.path;
+      if (typeof rawPath === "string" && INVALID_ATTACHMENT_PATH.test(rawPath.trim())) {
+        throw new AppError("پیوست باید از طریق آپلود فایل ارسال شود.", 400);
+      }
     }
 
     if (data.replyToId != null) {
@@ -188,8 +228,9 @@ export class ConversationMessageService {
       return row;
     });
 
-    await this.broadcastMessage(access, message, userId);
-    return message;
+    const normalized = normalizeMessageRow(message);
+    await this.broadcastMessage(access, normalized, userId);
+    return normalized;
   }
 
   async sendAttachment(
@@ -199,6 +240,11 @@ export class ConversationMessageService {
     data: { body?: string; replyToId?: number; clientMessageId?: string },
     role?: string,
   ) {
+    const filePath = toWebPublicPath(file.path);
+    if (!filePath || INVALID_ATTACHMENT_PATH.test(filePath)) {
+      throw new AppError("مسیر فایل پیوست نامعتبر است.", 400);
+    }
+
     return this.sendMessage(
       userId,
       publicId,
@@ -208,9 +254,11 @@ export class ConversationMessageService {
         replyToId: data.replyToId,
         clientMessageId: data.clientMessageId,
         metadata: {
-          filePath: file.path,
+          filePath,
           fileName: file.originalName,
-          mimeType: file.mimeType,
+          mimeType: file.mimeType.startsWith("image/")
+            ? "image/webp"
+            : file.mimeType,
           size: file.size,
         },
       },
@@ -465,7 +513,7 @@ export class ConversationMessageService {
       )
       .limit(1);
 
-    return row ?? null;
+    return row ? normalizeMessageRow(row) : null;
   }
 
   private async assertReplyTarget(conversationId: number, replyToId: number) {
@@ -503,8 +551,8 @@ export class ConversationMessageService {
 
     let [row] = await select();
 
-    // Auto-subscribe on first access to the official channel (deep links, etc.).
-    if (!row && publicId === OFFICIAL_CHANNEL.publicId) {
+    // Auto-subscribe / rejoin on first access to the official channel (deep links, etc.).
+    if ((!row || row.leftAt) && publicId === OFFICIAL_CHANNEL.publicId) {
       await ensureOfficialMembership(this.db.instance, userId);
       [row] = await select();
     }

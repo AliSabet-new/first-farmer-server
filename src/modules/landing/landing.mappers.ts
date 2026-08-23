@@ -68,6 +68,23 @@ export const slimLandingOwnerProduct = (item: unknown) => {
   };
 };
 
+export const slimLandingHotSearch = (
+  item: unknown,
+  entityType: "CLASSIFIED" | "OWNER_PRODUCT",
+  searchTerm: string,
+) => {
+  const row = asRecord(item);
+  return {
+    id: Number(row.id),
+    title: pickString(row.title) ?? "",
+    coverImage: pickString(row.coverImage),
+    cityName: pickString(row.cityName),
+    locationLabel: pickString(row.locationLabel),
+    entityType,
+    searchTerm,
+  };
+};
+
 export const slimLandingSpecialSale = (
   item: unknown,
   entityType: "CLASSIFIED" | "OWNER_PRODUCT",

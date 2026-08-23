@@ -3,6 +3,7 @@ import { z } from "zod";
 import { OWNER_PRODUCT_PROCESS_STATUSES, OWNER_PRODUCT_WEIGHT_UNITS } from "@/config/schema/enums";
 import { formBoolean } from "@/common/utils/form-boolean";
 import { iranPhoneSchema } from "@/common/utils/phone";
+import { refinePartialNegotiablePrice } from "@modules/classified-listing/classified-listing.dto";
 
 import {
   ListingFeedQuerySchema,
@@ -140,6 +141,21 @@ export const CreateOwnerProductBaseSchema = z.object({
   videoPublicId: z.string().trim().uuid().optional(),
 });
 
+/** PATCH overrides — no `.default()` so omitted keys (e.g. video-only updates) stay omitted. */
+export const ownerProductPatchFieldOverrides = {
+  price: z.coerce.number().nonnegative("قیمت نامعتبر است").optional(),
+  weightUnit: z.enum(OWNER_PRODUCT_WEIGHT_UNITS).optional(),
+  isFixedPrice: formBoolean.optional(),
+  isNegotiable: formBoolean.optional(),
+  isExchangeable: formBoolean.optional(),
+  preSaleDays: z.coerce
+    .number()
+    .int()
+    .min(PRE_SALE_DAYS_MIN)
+    .max(PRE_SALE_DAYS_MAX)
+    .optional(),
+};
+
 export const CreateOwnerProductSchema = CreateOwnerProductBaseSchema.superRefine((data, ctx) => {
   refineNegotiablePrice(data, ctx);
   refineProcessStatusHarvestDate(data, ctx);
@@ -150,6 +166,7 @@ export type CreateOwnerProductSchemaType = z.infer<typeof CreateOwnerProductSche
 
 export const UpdateOwnerProductSchema = CreateOwnerProductBaseSchema.partial()
   .extend({
+    ...ownerProductPatchFieldOverrides,
     description: z
       .string()
       .trim()
@@ -168,10 +185,8 @@ export const UpdateOwnerProductSchema = CreateOwnerProductBaseSchema.partial()
     phone: iranPhoneSchema.nullish(),
     keptMediaIds: keptMediaIdsField,
   })
+  .superRefine(refinePartialNegotiablePrice)
   .superRefine((data, ctx) => {
-    if (data.isNegotiable === false) {
-      refineNegotiablePrice({ isNegotiable: false, price: data.price }, ctx);
-    }
     if (data.processStatus !== undefined || data.harvestedAt !== undefined) {
       refineProcessStatusHarvestDate(
         {

@@ -4,7 +4,9 @@ import { APPROVAL_STATUSES, LISTING_TYPES, STATUSES } from "@/config/schema/enum
 import { iranPhoneSchema } from "@/common/utils/phone";
 import {
   CreateClassifiedListingBaseSchema,
+  classifiedListingPatchFieldOverrides,
   refineNegotiablePrice,
+  refinePartialNegotiablePrice,
 } from "@modules/classified-listing/classified-listing.dto";
 import {
   adminListingRejectReasonField,
@@ -35,6 +37,7 @@ export const AdminClassifiedListQuery = z.object({
 export const AdminClassifiedUpdateBody = z
   .object({
     ...CreateClassifiedListingBaseSchema.partial().shape,
+    ...classifiedListingPatchFieldOverrides,
     description: z
       .string()
       .trim()
@@ -52,12 +55,7 @@ export const AdminClassifiedUpdateBody = z
     publishedAt: z.coerce.date().optional().nullable(),
   })
   .superRefine(refineAdminListingApproval)
-  .superRefine((data, ctx) => {
-    if (data.isNegotiable === true) return;
-    if (data.isNegotiable === false) {
-      refineNegotiablePrice({ isNegotiable: false, price: data.price }, ctx);
-    }
-  });
+  .superRefine(refinePartialNegotiablePrice);
 
 export const AdminClassifiedCreateBody = CreateClassifiedListingBaseSchema.extend({
   ...adminListingOwnerCreateFields,

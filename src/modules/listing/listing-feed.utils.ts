@@ -64,6 +64,43 @@ export function listingVisibilityWhere(publishedAtCol: MySqlColumn, visibilityDa
   return or(isNull(publishedAtCol), gte(publishedAtCol, visibleSince));
 }
 
+/** End of the public show window based on platform `listing_expiry` days. */
+export function listingVisibilityExpiresAt(
+  publishedAt: Date | string | null | undefined,
+  visibilityDays: number,
+): Date | null {
+  if (visibilityDays <= 0 || publishedAt == null) return null;
+  const published = publishedAt instanceof Date ? publishedAt : new Date(publishedAt);
+  if (Number.isNaN(published.getTime())) return null;
+  return new Date(published.getTime() + visibilityDays * MS_DAY);
+}
+
+/** True when the listing has passed platform show-time (same rule as public feed). */
+export function isListingVisibilityExpired(
+  publishedAt: Date | string | null | undefined,
+  visibilityDays: number,
+  now = new Date(),
+): boolean {
+  const expiresAt = listingVisibilityExpiresAt(publishedAt, visibilityDays);
+  if (!expiresAt) return false;
+  // Scheduled (future) publish is not expired yet.
+  const published = publishedAt instanceof Date ? publishedAt : new Date(publishedAt!);
+  if (published.getTime() > now.getTime()) return false;
+  return now.getTime() > expiresAt.getTime();
+}
+
+export function listingVisibilityMeta(
+  publishedAt: Date | string | null | undefined,
+  visibilityDays: number,
+  now = new Date(),
+) {
+  const expiresAt = listingVisibilityExpiresAt(publishedAt, visibilityDays);
+  return {
+    isExpired: isListingVisibilityExpired(publishedAt, visibilityDays, now),
+    expiresAt: expiresAt ? expiresAt.toISOString() : null,
+  };
+}
+
 export function mergeWhere(...parts: (SQL | undefined)[]) {
   return and(...parts.filter(Boolean));
 }

@@ -35,8 +35,10 @@ import {
 import { allocateListingOrderCode } from "@modules/listing/listing-order-code.utils";
 import { videoServiceInstance } from "@modules/video";
 import {
+  isListingVisibilityExpired,
   listingCategoryWhere,
   listingSearchWhere,
+  listingVisibilityMeta,
   listingVisibilityWhere,
   mergeWhere,
   publishableFeedWhere,
@@ -46,6 +48,8 @@ import { listingTypeFeedWhere } from "@modules/listing/listing-type.utils";
 import { resolveCategorySubtreeIds } from "@modules/category/category-subtree.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import { fetchSellerBusinessByUserId } from "@modules/business/seller-badge.utils";
+
+const EXPIRED_LISTING_MESSAGE = "مدت نمایش این آگهی به پایان رسیده و قابل ویرایش یا ارتقا نیست.";
 
 export class ClassifiedListingService {
   constructor(
@@ -430,7 +434,7 @@ export class ClassifiedListingService {
       status ? eq(classifiedListings.status, status) : undefined,
     );
 
-    const [rows, [{ total }]] = await Promise.all([
+    const [rows, [{ total }], expiry] = await Promise.all([
       this.db.instance
         .select(CLASSIFIED_DETAIL_SELECT)
         .from(classifiedListings)
@@ -439,17 +443,29 @@ export class ClassifiedListingService {
         .limit(limit)
         .offset(offset),
       this.db.instance.select({ total: count() }).from(classifiedListings).where(where),
+      platformSettingsServiceInstance.get("listing_expiry"),
     ]);
 
+    const packed = await this.packList(rows);
     return {
-      data: await this.packList(rows),
+      data: packed.map((row) => ({
+        ...row,
+        ...listingVisibilityMeta(row.publishedAt, expiry.classifiedVisibilityDays),
+      })),
       pagination: buildPagePagination(page, limit, total),
     };
   }
 
   async getMine(userId: number, id: number) {
     const row = await this.findOwnedRow(id, userId);
-    return this.packDetail(row);
+    const [packed, expiry] = await Promise.all([
+      this.packDetail(row),
+      platformSettingsServiceInstance.get("listing_expiry"),
+    ]);
+    return {
+      ...packed,
+      ...listingVisibilityMeta(row.publishedAt, expiry.classifiedVisibilityDays),
+    };
   }
 
   async create(userId: number, data: CreateClassifiedListingSchemaType, mediaPaths: string[], videoUploaderUserId?: number) {
@@ -511,6 +527,7 @@ export class ClassifiedListingService {
 
     return this.db.instance.transaction(async (tx) => {
       const existing = await this.findOwnedRow(id, userId, tx);
+      await this.assertNotVisibilityExpired(existing.publishedAt);
 
       if (data.categoryId != null) await this.assertCategory(tx, data.categoryId);
 
@@ -568,7 +585,8 @@ export class ClassifiedListingService {
   }
 
   async setVisibility(userId: number, id: number, status: "ACTIVE" | "INACTIVE") {
-    await this.findOwnedRow(id, userId);
+    const existing = await this.findOwnedRow(id, userId);
+    await this.assertNotVisibilityExpired(existing.publishedAt);
     await this.db.instance
       .update(classifiedListings)
       .set({ status, updatedAt: new Date() })
@@ -639,6 +657,13 @@ export class ClassifiedListingService {
 
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
     return row;
+  }
+
+  private async assertNotVisibilityExpired(publishedAt: Date | string | null | undefined) {
+    const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    if (isListingVisibilityExpired(publishedAt, expiry.classifiedVisibilityDays)) {
+      throw new AppError(EXPIRED_LISTING_MESSAGE, 403);
+    }
   }
 
   private async findRowById(tx: DbOrTx, id: number) {

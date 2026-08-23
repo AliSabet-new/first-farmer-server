@@ -450,6 +450,10 @@ export class ConversationService {
   }
 
   private async requireConversationRow(userId: number, publicId: string) {
+    if (publicId === OFFICIAL_CHANNEL.publicId) {
+      await ensureOfficialMembership(this.db.instance, userId);
+    }
+
     const [row] = await this.db.instance
       .select({
         conversationId: conversations.id,

@@ -4,6 +4,7 @@ import { classifiedListings, ownerProductRegistrations } from "@/config";
 import { toDecimalString } from "@/common";
 import { AppError } from "@/core";
 import type { ListingPromotionType, PromotableEntityType } from "@/config/schema/enums";
+import { isListingVisibilityExpired } from "@modules/listing/listing-feed.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import type { PromotionFeesSettings } from "@modules/platform-settings/platform-settings.registry";
 import { enrichPromotionFeesSettings } from "@modules/platform-settings/promotion-fees.utils";
@@ -30,6 +31,11 @@ import { dbServiceInstance, DBService } from "@/core";
 const ENTITY_LABELS: Record<PromotableEntityType, string> = {
   CLASSIFIED: "آگهی",
   OWNER_PRODUCT: "محصول",
+};
+
+const EXPIRED_PROMOTION_MESSAGE: Partial<Record<PromotableEntityType, string>> = {
+  CLASSIFIED: "مدت نمایش این آگهی به پایان رسیده و قابل ارتقا نیست.",
+  OWNER_PRODUCT: "مدت نمایش این محصول به پایان رسیده و قابل ارتقا نیست.",
 };
 
 const PROMOTION_LABELS: Record<ListingPromotionType, string> = {
@@ -108,6 +114,7 @@ export class ListingPromotionService {
     const amount = Math.round(this.resolveFee(settings, entity, body.type, body.specialSaleDays));
     listingId = Number(listingId);
     const listing = await this.getListing(entity, listingId, { ownerUserId: userId });
+    await this.assertListingNotExpired(entity, listing.publishedAt);
     this.validatePromotionBody(entity, listing, body);
     body.promotionStyleBadge = (await this.resolveStyleBadge(entity, body.type, body.promotionStyleBadge)) ?? undefined;
 
@@ -143,6 +150,7 @@ export class ListingPromotionService {
 
   async fulfillAfterTopUp(userId: number, metadata: PromotionPaymentMetadata, tx: DbOrTx) {
     const listing = await this.getListing(metadata.entity, metadata.listingId, { ownerUserId: userId }, tx);
+    await this.assertListingNotExpired(metadata.entity, listing.publishedAt);
     const body: ListingPromotionPurchaseBodyType = {
       type: metadata.type,
       discountPercent: metadata.discountPercent,
@@ -489,6 +497,19 @@ export class ListingPromotionService {
     }
 
     throw new AppError("نوع موجودیت نامعتبر است.", 400);
+  }
+
+  private async assertListingNotExpired(
+    entity: PromotableEntityType,
+    publishedAt: Date | string | null | undefined,
+  ) {
+    if (entity !== "CLASSIFIED" && entity !== "OWNER_PRODUCT") return;
+    const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    const days =
+      entity === "CLASSIFIED" ? expiry.classifiedVisibilityDays : expiry.ownerProductVisibilityDays;
+    if (isListingVisibilityExpired(publishedAt, days)) {
+      throw new AppError(EXPIRED_PROMOTION_MESSAGE[entity] ?? "مدت نمایش به پایان رسیده است.", 403);
+    }
   }
 }
 

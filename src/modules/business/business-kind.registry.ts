@@ -26,7 +26,7 @@ const coverageFields = {
 export const ProductKindPayloadSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   roles: z.array(z.enum(PRODUCT_SUPPLIER_ROLES)).min(1, "حداقل یک نقش انتخاب کنید").max(8),
-  activityCategories: z.array(z.string().trim().min(1)).min(1, "حداقل یک دسته انتخاب کنید").max(2, "حداکثر ۲ دسته فعالیت مجاز است"),
+  activityCategories: z.array(z.string().trim().min(1)).min(1, "حداقل یک دسته انتخاب کنید"),
   transactionTypes: z
     .array(z.enum(PRODUCT_SUPPLIER_TRANSACTION_TYPES))
     .default([])
@@ -43,8 +43,7 @@ export const InputsKindPayloadSchema = z.object({
   roles: z.array(z.enum(INPUTS_SUPPLIER_ROLES)).min(1, "حداقل یک نقش انتخاب کنید").max(8),
   activityCategories: z
     .array(z.enum(INPUTS_ACTIVITY_CATEGORIES))
-    .min(1, "حداقل یک دسته انتخاب کنید")
-    .max(2, "حداکثر ۲ دسته فعالیت مجاز است"),
+    .min(1, "حداقل یک دسته انتخاب کنید"),
   transactionTypes: z
     .array(z.enum(PRODUCT_SUPPLIER_TRANSACTION_TYPES))
     .default([])

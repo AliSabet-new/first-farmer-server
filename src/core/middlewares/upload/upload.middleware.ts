@@ -7,6 +7,7 @@ import type { Request } from "express";
 import type { StorageEngine, FileFilterCallback } from "multer";
 import type { UploadedFileDetails } from "@/common/types/express";
 import { UPLOAD_FILE_PREFIX } from "@/common/constants";
+import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 
 export interface MulterConfig {
   destination?: string;
@@ -86,6 +87,12 @@ class UploadMiddleware {
     // Normalize path to use forward slashes (already normalized after optimization)
     const normalizedPath = file.path.replace(/\\/g, "/");
 
+    // Always store a web-facing `public/...` path (never an absolute FS path).
+    // Absolute paths break clients in production when building media URLs.
+    const publicPath =
+      toPublicStoragePath(normalizedPath)?.replace(/^\//, "") ??
+      normalizedPath.replace(/^\.\//, "").replace(/^\/+/, "");
+
     // Get extension from the actual file path
     const actualExt = path.extname(normalizedPath);
 
@@ -95,7 +102,9 @@ class UploadMiddleware {
 
     // Generate URL (ensure no double slashes)
     const cleanRelativePath = relativePath.startsWith("/") ? relativePath.slice(1) : relativePath;
-    const url = `${baseUrl}/${cleanRelativePath}`;
+    const url = publicPath.startsWith("public/")
+      ? `/${publicPath}`
+      : `${baseUrl}/${cleanRelativePath}`;
 
     const processedFile = file as ProcessedFile;
 
@@ -105,7 +114,7 @@ class UploadMiddleware {
       filename: path.basename(normalizedPath),
       mimetype: file.mimetype,
       size: processedFile.optimizedSize ?? file.size,
-      path: normalizedPath,
+      path: publicPath,
       ext: actualExt,
       url: url,
       optimized: processedFile.optimized,
@@ -468,6 +477,7 @@ class UploadMiddleware {
                 ...file,
                 path: processed.path,
                 filename: processed.filename,
+                mimetype: `image/${mergedSharpConfig.format}`,
                 size: processed.optimizedSize,
                 optimized: true,
                 originalSize: processed.originalSize,
@@ -534,6 +544,7 @@ class UploadMiddleware {
                   ...file,
                   path: processed.path,
                   filename: processed.filename,
+                  mimetype: `image/${mergedSharpConfig.format}`,
                   size: processed.optimizedSize,
                   optimized: true,
                   originalSize: processed.originalSize,

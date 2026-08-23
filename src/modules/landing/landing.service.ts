@@ -1,3 +1,7 @@
+import { and, eq, isNull, like } from "drizzle-orm";
+
+import { categories } from "@/config";
+import { dbServiceInstance } from "@/core";
 import {
   filterActiveLandingBanners,
   filterActiveLandingPromoBanners,
@@ -13,6 +17,9 @@ import { articleServiceInstance } from "@modules/article/article.service";
 import { eventServiceInstance } from "@modules/event/event.service";
 import { marketPriceServiceInstance } from "@modules/market-price/market-price.service";
 import { userServiceInstance } from "@modules/user/user.service";
+import { searchAnalyticsServiceInstance } from "@modules/search/search-analytics.service";
+import type { SearchAnalyticsResource } from "@modules/search/search-analytics.service";
+import { normalizeSearchTermKey } from "@modules/search/search-suggestions.utils";
 
 import type { LandingMapMarkersQueryType, LandingQuerySchemaType } from "@modules/landing/landing.dto";
 import {
@@ -20,6 +27,7 @@ import {
   slimLandingBanner,
   slimLandingCounts,
   slimLandingEvent,
+  slimLandingHotSearch,
   slimLandingMarketPrice,
   slimLandingNews,
   slimLandingOwnerProduct,
@@ -27,7 +35,80 @@ import {
   slimLandingSpecialSale,
 } from "@modules/landing/landing.mappers";
 
+type HotEntityType = "CLASSIFIED" | "OWNER_PRODUCT";
+
+type PackedHotCandidate = {
+  id: number;
+  title?: string | null;
+  coverImage?: string | null;
+  cityName?: string | null;
+  locationLabel?: string | null;
+  categoryName?: string | null;
+  publishedAt?: Date | string | null;
+  viewCount?: number | null;
+};
+
+type HotMatchSource = "title" | "category";
+
+type ScoredHotCandidate = {
+  item: PackedHotCandidate;
+  entityType: HotEntityType;
+  score: number;
+};
+
+type HotSearchItem = ReturnType<typeof slimLandingHotSearch>;
+
+const HOT_FEED_QUERY = { page: 0, limit: 8, sort: "newest" as const };
+const HOT_CACHE_TTL_MS = 10 * 60 * 1000;
+const MS_DAY = 24 * 60 * 60 * 1000;
+
+const TITLE_MATCH_BASE = 50;
+const TITLE_EXACT_BONUS = 25;
+const TITLE_PREFIX_BONUS = 10;
+const CATEGORY_MATCH_BASE = 30;
+const COVER_BONUS = 20;
+const MAX_RECENCY_SCORE = 20;
+const MAX_VIEW_SCORE = 20;
+
+const likeSafe = (term: string) => term.replace(/[%_\\]/g, "").trim();
+
+function toEpoch(value: Date | string | null | undefined): number | null {
+  if (value == null) return null;
+  const ms = value instanceof Date ? value.getTime() : new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function scoreHotCandidate(item: PackedHotCandidate, term: string, source: HotMatchSource): number {
+  const termKey = normalizeSearchTermKey(term);
+  const titleKey = normalizeSearchTermKey(item.title ?? "");
+  let score = 0;
+
+  if (source === "title") {
+    score += TITLE_MATCH_BASE;
+    if (titleKey === termKey) score += TITLE_EXACT_BONUS;
+    else if (titleKey.startsWith(termKey)) score += TITLE_PREFIX_BONUS;
+  } else {
+    score += CATEGORY_MATCH_BASE;
+    const categoryKey = normalizeSearchTermKey(item.categoryName ?? "");
+    if (categoryKey === termKey) score += 10;
+  }
+
+  const publishedMs = toEpoch(item.publishedAt);
+  if (publishedMs != null) {
+    const ageDays = Math.max(0, (Date.now() - publishedMs) / MS_DAY);
+    score += Math.max(0, MAX_RECENCY_SCORE - Math.min(ageDays, MAX_RECENCY_SCORE));
+  }
+
+  score += Math.min(Math.max(Number(item.viewCount ?? 0), 0), MAX_VIEW_SCORE);
+
+  if (item.coverImage) score += COVER_BONUS;
+
+  return score;
+}
+
 export class LandingService {
+  private hotCache = new Map<number, { expiresAt: number; items: HotSearchItem[] }>();
+
   async getHome(query: LandingQuerySchemaType) {
     const [bannersSetting, counts, classifiedListings, ownerProducts, articles, events, marketPrices] =
       await Promise.all([
@@ -183,6 +264,129 @@ export class LandingService {
         })
         .slice(0, limit),
     };
+  }
+
+  async getHotSearches(limit = 6) {
+    const cached = this.hotCache.get(limit);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { items: cached.items };
+    }
+
+    const settings = await platformSettingsServiceInstance.get("search_suggestions");
+    const blockedKeys = new Set(settings.blockedTerms.map(normalizeSearchTermKey));
+    const terms = await searchAnalyticsServiceInstance.listHotSearchTerms(
+      settings.trendingDays,
+      Math.max(limit * 4, 12),
+      blockedKeys,
+    );
+
+    const items: HotSearchItem[] = [];
+    const seen = new Set<string>();
+
+    for (const row of terms) {
+      if (items.length >= limit) break;
+
+      const resolved = await this.resolveHotSearchItem(row.term, row.primaryResource, seen);
+      if (!resolved) continue;
+
+      const key = `${resolved.entityType}:${resolved.id}`;
+      seen.add(key);
+      items.push(resolved);
+    }
+
+    this.hotCache.set(limit, { expiresAt: Date.now() + HOT_CACHE_TTL_MS, items });
+    return { items };
+  }
+
+  private async resolveHotSearchItem(
+    term: string,
+    primaryResource: SearchAnalyticsResource,
+    seen: Set<string>,
+  ) {
+    const preferred: HotEntityType = primaryResource === "owner_product" ? "OWNER_PRODUCT" : "CLASSIFIED";
+    const fallback: HotEntityType = preferred === "CLASSIFIED" ? "OWNER_PRODUCT" : "CLASSIFIED";
+
+    const preferredBest = await this.bestMarketplaceItem(term, preferred, seen);
+    if (preferredBest) {
+      return slimLandingHotSearch(preferredBest.item, preferredBest.entityType, term);
+    }
+
+    const fallbackBest = await this.bestMarketplaceItem(term, fallback, seen);
+    if (fallbackBest) {
+      return slimLandingHotSearch(fallbackBest.item, fallbackBest.entityType, term);
+    }
+
+    return null;
+  }
+
+  private async bestMarketplaceItem(
+    term: string,
+    kind: HotEntityType,
+    seen: Set<string>,
+  ): Promise<ScoredHotCandidate | null> {
+    const [titleHits, categoryId] = await Promise.all([
+      this.searchMarketplaceFeed(kind, { search: term }),
+      this.findCategoryIdForTerm(kind, term),
+    ]);
+
+    const categoryHits =
+      categoryId != null ? await this.searchMarketplaceFeed(kind, { categoryId }) : [];
+
+    const scored = new Map<string, ScoredHotCandidate>();
+
+    const consider = (item: PackedHotCandidate, source: HotMatchSource) => {
+      const key = `${kind}:${item.id}`;
+      if (seen.has(key)) return;
+
+      const score = scoreHotCandidate(item, term, source);
+      const existing = scored.get(key);
+      if (!existing || score > existing.score) {
+        scored.set(key, { item, entityType: kind, score });
+      }
+    };
+
+    for (const item of titleHits) consider(item, "title");
+    for (const item of categoryHits) consider(item, "category");
+
+    const ranked = [...scored.values()].sort(
+      (a, b) => b.score - a.score || b.item.id - a.item.id,
+    );
+
+    const withCover = ranked.find((row) => Boolean(row.item.coverImage));
+    return withCover ?? ranked[0] ?? null;
+  }
+
+  private async searchMarketplaceFeed(
+    kind: HotEntityType,
+    query: { search?: string; categoryId?: number },
+  ): Promise<PackedHotCandidate[]> {
+    const result =
+      kind === "CLASSIFIED"
+        ? await classifiedListingServiceInstance.listFeed({ ...HOT_FEED_QUERY, ...query })
+        : await ownerProductServiceInstance.listFeed({ ...HOT_FEED_QUERY, ...query });
+
+    return result.data as PackedHotCandidate[];
+  }
+
+  private async findCategoryIdForTerm(kind: HotEntityType, term: string) {
+    const needle = likeSafe(term);
+    if (needle.length < 2) return null;
+
+    const domain = kind === "CLASSIFIED" ? "CLASSIFIED" : "OWNER_PRODUCT";
+    const [row] = await dbServiceInstance.instance
+      .select({ id: categories.id })
+      .from(categories)
+      .where(
+        and(
+          eq(categories.domain, domain),
+          eq(categories.status, "ACTIVE"),
+          isNull(categories.deletedAt),
+          like(categories.name, `%${needle}%`),
+        ),
+      )
+      .limit(1);
+
+    return row?.id ?? null;
   }
 
   private attachShortcutCount(

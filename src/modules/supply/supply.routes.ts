@@ -78,6 +78,7 @@ export function createSupplyKindRoutes(kind: BusinessKind) {
   router.get("/listings/:id", validate({ params: SupplierListingIdParamSchema }), listings.getPublic);
 
   router.use(authMiddlewareInstance.authenticate);
+  router.get("/price-inquiries/unread-count", controller.priceInquiryUnreadCount);
   router.post("/price-inquiries", validate({ body: CreatePriceInquirySchema }), controller.createPriceInquiry);
   router.post("/requests", validate({ body: CreateSupplyRequestSchema }), controller.createRequest);
   router.get("/requests/mine", validate({ query: SupplyMineQuerySchema }), controller.listMine);

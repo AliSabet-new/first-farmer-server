@@ -20,12 +20,20 @@ export const isAdminRole = (role?: string | null): boolean =>
 /** Create the official channel if it doesn't exist yet; returns its id. */
 export async function ensureOfficialChannel(db: DbOrTx): Promise<number> {
   const [existing] = await db
-    .select({ id: conversations.id })
+    .select({ id: conversations.id, isActive: conversations.isActive })
     .from(conversations)
     .where(eq(conversations.publicId, OFFICIAL_CHANNEL.publicId))
     .limit(1);
 
-  if (existing) return existing.id;
+  if (existing) {
+    if (!existing.isActive) {
+      await db
+        .update(conversations)
+        .set({ isActive: true, title: OFFICIAL_CHANNEL.title, updatedAt: sql`NOW(3)` })
+        .where(eq(conversations.id, existing.id));
+    }
+    return existing.id;
+  }
 
   await db.insert(conversations).values({
     publicId: OFFICIAL_CHANNEL.publicId,
@@ -52,7 +60,11 @@ export async function ensureOfficialMembership(db: DbOrTx, userId: number): Prom
   const channelId = await ensureOfficialChannel(db);
 
   const [member] = await db
-    .select({ userId: conversationMembers.userId, isPinned: conversationMembers.isPinned })
+    .select({
+      userId: conversationMembers.userId,
+      isPinned: conversationMembers.isPinned,
+      leftAt: conversationMembers.leftAt,
+    })
     .from(conversationMembers)
     .where(and(eq(conversationMembers.conversationId, channelId), eq(conversationMembers.userId, userId)))
     .limit(1);
@@ -61,7 +73,7 @@ export async function ensureOfficialMembership(db: DbOrTx, userId: number): Prom
     await db
       .insert(conversationMembers)
       .values({ conversationId: channelId, userId, role: "MEMBER", isPinned: true })
-      .onDuplicateKeyUpdate({ set: { isPinned: true, updatedAt: sql`NOW(3)` } });
+      .onDuplicateKeyUpdate({ set: { isPinned: true, leftAt: null, updatedAt: sql`NOW(3)` } });
 
     await db
       .update(conversations)
@@ -71,11 +83,11 @@ export async function ensureOfficialMembership(db: DbOrTx, userId: number): Prom
     return channelId;
   }
 
-  // Keep the official channel permanently pinned even for older memberships.
-  if (!member.isPinned) {
+  // Rejoin + keep pinned even for older / left memberships.
+  if (!member.isPinned || member.leftAt != null) {
     await db
       .update(conversationMembers)
-      .set({ isPinned: true, updatedAt: sql`NOW(3)` })
+      .set({ isPinned: true, leftAt: null, updatedAt: sql`NOW(3)` })
       .where(and(eq(conversationMembers.conversationId, channelId), eq(conversationMembers.userId, userId)));
   }
 

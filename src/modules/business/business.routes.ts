@@ -2,7 +2,7 @@ import { Router } from "express";
 
 import { authMiddlewareInstance, validate } from "@/core";
 
-import { businessControllerInstance } from "@modules/business/business.controller";
+import { businessControllerInstance, supplierTrustUpload } from "@modules/business/business.controller";
 import {
   BusinessApplicationIdParamSchema,
   BusinessMineQuerySchema,
@@ -14,6 +14,11 @@ import {
   SubmitBusinessApplicationSchema,
   UpdateBusinessApplicationSchema,
 } from "@modules/business/business.dto";
+import {
+  BusinessTrustParamSchema,
+  CreateFeaturedTrustRequestSchema,
+  CreateSpecialtyTrustVerificationSchema,
+} from "@modules/business/supplier-trust.dto";
 import {
   businessApplicationMediaUpload,
   hydrateBusinessApplicationBody,
@@ -54,6 +59,24 @@ meRouter.get("/", businessControllerInstance.getMine);
 meRouter.patch("/", validate({ body: PatchMyBusinessSchema }), businessControllerInstance.patchMine);
 meRouter.patch("/product", validate({ body: PatchBusinessChildSchema }), businessControllerInstance.patchProductChild);
 meRouter.patch("/inputs", validate({ body: PatchBusinessChildSchema }), businessControllerInstance.patchInputsChild);
+meRouter.get("/:id/trust", validate({ params: BusinessTrustParamSchema }), businessControllerInstance.getTrustSummary);
+meRouter.get(
+  "/:id/trust-verification",
+  validate({ params: BusinessTrustParamSchema }),
+  businessControllerInstance.getTrustVerification,
+);
+meRouter.post(
+  "/:id/specialty-verification",
+  validate({ params: BusinessTrustParamSchema }),
+  supplierTrustUpload,
+  validate({ body: CreateSpecialtyTrustVerificationSchema }),
+  businessControllerInstance.createSpecialtyVerification,
+);
+meRouter.post(
+  "/:id/featured-request",
+  validate({ params: BusinessTrustParamSchema, body: CreateFeaturedTrustRequestSchema }),
+  businessControllerInstance.createFeaturedRequest,
+);
 
 const supplierRouter = Router();
 supplierRouter.get("/", validate({ query: PublicSupplierQuerySchema }), businessControllerInstance.listSuppliers);

@@ -305,6 +305,8 @@ export class BusinessService {
         coverPath: businessProfiles.coverPath,
         cityId: businessProfiles.cityId,
         publishedAt: businessProfiles.publishedAt,
+        trustLevel: businessProfiles.trustLevel,
+        trustScore: businessProfiles.trustScore,
         supplierRoles: child.roles,
         activityCategories: child.activityCategories,
         yearsOfExperience: child.yearsOfExperience,

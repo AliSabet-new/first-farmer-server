@@ -6,6 +6,7 @@ export const LandingQuerySchema = z.object({
   articleLimit: z.coerce.number().int().min(1).max(20).default(8),
   eventLimit: z.coerce.number().int().min(1).max(20).default(4),
   specialSaleLimit: z.coerce.number().int().min(1).max(24).default(12),
+  hotSearchLimit: z.coerce.number().int().min(1).max(12).default(6),
   hubLimit: z.coerce.number().int().min(1).max(10).default(3),
   itemsPerHub: z.coerce.number().int().min(1).max(20).default(8),
 });

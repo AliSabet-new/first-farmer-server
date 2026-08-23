@@ -62,7 +62,7 @@ export class ConversationController {
     const file = this.files.getTypedFile(req);
     const data = await this.messages.sendAttachment(req.userId!, req.params.publicId, {
       path: file.path,
-      originalName: file.originalname,
+      originalName: file.filename,
       mimeType: file.mimetype,
       size: file.size,
     }, {
@@ -112,5 +112,6 @@ export const conversationAttachmentUpload = uploadMiddleware.single(
     allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
     maxFileSize: 8 * 1024 * 1024,
   },
+  // Keep original dimensions — only convert/compress (no crop/resize).
   { format: "webp", quality: 82 },
 );

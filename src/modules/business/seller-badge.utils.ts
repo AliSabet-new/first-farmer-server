@@ -18,9 +18,20 @@ export type SellerBusinessPreview = {
   name: string | null;
   kind: "PRODUCT" | "INPUTS";
   trustLevel: number;
+  trustScore: number | null;
   logoPath: string | null;
   contactPhone: string | null;
   badges: SellerBadgePreview[];
+};
+
+const trustBadges = (trustLevel: number): SellerBadgePreview[] => {
+  if (trustLevel >= 3) {
+    return [{ slug: "gold", label: "منتخب اول کشاورز" }];
+  }
+  if (trustLevel >= 2) {
+    return [{ slug: "verified", label: "تأییدشده" }];
+  }
+  return [];
 };
 
 const toPreview = (row: {
@@ -28,6 +39,8 @@ const toPreview = (row: {
   slug: string;
   logoPath: string | null;
   contactPhone: string | null;
+  trustLevel: number;
+  trustScore: number | null;
   productName: string | null;
   productStatus: string | null;
   inputsName: string | null;
@@ -39,16 +52,18 @@ const toPreview = (row: {
 
   const kind = productActive ? "PRODUCT" : "INPUTS";
   const name = productActive ? row.productName : row.inputsName;
+  const trustLevel = row.trustLevel ?? 1;
 
   return {
     id: row.id,
     slug: row.slug,
     name: name?.trim() || null,
     kind,
-    trustLevel: 2,
+    trustLevel,
+    trustScore: row.trustScore ?? null,
     logoPath: row.logoPath,
     contactPhone: row.contactPhone,
-    badges: [],
+    badges: trustBadges(trustLevel),
   };
 };
 
@@ -67,6 +82,8 @@ export async function fetchSellerBusinessByUserIds(
       slug: businessProfiles.slug,
       logoPath: businessProfiles.logoPath,
       contactPhone: businessProfiles.contactPhone,
+      trustLevel: businessProfiles.trustLevel,
+      trustScore: businessProfiles.trustScore,
       productName: productBusinessProfiles.name,
       productStatus: productBusinessProfiles.status,
       inputsName: inputsBusinessProfiles.name,

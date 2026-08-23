@@ -30,6 +30,11 @@ router.get("/media", landingControllerInstance.getMedia);
 router.get("/news", validate({ query: LandingQuerySchema.pick({ articleLimit: true }) }), landingControllerInstance.getNews);
 router.get("/events", validate({ query: LandingQuerySchema.pick({ eventLimit: true }) }), landingControllerInstance.getEvents);
 router.get(
+  "/hot-searches",
+  validate({ query: LandingQuerySchema.pick({ hotSearchLimit: true }) }),
+  landingControllerInstance.getHotSearches,
+);
+router.get(
   "/special-sales",
   validate({ query: LandingQuerySchema.pick({ specialSaleLimit: true }) }),
   landingControllerInstance.getSpecialSales,

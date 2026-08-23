@@ -19,10 +19,7 @@ import type {
   InitVideoUploadSchemaType,
   ListVideosQuerySchemaType,
 } from "@modules/video/video.dto";
-import {
-  DEFAULT_SINGLE_CONVERT_PROFILE,
-  pickSingleConvertProfile,
-} from "@modules/video/video-transcode.utils";
+import { DEFAULT_SINGLE_CONVERT_PROFILE, pickSingleConvertProfile } from "@modules/video/video-transcode.utils";
 import { tagServiceInstance } from "@modules/tag";
 import type { UpdateVideoMetadataSchemaType } from "@modules/video/video.dto";
 
@@ -144,12 +141,7 @@ export class VideoService {
     return { uploadUrl: row.arvanUploadUrl };
   }
 
-  async finalizeUpload(
-    userId: number,
-    publicId: string,
-    opts?: FinalizeVideoUploadSchemaType,
-    access?: { isAdmin?: boolean },
-  ) {
+  async finalizeUpload(userId: number, publicId: string, opts?: FinalizeVideoUploadSchemaType, access?: { isAdmin?: boolean }) {
     const row = access?.isAdmin
       ? await this.requireOwnedOrAdmin(publicId, { userId, isAdmin: true })
       : await this.requireOwned(userId, publicId);
@@ -160,9 +152,7 @@ export class VideoService {
     await this.assertUploadComplete(row);
 
     const convertInfo =
-      opts?.width && opts?.height
-        ? pickSingleConvertProfile(opts.width, opts.height)
-        : DEFAULT_SINGLE_CONVERT_PROFILE;
+      opts?.width && opts?.height ? pickSingleConvertProfile(opts.width, opts.height) : DEFAULT_SINGLE_CONVERT_PROFILE;
 
     const { videoId } = await this.arvan.createVideo({
       channelId: row.arvanChannelId,
@@ -224,8 +214,7 @@ export class VideoService {
     if (!row.arvanVideoId) return row;
 
     const needsRefresh =
-      row.status === "converting" ||
-      (row.status === "ready" && (!row.hlsUrl || !row.playerUrl || !row.mp4Url));
+      row.status === "converting" || (row.status === "ready" && (!row.hlsUrl || !row.playerUrl || !row.mp4Url));
 
     if (!needsRefresh) return row;
 
@@ -341,10 +330,7 @@ export class VideoService {
       throw new AppError("ویدیوی انتخاب‌شده یافت نشد.", 404);
     }
 
-    await tx
-      .update(videos)
-      .set({ entityType, entityId, updatedAt: new Date() })
-      .where(eq(videos.id, row.id));
+    await tx.update(videos).set({ entityType, entityId, updatedAt: new Date() }).where(eq(videos.id, row.id));
   }
 
   /**
@@ -372,8 +358,7 @@ export class VideoService {
     const alreadyOnTarget = row.entityType === to.entityType && row.entityId === to.entityId;
     if (alreadyOnTarget) return;
 
-    const onSource =
-      row.entityType === from.entityType && row.entityId === from.entityId;
+    const onSource = row.entityType === from.entityType && row.entityId === from.entityId;
     const unlinked = row.entityType === "NONE" || row.entityId == null;
     if (!onSource && !unlinked) {
       throw new AppError("این ویدیو قبلاً به یک موجودیت دیگر متصل شده است.", 409);
@@ -386,21 +371,11 @@ export class VideoService {
   }
 
   /** Detach video from an entity (keeps the upload for reuse / cleanup). */
-  async unlinkFromEntity(
-    tx: DbOrTx,
-    entityType: Exclude<VideoEntityType, "NONE">,
-    entityId: number,
-  ) {
+  async unlinkFromEntity(tx: DbOrTx, entityType: Exclude<VideoEntityType, "NONE">, entityId: number) {
     await tx
       .update(videos)
       .set({ entityType: "NONE", entityId: null, updatedAt: new Date() })
-      .where(
-        and(
-          eq(videos.entityType, entityType),
-          eq(videos.entityId, entityId),
-          isNull(videos.deletedAt),
-        ),
-      );
+      .where(and(eq(videos.entityType, entityType), eq(videos.entityId, entityId), isNull(videos.deletedAt)));
   }
 
   /** Public playback lookup for a listing's ready video (null while converting/absent). */
@@ -408,13 +383,7 @@ export class VideoService {
     const [row] = await this.db.instance
       .select()
       .from(videos)
-      .where(
-        and(
-          eq(videos.entityType, entityType),
-          eq(videos.entityId, entityId),
-          isNull(videos.deletedAt),
-        ),
-      )
+      .where(and(eq(videos.entityType, entityType), eq(videos.entityId, entityId), isNull(videos.deletedAt)))
       .orderBy(desc(videos.id))
       .limit(1);
 
@@ -424,10 +393,7 @@ export class VideoService {
   }
 
   /** Batch lookup: latest video per entity id (for list cards). */
-  async getForEntities(
-    entityType: Exclude<VideoEntityType, "NONE">,
-    entityIds: number[],
-  ): Promise<Map<number, PublicVideo>> {
+  async getForEntities(entityType: Exclude<VideoEntityType, "NONE">, entityIds: number[]): Promise<Map<number, PublicVideo>> {
     const uniqueIds = [...new Set(entityIds.filter((id) => id > 0))];
     const map = new Map<number, PublicVideo>();
     if (uniqueIds.length === 0) return map;
@@ -435,13 +401,7 @@ export class VideoService {
     const rows = await this.db.instance
       .select()
       .from(videos)
-      .where(
-        and(
-          eq(videos.entityType, entityType),
-          inArray(videos.entityId, uniqueIds),
-          isNull(videos.deletedAt),
-        ),
-      )
+      .where(and(eq(videos.entityType, entityType), inArray(videos.entityId, uniqueIds), isNull(videos.deletedAt)))
       .orderBy(desc(videos.id));
 
     for (const row of rows) {
@@ -488,11 +448,7 @@ export class VideoService {
   }
 
   /** Entity ids that have a linked VOD row (any non-deleted status). */
-  async fetchLinkedEntityIds(
-    entityType: Exclude<VideoEntityType, "NONE">,
-    entityIds: number[],
-    tx: DbOrTx = this.db.instance,
-  ) {
+  async fetchLinkedEntityIds(entityType: Exclude<VideoEntityType, "NONE">, entityIds: number[], tx: DbOrTx = this.db.instance) {
     const uniqueIds = [...new Set(entityIds.filter((id) => id > 0))];
     const linked = new Set<number>();
     if (uniqueIds.length === 0) return linked;
@@ -500,13 +456,7 @@ export class VideoService {
     const rows = await tx
       .select({ entityId: videos.entityId })
       .from(videos)
-      .where(
-        and(
-          eq(videos.entityType, entityType),
-          inArray(videos.entityId, uniqueIds),
-          isNull(videos.deletedAt),
-        ),
-      );
+      .where(and(eq(videos.entityType, entityType), inArray(videos.entityId, uniqueIds), isNull(videos.deletedAt)));
 
     for (const row of rows) {
       if (row.entityId != null) linked.add(row.entityId);
@@ -613,14 +563,10 @@ export class VideoService {
 
     if (rows.length === 0) return [] as PublicVideo[];
 
-    const reconciled = await Promise.all(
-      rows.map(async (row) => this.ensurePlaybackUrls(await this.reconcile(row))),
-    );
+    const reconciled = await Promise.all(rows.map(async (row) => this.ensurePlaybackUrls(await this.reconcile(row))));
     const tagMap = await tagServiceInstance.getTagsForVideos(reconciled.map((row) => row.id));
 
-    const byPublicId = new Map(
-      reconciled.map((row) => [row.publicId, toPublicVideo(row, tagMap.get(row.id) ?? [])]),
-    );
+    const byPublicId = new Map(reconciled.map((row) => [row.publicId, toPublicVideo(row, tagMap.get(row.id) ?? [])]));
 
     // Preserve request order; skip missing ids quietly (caller hydrates per-marker).
     return unique.map((id) => byPublicId.get(id)).filter((item): item is PublicVideo => Boolean(item));
@@ -638,7 +584,7 @@ export class VideoService {
       if (data.description !== undefined) payload.description = data.description;
 
       if (data.published !== undefined) {
-        payload.publishedAt = data.published ? row.publishedAt ?? new Date() : null;
+        payload.publishedAt = data.published ? (row.publishedAt ?? new Date()) : null;
       }
 
       if (Object.keys(payload).length > 1) {
@@ -684,16 +630,10 @@ export class VideoService {
       status ? eq(videos.status, status) : undefined,
       arvanChannelId ? eq(videos.arvanChannelId, arvanChannelId) : undefined,
       feedOnly ? and(eq(videos.entityType, "NONE"), isNotNull(videos.publishedAt)) : undefined,
-      publishState === "draft"
-        ? and(eq(videos.entityType, "NONE"), isNull(videos.publishedAt))
-        : undefined,
-      publishState === "published"
-        ? and(eq(videos.entityType, "NONE"), isNotNull(videos.publishedAt))
-        : undefined,
+      publishState === "draft" ? and(eq(videos.entityType, "NONE"), isNull(videos.publishedAt)) : undefined,
+      publishState === "published" ? and(eq(videos.entityType, "NONE"), isNotNull(videos.publishedAt)) : undefined,
       tagServiceInstance.videoTagsFilter(tagSlugs),
-      search?.trim()
-        ? or(like(videos.title, `%${search.trim()}%`), like(videos.description, `%${search.trim()}%`))
-        : undefined,
+      search?.trim() ? or(like(videos.title, `%${search.trim()}%`), like(videos.description, `%${search.trim()}%`)) : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([
@@ -760,9 +700,7 @@ export class VideoService {
       rows = await this.db.instance
         .select()
         .from(videos)
-        .where(
-          and(eq(videos.entityType, "NONE"), isNull(videos.deletedAt), lt(videos.createdAt, cutoff)),
-        )
+        .where(and(eq(videos.entityType, "NONE"), isNull(videos.deletedAt), lt(videos.createdAt, cutoff)))
         .limit(200);
     } catch {
       return { deleted: 0 };
@@ -789,9 +727,7 @@ export class VideoService {
       const rows = await this.db.instance
         .select()
         .from(videos)
-        .where(
-          and(eq(videos.entityType, entityType), eq(videos.entityId, entityId), isNull(videos.deletedAt)),
-        );
+        .where(and(eq(videos.entityType, entityType), eq(videos.entityId, entityId), isNull(videos.deletedAt)));
 
       for (const row of rows) {
         try {
@@ -838,10 +774,7 @@ export class VideoService {
       await this.arvan.deleteUploadFile(row.arvanUploadUrl);
     }
 
-    await this.db.instance
-      .update(videos)
-      .set({ deletedAt: new Date(), updatedAt: new Date() })
-      .where(eq(videos.id, row.id));
+    await this.db.instance.update(videos).set({ deletedAt: new Date(), updatedAt: new Date() }).where(eq(videos.id, row.id));
   }
 
   // ─── Guards ─────────────────────────────────────────────────────────────────
@@ -886,8 +819,4 @@ export class VideoService {
   }
 }
 
-export const videoServiceInstance = new VideoService(
-  dbServiceInstance,
-  arvanVodClient,
-  webSocketGatewayInstance,
-);
+export const videoServiceInstance = new VideoService(dbServiceInstance, arvanVodClient, webSocketGatewayInstance);

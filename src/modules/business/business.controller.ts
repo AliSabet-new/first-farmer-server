@@ -1,7 +1,17 @@
+import { FileHelpers, fileHelpers } from "@/common";
 import { ApiResponse, catchAsync } from "@/core";
+import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { businessServiceInstance, BusinessService } from "@modules/business/business.service";
 import { supplierListingServiceInstance } from "@modules/supply/supplier-listing.service";
+import {
+  supplierTrustServiceInstance,
+  SupplierTrustService,
+} from "@modules/business/supplier-trust.service";
+import type {
+  CreateFeaturedTrustRequestSchemaType,
+  CreateSpecialtyTrustVerificationSchemaType,
+} from "@modules/business/supplier-trust.dto";
 import type {
   AdminApplicationListQuerySchemaType,
   AdminBusinessByPhoneQuerySchemaType,
@@ -18,7 +28,11 @@ import type {
 } from "@modules/business/business.dto";
 
 export class BusinessController {
-  constructor(private readonly service: BusinessService) {}
+  constructor(
+    private readonly service: BusinessService,
+    private readonly trustService: SupplierTrustService,
+    private readonly files: FileHelpers,
+  ) {}
 
   createApplication = catchAsync<CreateBusinessApplicationSchemaType>(async (req, res) => {
     const data = await this.service.createApplication(req.userId!, req.body);
@@ -66,6 +80,58 @@ export class BusinessController {
     res.json(ApiResponse.success(data));
   });
 
+  getTrustSummary = catchAsync(async (req, res) => {
+    const data = await this.trustService.getMineSummary(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  getTrustVerification = catchAsync(async (req, res) => {
+    const data = await this.trustService.getMineForBusiness(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  createSpecialtyVerification = catchAsync(async (req, res) => {
+    const docs = [
+      ...this.files.getFilesByField(req, "documents"),
+      ...this.files.getFilesByField(req, "specialtyDocuments"),
+    ];
+    const raw = req.body as Record<string, unknown>;
+    const documentKinds =
+      typeof raw.documentKinds === "string"
+        ? (JSON.parse(raw.documentKinds) as string[])
+        : ((raw.documentKinds as string[]) ?? undefined);
+
+    const data = await this.trustService.createSpecialty(
+      req.userId!,
+      Number(req.params.id),
+      {
+        specialtyProfile:
+          typeof raw.specialtyProfile === "string"
+            ? (JSON.parse(raw.specialtyProfile) as Record<string, unknown>)
+            : ((raw.specialtyProfile as Record<string, unknown>) ?? undefined),
+        nationalId: String(raw.nationalId ?? ""),
+        fatherName: String(raw.fatherName ?? ""),
+        referralCode:
+          typeof raw.referralCode === "string" && raw.referralCode.trim()
+            ? raw.referralCode.trim()
+            : undefined,
+        documentKinds,
+        note: typeof raw.note === "string" ? raw.note : undefined,
+      } satisfies CreateSpecialtyTrustVerificationSchemaType,
+      docs,
+    );
+    res.status(201).json(ApiResponse.success(data, "درخواست تأیید مدارک ثبت شد"));
+  });
+
+  createFeaturedRequest = catchAsync(async (req, res) => {
+    const data = await this.trustService.createFeaturedRequest(
+      req.userId!,
+      Number(req.params.id),
+      req.body as CreateFeaturedTrustRequestSchemaType,
+    );
+    res.status(201).json(ApiResponse.success(data, "درخواست ارزیابی منتخب ثبت شد"));
+  });
+
   listSuppliers = catchAsync(async (req, res) => {
     const query = req.validatedQuery as PublicSupplierQuerySchemaType;
     const data = await this.service.listPublic("PRODUCT", query);
@@ -82,7 +148,7 @@ export class BusinessController {
             products: (previews.get(row.id) ?? []).map((item) => ({
               ...item,
               kind: "SUPPLIER_CATALOG" as const,
-              priceOnRequest: item.basePrice == null,
+              priceOnRequest: item.priceOnRequest,
             })),
             productsCount: counts.get(row.id) ?? 0,
           })),
@@ -108,7 +174,7 @@ export class BusinessController {
             products: (previews.get(row.id) ?? []).map((item) => ({
               ...item,
               kind: "SUPPLIER_CATALOG" as const,
-              priceOnRequest: item.basePrice == null,
+              priceOnRequest: item.priceOnRequest,
             })),
             productsCount: counts.get(row.id) ?? 0,
           })),
@@ -163,4 +229,24 @@ export class BusinessController {
   });
 }
 
-export const businessControllerInstance = new BusinessController(businessServiceInstance);
+export const businessControllerInstance = new BusinessController(
+  businessServiceInstance,
+  supplierTrustServiceInstance,
+  fileHelpers,
+);
+
+const imagePdfMime = ["image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"] as const;
+
+/** Green badge document uploads. */
+export const supplierTrustUpload = uploadMiddleware.fields(
+  [
+    { name: "documents", maxCount: 10 },
+    { name: "specialtyDocuments", maxCount: 10 },
+  ],
+  {
+    destination: "./public/uploads/supplier-trust",
+    maxFileSize: 12 * 1024 * 1024,
+    allowedExtensions: [...uploadMiddleware.getExtensionPreset("images"), ".pdf"],
+    allowedMimeTypes: [...imagePdfMime],
+  },
+);

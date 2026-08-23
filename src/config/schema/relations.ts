@@ -33,6 +33,7 @@ import {
   inputsBusinessProfiles,
   productSupplierListings,
   inputsSupplierListings,
+  supplierTrustVerifications,
 } from "@/config/schema/tables";
 
 export const usersRelations = relations(users, ({ many, one }) => ({
@@ -131,6 +132,18 @@ export const businessProfilesRelations = relations(businessProfiles, ({ one, man
   }),
   productListings: many(productSupplierListings),
   inputsListings: many(inputsSupplierListings),
+  trustVerifications: many(supplierTrustVerifications),
+}));
+
+export const supplierTrustVerificationsRelations = relations(supplierTrustVerifications, ({ one }) => ({
+  business: one(businessProfiles, {
+    fields: [supplierTrustVerifications.businessId],
+    references: [businessProfiles.id],
+  }),
+  user: one(users, {
+    fields: [supplierTrustVerifications.userId],
+    references: [users.id],
+  }),
 }));
 
 export const productBusinessProfilesRelations = relations(productBusinessProfiles, ({ one }) => ({

@@ -47,6 +47,11 @@ export class SupplyRequestController {
     res.json(ApiResponse.success(data));
   });
 
+  priceInquiryUnreadCount = catchAsync(async (req, res) => {
+    const data = await this.service.getPriceInquiryUnreadCounts(req.userId!);
+    res.json(ApiResponse.success(data));
+  });
+
   cancelRequest = catchAsync(async (req, res) => {
     const data = await this.service.cancelRequest(req.userId!, this.kind, Number(req.params.id));
     res.json(ApiResponse.success(data, "درخواست لغو شد"));

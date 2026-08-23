@@ -5,10 +5,12 @@ import { iranPhoneSchema } from "@/common/utils/phone";
 import {
   CreateOwnerProductBaseSchema,
   OwnerProductProcessStatusSchema,
+  ownerProductPatchFieldOverrides,
   refineNegotiablePrice,
   refineProcessStatusHarvestDate,
   refineProcessStatusMapLocation,
 } from "@modules/owner-product/owner-product.dto";
+import { refinePartialNegotiablePrice } from "@modules/classified-listing/classified-listing.dto";
 import {
   adminListingRejectReasonField,
   refineAdminListingApproval,
@@ -36,6 +38,7 @@ export const AdminOwnerProductListQuery = z.object({
 export const AdminOwnerProductUpdateBody = z
   .object({
     ...CreateOwnerProductBaseSchema.partial().shape,
+    ...ownerProductPatchFieldOverrides,
     description: z
       .string()
       .trim()
@@ -52,12 +55,7 @@ export const AdminOwnerProductUpdateBody = z
     publishedAt: z.coerce.date().optional().nullable(),
   })
   .superRefine(refineAdminListingApproval)
-  .superRefine((data, ctx) => {
-    if (data.isNegotiable === true) return;
-    if (data.isNegotiable === false) {
-      refineNegotiablePrice({ isNegotiable: false, price: data.price }, ctx);
-    }
-  })
+  .superRefine(refinePartialNegotiablePrice)
   .superRefine((data, ctx) => {
     if (data.processStatus !== undefined || data.harvestedAt !== undefined) {
       refineProcessStatusHarvestDate(data, ctx);

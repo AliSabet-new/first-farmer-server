@@ -128,12 +128,22 @@ export const MARKET_PRICE_SOURCES = ["MANUAL", "IMPORT", "SYSTEM"] as const;
 export const SEARCH_EVENT_RESOURCES = [
   "listings",
   "classified",
+  "owner_product",
   "feed",
   "articles",
   "market_prices",
   "suppliers",
   "inputs",
 ] as const;
+
+export type SearchEventResource = (typeof SEARCH_EVENT_RESOURCES)[number];
+
+/** Legacy + current marketplace search analytics buckets. */
+export const MARKETPLACE_SEARCH_EVENT_RESOURCES = [
+  "listings",
+  "classified",
+  "owner_product",
+] as const satisfies readonly SearchEventResource[];
 
 /** Entities that can be tracked in analytics (views, clicks, etc.). */
 export const TRACKABLE_ENTITY_TYPES = [
@@ -235,3 +245,18 @@ export const SUPPLY_DELIVERY_MODES = [
   "EXACT_DATE",
 ] as const;
 export const SUPPLY_PRICE_PREFERENCES = ["HAS_PRICE", "NEGOTIABLE", "AWAITING_SUPPLIER"] as const;
+
+/**
+ * Supplier trust ladder (PRODUCT / INPUTS):
+ * 1 = unverified (no badge)
+ * 2 = documents submitted + admin approved (green)
+ * 3 = score + admin curated featured (gold)
+ */
+export const SUPPLIER_TRUST_LEVELS = [1, 2, 3] as const;
+export const SUPPLIER_TRUST_VERIFICATION_KINDS = ["SPECIALTY", "FEATURED"] as const;
+export const SUPPLIER_TRUST_VERIFICATION_STATUSES = [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "CHANGES_REQUESTED",
+] as const;

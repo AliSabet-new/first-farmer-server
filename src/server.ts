@@ -9,7 +9,6 @@ import { webSocketGatewayInstance } from "@/gateway";
 import { PORT } from "@/common";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { conversationServiceInstance } from "@modules/conversation";
-import { videoServiceInstance } from "@modules/video";
 import { startOwnerProductProcessStatusCron } from "@modules/owner-product/owner-product-process-status.cron";
 import { startSupplyExpiryCron } from "@modules/supply/supply-expiry.cron";
 
@@ -38,15 +37,6 @@ async function bootstrap() {
   httpServer.listen(PORT, () => {
     console.log(`✓ Server running on ${PORT}`);
     console.log(`📱 WebSocket ready`);
-
-    const reviewSyncIntervalMs = 6 * 60 * 60 * 1000;
-    setInterval(() => {}, reviewSyncIntervalMs);
-
-    // Sweep abandoned (unlinked) video uploads from Arvan + DB every 30 min.
-    const orphanSweepMs = 30 * 60 * 1000;
-    const sweep = () => void videoServiceInstance.cleanupOrphans(120).catch(() => {});
-    setTimeout(sweep, 60_000); // first pass shortly after boot
-    setInterval(sweep, orphanSweepMs);
 
     // Aval-style harvest status advance (READY_TO_HARVEST / harvest date → HARVESTING).
     startOwnerProductProcessStatusCron();

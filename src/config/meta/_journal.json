@@ -365,6 +365,20 @@
       "when": 1784548000000,
       "tag": "0051_inputs_supplier_deal_terms",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "5",
+      "when": 1784549000000,
+      "tag": "0052_search_event_owner_product",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "5",
+      "when": 1784550000000,
+      "tag": "0053_supplier_trust",
+      "breakpoints": true
     }
   ]
 }

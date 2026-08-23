@@ -88,6 +88,8 @@ import {
   INPUTS_ACTIVITY_CATEGORIES,
   INPUTS_ORIGIN_TYPES,
   INPUTS_ITEM_CONDITIONS,
+  SUPPLIER_TRUST_VERIFICATION_KINDS,
+  SUPPLIER_TRUST_VERIFICATION_STATUSES,
 } from "@/config/schema/enums";
 import {
   bigPk,
@@ -1496,6 +1498,10 @@ export const businessProfiles = mysqlTable(
     longitude: decimal("longitude", { precision: 10, scale: 7 }),
     address: varchar("address", { length: 500 }),
     status: mysqlEnum("status", BUSINESS_PROFILE_STATUSES).notNull().default("ACTIVE"),
+    /** 1 = unverified, 2 = green (docs approved), 3 = gold (admin + score). */
+    trustLevel: tinyint("trust_level", { unsigned: true }).notNull().default(1),
+    /** Optional admin score used when promoting to gold. */
+    trustScore: smallint("trust_score", { unsigned: true }),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
@@ -1505,6 +1511,44 @@ export const businessProfiles = mysqlTable(
     index("ix_business_profiles_owner").on(t.ownerUserId, t.deletedAt),
     index("ix_business_profiles_status").on(t.status, t.deletedAt),
     index("ix_business_profiles_city").on(t.cityId),
+    index("ix_business_profiles_trust").on(t.trustLevel, t.status),
+  ],
+);
+
+export const supplierTrustVerifications = mysqlTable(
+  "supplier_trust_verifications",
+  {
+    id: bigPk(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    status: mysqlEnum("status", SUPPLIER_TRUST_VERIFICATION_STATUSES).notNull().default("PENDING"),
+    kind: mysqlEnum("kind", SUPPLIER_TRUST_VERIFICATION_KINDS).notNull().default("SPECIALTY"),
+    targetLevel: tinyint("target_level", { unsigned: true }).notNull().default(2),
+    nationalId: varchar("national_id", { length: 10 }),
+    payload: json("payload").$type<Record<string, unknown> | null>(),
+    documents: json("documents")
+      .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number; kind?: string }>>()
+      .notNull()
+      .default([]),
+    videoPath: varchar("video_path", { length: 512 }),
+    rejectReason: text("reject_reason"),
+    reviewedBy: bigint("reviewed_by", { mode: "number", unsigned: true }).references(() => users.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    reviewedAt: timestamp("reviewed_at", { fsp: 3, mode: "date" }),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [
+    index("ix_stv_business").on(t.businessId),
+    index("ix_stv_user_status").on(t.userId, t.status),
+    index("ix_stv_status_created").on(t.status, t.createdAt),
+    index("ix_stv_kind_status").on(t.kind, t.status),
   ],
 );
 

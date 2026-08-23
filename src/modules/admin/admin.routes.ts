@@ -21,6 +21,7 @@ import { adminPromotionStyleBadgeRoutes } from "@modules/admin/promotion-style-b
 import { adminBusinessApplicationRoutes, adminBusinessRoutes } from "@modules/admin/business-applications/admin-business-application.routes";
 import { adminProductSupplyRoutes } from "@modules/product-supply/product-supply.routes";
 import { adminInputsSupplyRoutes } from "@modules/inputs-supply/inputs-supply.routes";
+import { adminSupplierTrustRoutes } from "@modules/admin/supplier-trust";
 
 const router = Router();
 
@@ -46,5 +47,6 @@ router.use("/business-applications", adminBusinessApplicationRoutes);
 router.use("/businesses", adminBusinessRoutes);
 router.use("/product-supply", adminProductSupplyRoutes);
 router.use("/inputs-supply", adminInputsSupplyRoutes);
+router.use("/supplier-trust-verifications", adminSupplierTrustRoutes);
 
 export { router as adminRoutes };
