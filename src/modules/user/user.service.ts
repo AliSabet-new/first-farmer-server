@@ -89,6 +89,10 @@ export class UserService {
           updatedAt: users.updatedAt,
           walletId: wallets.id,
           walletBalance: wallets.balance,
+          walletCreditLimit: wallets.creditLimit,
+          walletBalanceHeld: wallets.balanceHeld,
+          walletIsLocked: wallets.isLocked,
+          walletLockReason: wallets.lockReason,
           vendorId: vendors.id,
           vendorName: vendors.name,
           vendorSlug: vendors.slug,
@@ -109,11 +113,36 @@ export class UserService {
         this.countUserListings(userId),
         followServiceInstance.countsForUser(userId),
       ]);
-      const { walletId, walletBalance, vendorId, vendorName, vendorSlug, ...user } = row;
+      const {
+        walletId,
+        walletBalance,
+        walletCreditLimit,
+        walletBalanceHeld,
+        walletIsLocked,
+        walletLockReason,
+        vendorId,
+        vendorName,
+        vendorSlug,
+        ...user
+      } = row;
+
+      const balance = Number(walletBalance ?? 0);
+      const creditLimit = Number(walletCreditLimit ?? 0);
+      const balanceHeld = Number(walletBalanceHeld ?? 0);
 
       return {
         ...user,
-        wallet: { id: walletId, balance: walletBalance },
+        wallet: {
+          id: walletId,
+          balance,
+          creditLimit,
+          balanceHeld,
+          availableToSpend: Math.max(0, balance + creditLimit),
+          debt: balance < 0 ? Math.abs(balance) : 0,
+          withdrawable: Math.max(0, balance),
+          isLocked: Boolean(walletIsLocked),
+          lockReason: walletLockReason ?? null,
+        },
         vendor: vendorId != null ? { id: vendorId, name: vendorName, slug: vendorSlug } : null,
         stats: {
           ...stats,

@@ -46,24 +46,13 @@ export const MEDIA_KINDS = ["IMAGE", "VIDEO", "AUDIO", "DOCUMENT"] as const;
 export const EQUIPMENT_TYPE_KINDS = ["TRACTOR", "DRONE", "SPRAYER", "COMBINE", "HARVESTER", "LOADER", "OTHER"] as const;
 
 export const CONVERSATION_KINDS = ["DIRECT", "GROUP", "LISTING", "SUPPORT", "BROADCAST"] as const;
-export const CONVERSATION_CONTEXT_TYPES = [
-  "NONE",
-  "CLASSIFIED",
-  "OWNER_PRODUCT",
-  "PRODUCT_SUPPLY",
-  "INPUTS_SUPPLY",
-] as const;
+export const CONVERSATION_CONTEXT_TYPES = ["NONE", "CLASSIFIED", "OWNER_PRODUCT", "PRODUCT_SUPPLY", "INPUTS_SUPPLY"] as const;
 export const CONVERSATION_MEMBER_ROLES = ["OWNER", "ADMIN", "MEMBER"] as const;
 export const CONVERSATION_MESSAGE_KINDS = ["TEXT", "SYSTEM", "ATTACHMENT", "LISTING_CARD"] as const;
 export const CONVERSATION_NOTIFICATION_LEVELS = ["ALL", "MENTIONS", "NONE"] as const;
 
 export const FOLLOW_STATUSES = ["PENDING", "FOLLOWING", "UNFOLLOWED"] as const;
-export const SAVE_ENTITY_TYPES = [
-  "CLASSIFIED",
-  "OWNER_PRODUCT",
-  "FEED_ITEM",
-  "ARTICLE",
-] as const;
+export const SAVE_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT", "FEED_ITEM", "ARTICLE"] as const;
 export const REPORT_STATUSES = ["OPEN", "IN_PROGRESS", "RESOLVED", "DISMISSED"] as const;
 /** Prefer CLASSIFIED / OWNER_PRODUCT — LISTING is legacy (ambiguous ads vs products). */
 export const REPORT_ENTITY_TYPES = [
@@ -110,8 +99,30 @@ export const NOTIFICATION_STATUSES = ["UNREAD", "READ"] as const;
 export const ORDER_STATUSES = ["PENDING", "CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"] as const;
 export const PAYMENT_STATUSES = ["UNPAID", "PAID", "FAILED", "REFUNDED"] as const;
 export const PRODUCT_TYPES = ["SIMPLE", "VARIANT", "BUNDLE"] as const;
-export const TRANSACTION_TYPES = ["DEPOSIT", "WITHDRAW", "PURCHASE", "REFUND", "ADJUSTMENT"] as const;
+export const TRANSACTION_TYPES = [
+  "DEPOSIT",
+  "WITHDRAW",
+  "PURCHASE",
+  "REFUND",
+  "ADJUSTMENT",
+  "HOLD",
+  "RELEASE",
+  "FORFEIT",
+  "PAYOUT",
+] as const;
 export const TRANSACTION_STATUSES = ["PENDING", "COMPLETED", "FAILED", "CANCELLED"] as const;
+export const WALLET_LOCK_REASONS = ["ADMIN", "CREDIT_LIMIT", "FRAUD"] as const;
+export type WalletLockReason = (typeof WALLET_LOCK_REASONS)[number];
+export const WALLET_HOLD_REASONS = [
+  "SUPPLIER_COLLATERAL",
+  "CONTRACT_DEPOSIT",
+  "CONTRACT_FINAL",
+  "PLATFORM_RESERVE",
+  "OTHER",
+] as const;
+export type WalletHoldReason = (typeof WALLET_HOLD_REASONS)[number];
+export const WALLET_HOLD_STATUSES = ["ACTIVE", "RELEASED", "FORFEITED"] as const;
+export type WalletHoldStatus = (typeof WALLET_HOLD_STATUSES)[number];
 export const GATEWAY_PROVIDERS = ["SEP"] as const;
 export const GATEWAY_PAYMENT_PURPOSES = ["WALLET_TOPUP", "LISTING_PROMOTION"] as const;
 export const GATEWAY_PAYMENT_STATUSES = ["PENDING", "PAID", "FAILED", "CANCELLED", "EXPIRED"] as const;
@@ -183,23 +194,10 @@ export const VIDEO_ENTITY_TYPES = ["NONE", "CLASSIFIED", "OWNER_PRODUCT", "BUSIN
 
 export const BUSINESS_KINDS = ["PRODUCT", "INPUTS"] as const;
 export type BusinessKind = (typeof BUSINESS_KINDS)[number];
-export const BUSINESS_APPLICATION_STATUSES = [
-  "DRAFT",
-  "PENDING",
-  "APPROVED",
-  "REJECTED",
-  "CHANGES_REQUESTED",
-] as const;
+export const BUSINESS_APPLICATION_STATUSES = ["DRAFT", "PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
 export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
 export const BUSINESS_CHILD_STATUSES = ["ACTIVE", "INACTIVE"] as const;
-export const PRODUCT_SUPPLIER_ROLES = [
-  "FARMER",
-  "TRADER",
-  "COLD_STORAGE",
-  "PACKHOUSE",
-  "EXPORTER",
-  "OTHER",
-] as const;
+export const PRODUCT_SUPPLIER_ROLES = ["FARMER", "TRADER", "COLD_STORAGE", "PACKHOUSE", "EXPORTER", "OTHER"] as const;
 export const PRODUCT_SUPPLIER_TRANSACTION_TYPES = ["BUY", "SELL", "EXPORT", "IMPORT"] as const;
 export const PRODUCT_SUPPLIER_PAYMENT_TERMS = ["CASH", "CREDIT", "NEGOTIABLE"] as const;
 export const INPUTS_SUPPLIER_ROLES = [
@@ -227,23 +225,10 @@ export type InputsActivityCategory = (typeof INPUTS_ACTIVITY_CATEGORIES)[number]
 export const CAPACITY_PERIODS = ["DAY", "WEEK", "MONTH", "YEAR"] as const;
 export const SUPPLY_VISIBILITIES = ["OPEN", "DIRECT"] as const;
 export const SUPPLY_REQUEST_KINDS = ["RFP", "PRICE_INQUIRY"] as const;
-export const SUPPLY_REQUEST_STATUSES = [
-  "PENDING_ADMIN",
-  "OPEN",
-  "ORDERED",
-  "CLOSED",
-  "CANCELLED",
-  "EXPIRED",
-] as const;
+export const SUPPLY_REQUEST_STATUSES = ["PENDING_ADMIN", "OPEN", "ORDERED", "CLOSED", "CANCELLED", "EXPIRED"] as const;
 export const SUPPLY_BID_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"] as const;
 export const SUPPLY_ORDER_STATUSES = ["ACCEPTED", "COMPLETED", "CANCELLED"] as const;
-export const SUPPLY_DELIVERY_MODES = [
-  "FLEXIBLE",
-  "URGENT",
-  "WITHIN_WEEK",
-  "WITHIN_MONTH",
-  "EXACT_DATE",
-] as const;
+export const SUPPLY_DELIVERY_MODES = ["FLEXIBLE", "URGENT", "WITHIN_WEEK", "WITHIN_MONTH", "EXACT_DATE"] as const;
 export const SUPPLY_PRICE_PREFERENCES = ["HAS_PRICE", "NEGOTIABLE", "AWAITING_SUPPLIER"] as const;
 
 /**
@@ -254,9 +239,4 @@ export const SUPPLY_PRICE_PREFERENCES = ["HAS_PRICE", "NEGOTIABLE", "AWAITING_SU
  */
 export const SUPPLIER_TRUST_LEVELS = [1, 2, 3] as const;
 export const SUPPLIER_TRUST_VERIFICATION_KINDS = ["SPECIALTY", "FEATURED"] as const;
-export const SUPPLIER_TRUST_VERIFICATION_STATUSES = [
-  "PENDING",
-  "APPROVED",
-  "REJECTED",
-  "CHANGES_REQUESTED",
-] as const;
+export const SUPPLIER_TRUST_VERIFICATION_STATUSES = ["PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;

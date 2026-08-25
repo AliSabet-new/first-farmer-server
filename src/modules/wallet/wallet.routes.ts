@@ -3,7 +3,7 @@ import { Router } from "express";
 import { authMiddlewareInstance, validate } from "@/core";
 
 import { walletControllerInstance } from "@modules/wallet/wallet.controller";
-import { WalletTransactionsQuery } from "@modules/wallet/wallet.dto";
+import { WalletHoldsQuery, WalletTransactionsQuery } from "@modules/wallet/wallet.dto";
 
 const router = Router();
 
@@ -14,6 +14,11 @@ router.get(
   "/mine/transactions",
   validate({ query: WalletTransactionsQuery }),
   walletControllerInstance.listTransactions,
+);
+router.get(
+  "/mine/holds",
+  validate({ query: WalletHoldsQuery }),
+  walletControllerInstance.listHolds,
 );
 
 export { router as walletRoutes };

@@ -198,3 +198,37 @@ import { catchAsync } from "@/core/utils/catch-async";
 - Review imports in every file
 - Keep 3rd-party imports at the top
 - Always use `@/` aliases
+
+## Database schema (migrations only)
+
+Schema changes are **production-critical**. Treat them like application code.
+
+### Source of truth
+
+1. **`src/config/schema/`** — Drizzle TypeScript schema (what the DB should be)
+2. **`src/config/00xx_*.sql` + `meta/_journal.json`** — how to get there
+3. **Deploy** — always `bun db:migrate` **before** restarting the API
+
+### Required workflow for every schema change
+
+1. Edit `src/config/schema/tables.ts` (or related schema files)
+2. Add the next numbered SQL file under `src/config/` (prefer `bun db:generate`, then review)
+3. Append the tag to `src/config/meta/_journal.json`
+4. Commit schema + SQL + journal **together** with the code that uses the new columns
+5. On the server: `bun db:migrate && pm2 restart …`
+
+`scripts/migrate.ts` is idempotent for duplicate columns/tables (safe re-run).
+
+### Forbidden
+
+- Shipping features that query columns not yet in a journal migration
+- Using `scripts/ensure-*.ts` for DDL (archived under `scripts/archive/legacy-ensure-ddl/`)
+- Relying on phpMyAdmin / manual ALTER on production without a git migration
+
+### Allowed scripts
+
+| Kind | Location | Purpose |
+|------|----------|---------|
+| Migrator | `bun db:migrate` | Apply journal SQL |
+| Seeds | `bun db:seed*` | Reference / sample data |
+| Archived ensures | `scripts/archive/…` | Historical only — do not extend |

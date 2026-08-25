@@ -11,6 +11,8 @@ import type {
   AdjustUserWalletBodyType,
   CreateUserBodyType,
   FindUsersQueryType,
+  SetUserWalletCreditLimitBodyType,
+  SetUserWalletLockBodyType,
   UpdateUserBodyType,
 } from "@modules/admin/users/admin-user.dto";
 
@@ -55,6 +57,17 @@ export class AdminUserController {
   adjustWallet = catchAsync<AdjustUserWalletBodyType>(async (req, res) => {
     const data = await this.service.adjustWallet(AdminUtils.parseId(req), req.body);
     const message = req.body.direction === "credit" ? "کیف پول با موفقیت شارژ شد" : "مبلغ از کیف پول برداشت شد";
+    res.json(ApiResponse.success(data, message));
+  });
+
+  setWalletCreditLimit = catchAsync<SetUserWalletCreditLimitBodyType>(async (req, res) => {
+    const data = await this.service.setWalletCreditLimit(AdminUtils.parseId(req), req.body);
+    res.json(ApiResponse.success(data, "سقف اعتبار کیف پول به‌روزرسانی شد"));
+  });
+
+  setWalletLock = catchAsync<SetUserWalletLockBodyType>(async (req, res) => {
+    const data = await this.service.setWalletLock(AdminUtils.parseId(req), req.body);
+    const message = req.body.locked ? "کیف پول قفل شد" : "قفل کیف پول باز شد";
     res.json(ApiResponse.success(data, message));
   });
 

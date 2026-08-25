@@ -60,20 +60,16 @@ Static uploads are served from `/public`.
 
 ## npm/bun scripts
 
-| Script                         | Purpose                                                      |
-| ------------------------------ | ------------------------------------------------------------ |
-| `bun run dev`                  | Start server with file watching (`src/server.ts`)            |
-| `bun run start`                | Start server (no watch)                                      |
-| `bun run db:generate`          | Generate a Drizzle migration from schema changes             |
-| `bun run db:migrate`           | Apply migrations with drizzle-kit                            |
-| `bun run db:migrate:pending`   | Apply only not-yet-applied migrations (`scripts/apply-pending-migrations.mjs`) |
-| `bun run db:reset`             | Drop & recreate schema (destructive)                         |
-| `bun run db:seed`              | Seed reference data (provinces/cities/units/...)             |
-| `bun run db:seed:catalog`      | Seed categories / base products                              |
-| `bun run db:extract:catalog`   | Extract legacy catalog into JSON                             |
-| `bun run db:migrate:truck-types` / `db:ensure-truck-types` | Truck-type schema helpers        |
-| `bun run templates:market-prices` | Generate the market-price spreadsheet template           |
-| `bun run test`                 | Run Bun tests under `src`                                    |
+| Script               | Purpose |
+| -------------------- | ------- |
+| `bun run dev`        | Start server with file watching (`src/server.ts`) |
+| `bun run start`      | Start server (no watch) |
+| `bun run db:generate`| Generate a Drizzle migration from schema changes |
+| `bun run db:migrate` | Apply journal SQL via `scripts/migrate.ts` (**required on every deploy**) |
+| `bun run db:seed`    | Seed reference data (provinces/cities/…) |
+
+**Schema rule:** never ship column/table changes via `ensure-*.ts`. Use numbered files under `src/config/` + `_journal.json` only. See `project-standards.md` → Database schema.
+
 
 ---
 

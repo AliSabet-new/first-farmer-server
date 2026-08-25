@@ -6,7 +6,14 @@ import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
 import { adminUserController } from "@modules/admin/users/admin-user.controller";
-import { AdjustUserWalletBody, CreateUserBody, FindUsersQuery, UpdateUserBody } from "@modules/admin/users/admin-user.dto";
+import {
+  AdjustUserWalletBody,
+  CreateUserBody,
+  FindUsersQuery,
+  SetUserWalletCreditLimitBody,
+  SetUserWalletLockBody,
+  UpdateUserBody,
+} from "@modules/admin/users/admin-user.dto";
 
 const router = Router();
 
@@ -23,6 +30,16 @@ router.post(
   "/:id/wallet/adjust",
   validate({ params: AdminIntIdParamSchema, body: AdjustUserWalletBody }),
   adminUserController.adjustWallet,
+);
+router.patch(
+  "/:id/wallet/credit-limit",
+  validate({ params: AdminIntIdParamSchema, body: SetUserWalletCreditLimitBody }),
+  adminUserController.setWalletCreditLimit,
+);
+router.patch(
+  "/:id/wallet/lock",
+  validate({ params: AdminIntIdParamSchema, body: SetUserWalletLockBody }),
+  adminUserController.setWalletLock,
 );
 router.delete("/:id", validate({ params: AdminIntIdParamSchema }), adminUserController.remove);
 

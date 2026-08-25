@@ -63,6 +63,9 @@ import {
   TICKET_STATUSES,
   TRANSACTION_STATUSES,
   TRANSACTION_TYPES,
+  WALLET_HOLD_REASONS,
+  WALLET_HOLD_STATUSES,
+  WALLET_LOCK_REASONS,
   GATEWAY_PROVIDERS,
   GATEWAY_PAYMENT_PURPOSES,
   GATEWAY_PAYMENT_STATUSES,
@@ -882,12 +885,46 @@ export const wallets = mysqlTable(
     userId: bigint("user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    /** Spendable balance — may go negative down to -creditLimit (platform debt). */
     balance: decimal("balance", { precision: 14, scale: 2 }).notNull().default("0"),
+    /** Max debt allowed: spending allowed while balance >= -creditLimit. */
+    creditLimit: decimal("credit_limit", { precision: 14, scale: 2 }).notNull().default("0"),
+    /** Escrow / reserved funds (≥ 0). Never negative. Not withdrawable. */
+    balanceHeld: decimal("balance_held", { precision: 14, scale: 2 }).notNull().default("0"),
     currencyCode: char("currency_code", { length: 3 }).notNull().default("IRR"),
     isLocked: boolean("is_locked").notNull().default(false),
+    lockReason: mysqlEnum("lock_reason", WALLET_LOCK_REASONS),
+    lockedAt: timestamp("locked_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
   (t) => [uniqueIndex("uk_wallets_user_id").on(t.userId)],
+);
+
+export const walletHolds = mysqlTable(
+  "wallet_holds",
+  {
+    id: bigPk(),
+    walletId: bigint("wallet_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => wallets.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    amount: decimal("amount", { precision: 14, scale: 2 }).notNull(),
+    reason: mysqlEnum("reason", WALLET_HOLD_REASONS).notNull().default("OTHER"),
+    status: mysqlEnum("status", WALLET_HOLD_STATUSES).notNull().default("ACTIVE"),
+    referenceType: varchar("reference_type", { length: 64 }),
+    referenceId: varchar("reference_id", { length: 64 }),
+    description: text("description"),
+    releasedAt: timestamp("released_at", { fsp: 3, mode: "date" }),
+    forfeitedAt: timestamp("forfeited_at", { fsp: 3, mode: "date" }),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_wallet_holds_wallet_status").on(t.walletId, t.status),
+    index("ix_wallet_holds_user_status").on(t.userId, t.status),
+    index("ix_wallet_holds_reference").on(t.referenceType, t.referenceId),
+  ],
 );
 
 export const walletTransactions = mysqlTable(
@@ -905,7 +942,14 @@ export const walletTransactions = mysqlTable(
     status: mysqlEnum("status", TRANSACTION_STATUSES).notNull().default("PENDING"),
     amount: decimal("amount", { precision: 14, scale: 2 }).notNull(),
     balanceAfter: decimal("balance_after", { precision: 14, scale: 2 }),
+    heldAfter: decimal("held_after", { precision: 14, scale: 2 }),
     referenceCode: varchar("reference_code", { length: 100 }),
+    referenceType: varchar("reference_type", { length: 64 }),
+    referenceId: varchar("reference_id", { length: 64 }),
+    holdId: bigint("hold_id", { mode: "number", unsigned: true }).references(() => walletHolds.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
     description: text("description"),
     processedAt: timestamp("processed_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
@@ -915,6 +959,7 @@ export const walletTransactions = mysqlTable(
     index("ix_wallet_transactions_order_id").on(t.orderId),
     index("ix_wallet_transactions_type_status").on(t.type, t.status),
     index("ix_wallet_transactions_created_at").on(t.createdAt),
+    index("ix_wallet_transactions_reference_code").on(t.referenceCode),
   ],
 );
 
@@ -1739,9 +1784,7 @@ export const inputsSupplierListings = mysqlTable(
     capacityPeriod: mysqlEnum("capacity_period", CAPACITY_PERIODS),
     seasonalityNotes: text("seasonality_notes"),
     packagingNotes: text("packaging_notes"),
-    activityCategory: mysqlEnum("activity_category", INPUTS_ACTIVITY_CATEGORIES)
-      .notNull()
-      .default("FERTILIZER"),
+    activityCategory: mysqlEnum("activity_category", INPUTS_ACTIVITY_CATEGORIES).notNull().default("FERTILIZER"),
     brand: varchar("brand", { length: 120 }),
     originType: mysqlEnum("origin_type", INPUTS_ORIGIN_TYPES),
     itemCondition: mysqlEnum("item_condition", INPUTS_ITEM_CONDITIONS),
@@ -1783,10 +1826,10 @@ export const productSupplyRequests = mysqlTable(
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
     visibility: mysqlEnum("visibility", SUPPLY_VISIBILITIES).notNull().default("OPEN"),
     requestKind: mysqlEnum("request_kind", SUPPLY_REQUEST_KINDS).notNull().default("RFP"),
-    targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }).references(
-      () => businessProfiles.id,
-      { onDelete: "set null", onUpdate: "cascade" },
-    ),
+    targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }).references(() => businessProfiles.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
     listingId: bigint("listing_id", { mode: "number", unsigned: true }).references(() => productSupplierListings.id, {
       onDelete: "set null",
       onUpdate: "cascade",
@@ -1908,10 +1951,10 @@ export const inputsSupplyRequests = mysqlTable(
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
     visibility: mysqlEnum("visibility", SUPPLY_VISIBILITIES).notNull().default("OPEN"),
     requestKind: mysqlEnum("request_kind", SUPPLY_REQUEST_KINDS).notNull().default("RFP"),
-    targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }).references(
-      () => businessProfiles.id,
-      { onDelete: "set null", onUpdate: "cascade" },
-    ),
+    targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }).references(() => businessProfiles.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
     listingId: bigint("listing_id", { mode: "number", unsigned: true }).references(() => inputsSupplierListings.id, {
       onDelete: "set null",
       onUpdate: "cascade",

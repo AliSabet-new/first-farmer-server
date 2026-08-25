@@ -89,8 +89,12 @@ export const AdminMarketPriceTrackedItemBodySchema = z.object({
   isActive: z.coerce.boolean().default(true),
 });
 
-export const AdminMarketPriceTrackedItemUpdateSchema = AdminMarketPriceTrackedItemBodySchema.partial().omit({
-  commodityId: true,
+/** No `.default()` — Zod partial still injects defaults for missing keys and would wipe sibling fields on PATCH. */
+export const AdminMarketPriceTrackedItemUpdateSchema = z.object({
+  variantId: z.coerce.number().int().positive().optional().nullable(),
+  displayOrder: z.coerce.number().int().min(0).optional(),
+  isFeatured: z.coerce.boolean().optional(),
+  isActive: z.coerce.boolean().optional(),
 });
 
 export const AdminMarketPriceSnapshotBodySchema = z.object({

@@ -9,9 +9,6 @@
     "db:migrate": "bun scripts/migrate.ts",
     "db:migrate:kit": "bun scripts/migrate.ts",
     "db:migrate:strict": "bun x drizzle-kit migrate",
-    "db:ensure:supply-side-delete": "bun scripts/ensure-supply-request-side-delete.ts",
-    "db:ensure:supply-bid-unit": "bun scripts/ensure-supply-bid-unit.ts",
-    "db:ensure:supply-bid-media": "bun scripts/ensure-supply-bid-media.ts",
     "db:sync-migrations": "bun scripts/fix-migration-journal.ts",
     "db:generate": "bun x drizzle-kit generate",
     "db:seed": "bun scripts/seed-reference.ts",
@@ -23,8 +20,7 @@
     "db:seed:notification": "bun scripts/seed-notification-public.ts",
     "db:seed:channel": "bun scripts/seed-official-channel.ts",
     "db:seed:data-new": "bun scripts/import-data-new-sql.ts",
-    "db:setup:videos": "bun scripts/create-videos-table.ts",
-    "db:ensure:tag-display": "bun scripts/ensure-tag-display-style.ts"
+    "db:setup:videos": "bun scripts/create-videos-table.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",

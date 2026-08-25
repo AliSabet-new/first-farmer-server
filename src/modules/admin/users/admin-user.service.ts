@@ -15,6 +15,8 @@ import type {
   AdjustUserWalletBodyType,
   CreateUserBodyType,
   FindUsersQueryType,
+  SetUserWalletCreditLimitBodyType,
+  SetUserWalletLockBodyType,
   UpdateUserBodyType,
 } from "@modules/admin/users/admin-user.dto";
 
@@ -49,7 +51,11 @@ export class AdminUserService {
         ...DETAIL_COLUMNS,
         walletId: wallets.id,
         walletBalance: wallets.balance,
+        walletCreditLimit: wallets.creditLimit,
+        walletBalanceHeld: wallets.balanceHeld,
         walletIsLocked: wallets.isLocked,
+        walletLockReason: wallets.lockReason,
+        walletLockedAt: wallets.lockedAt,
       })
       .from(users)
       .leftJoin(wallets, eq(users.id, wallets.userId))
@@ -63,14 +69,34 @@ export class AdminUserService {
       return this.findOne(id);
     }
 
-    const { walletId, walletBalance, walletIsLocked, ...user } = row;
+    const {
+      walletId,
+      walletBalance,
+      walletCreditLimit,
+      walletBalanceHeld,
+      walletIsLocked,
+      walletLockReason,
+      walletLockedAt,
+      ...user
+    } = row;
+
+    const balance = Number(walletBalance ?? 0);
+    const creditLimit = Number(walletCreditLimit ?? 0);
+    const balanceHeld = Number(walletBalanceHeld ?? 0);
 
     return {
       ...user,
       wallet: {
         id: walletId,
-        balance: Number(walletBalance ?? 0),
+        balance,
+        creditLimit,
+        balanceHeld,
+        availableToSpend: Math.max(0, balance + creditLimit),
+        debt: balance < 0 ? Math.abs(balance) : 0,
+        withdrawable: Math.max(0, balance),
         isLocked: Boolean(walletIsLocked),
+        lockReason: walletLockReason ?? null,
+        lockedAt: walletLockedAt ?? null,
       },
     };
   }
@@ -161,6 +187,29 @@ export class AdminUserService {
     const result = await walletServiceInstance.adminAdjust(userId, data);
     const user = await this.findOne(userId);
     return { ...result, user };
+  }
+
+  async setWalletCreditLimit(userId: number, data: SetUserWalletCreditLimitBodyType) {
+    await this.assertExists(userId);
+    const wallet = await walletServiceInstance.setCreditLimit(
+      userId,
+      data.creditLimit,
+      data.description,
+    );
+    const user = await this.findOne(userId);
+    return { wallet, user };
+  }
+
+  async setWalletLock(userId: number, data: SetUserWalletLockBodyType) {
+    await this.assertExists(userId);
+    const wallet = await walletServiceInstance.setLocked(
+      userId,
+      data.locked,
+      data.reason,
+      data.description,
+    );
+    const user = await this.findOne(userId);
+    return { wallet, user };
   }
 
   private buildFilters(query: FindUsersQueryType) {

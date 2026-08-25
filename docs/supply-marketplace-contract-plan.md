@@ -17,6 +17,7 @@
 6. [Complete user flows](#6-complete-user-flows)
 7. [Trust ranking & request matching](#7-trust-ranking--request-matching)
 8. [Monetization layers](#8-monetization-layers)
+   - [8.5 Request promotion, bid limits & buyer upgrades](#85-request-promotion-bid-limits--buyer-upgrades)
 9. [Contract & escrow model](#9-contract--escrow-model)
 10. [Wallet & ledger design](#10-wallet--ledger-design)
 11. [Database structure](#11-database-structure)
@@ -60,6 +61,7 @@ Trust badges stay **earned** (admin verification). Payment unlocks **access and 
 | Supplier skin in the game | Collateral for verified suppliers who take بیعانه deals |
 | Buyer commitment | Fee / deposit so spam accepts and ghost buyers drop |
 | Monetization without killing funnel | Free top-of-funnel where needed; pay at value moments |
+| Buyer promotion (Quick/Pin) | Optional paid visibility + bid-cap upgrades; normal post stays free (§8.5) |
 | Ops control | کارشناس + admin dispute tools before money is real |
 
 ### Non-goals (for first live version)
@@ -87,7 +89,7 @@ Trust badges stay **earned** (admin verification). Payment unlocks **access and 
 | Orders | Thin row: `agreedPrice`, `quantity`, `status` ∈ `ACCEPTED \| COMPLETED \| CANCELLED` |
 | On accept | Order created + supply conversation + notification |
 | Trust | `trustLevel` 1 base / 2 green / 3 gold; SPECIALTY & FEATURED verification flows |
-| Wallet | `balance`, whole-wallet `isLocked`; types `DEPOSIT, WITHDRAW, PURCHASE, REFUND, ADJUSTMENT` |
+| Wallet | Hybrid: `balance` (may be negative to `-credit_limit`), `balance_held` + `wallet_holds`, lock reasons; types include `HOLD/RELEASE/FORFEIT/PAYOUT` |
 | Gateway | SEP; purposes `WALLET_TOPUP`, `LISTING_PROMOTION` only |
 | Matching | OPEN inbox ≈ visibility OPEN or target business — **no** coverage/category/wave yet |
 | Escrow | **None** |
@@ -96,7 +98,7 @@ Trust badges stay **earned** (admin verification). Payment unlocks **access and 
 
 1. `uk_pso_request` / `uk_iso_request` unique on `requestId` → **one order per request**, but multi-accept creates multiple accepted bids. Target: **one contract per accepted bid**.
 2. No `depositAmount` on bids.
-3. No available vs held balance.
+3. ~~No available vs held balance.~~ → Hybrid wallet shipped (`0057`).
 4. Order statuses too thin for escrow lifecycle.
 
 ---
@@ -344,8 +346,8 @@ Think in four layers. Charge where value is clear; keep funnel alive.
 
 | Item | When | Recommendation |
 |------|------|----------------|
-| Post OPEN RFP | Later | Optional fee **after** admin approve, or free until traction |
-| Unlock bid details | Optional mid phase | Teaser → pay once per request to see all bids |
+| Post OPEN RFP | Later | **Normal tier free**; Quick/Pin optional after approve (§8.5) |
+| Unlock bid details | Deprioritize | Prefer limited bids with full detail for received bids (§8.5.3) |
 | Accept fee | With escrow | Small fee on accept |
 | بیعانه | With escrow | From bid; held |
 
@@ -369,6 +371,177 @@ Think in four layers. Charge where value is clear; keep funnel alive.
 | Supplier RFP pack | 50,000 – 200,000 |
 | FEATURED apply fee | ~500,000 |
 | Min supplier collateral | Product decision (e.g. 2–10M) |
+| **Quick request (فوری)** | 50,000 – 150,000 |
+| **Pinned request (سنجاق / ویژه)** | 100,000 – 250,000 |
+| **Extra bid slots pack** (per request) | 30,000 – 80,000 |
+
+---
+
+### 8.5 Request promotion, bid limits & buyer upgrades
+
+> **Product principle (agreed):** Users pay to **improve the experience** (speed, visibility, more bids, richer presentation) — **not** to perform the core job. Posting a normal OPEN request, receiving bids, and accepting → chat must stay **free** until the marketplace has strong liquidity.
+
+This section defines the **first buyer-side monetization** suitable for mid-traction (a few suppliers, a few requests): optional **Quick / Pin** promotion plus **limited bids** with paid upgrades.
+
+#### 8.5.1 What stays free vs paid
+
+| Action | Free | Paid upgrade (optional) |
+|--------|------|-------------------------|
+| Create normal OPEN RFP | ✅ | — |
+| Create DIRECT RFP | ✅ | — |
+| PRICE_INQUIRY | ✅ | — |
+| Receive bids (up to default cap) | ✅ | Raise bid cap |
+| Compare bids & accept → chat | ✅ | — |
+| Supplier submit bid | ✅ | Never charge |
+| Quick / فوری visibility | — | ✅ |
+| Pin / featured in inbox | — | ✅ |
+| Extra bid slots on one request | — | ✅ |
+| Rich media / extended description | — | ✅ (optional later) |
+| Escrow / بیعانه | — | ✅ later (protection, not gate) |
+
+#### 8.5.2 Request promotion tiers
+
+Three **visibility tiers** for OPEN RFPs (after admin approve). DIRECT requests skip promotion SKUs — they are already high-intent and free.
+
+| Tier | Code | Buyer pays | Supplier inbox behavior |
+|------|------|------------|-------------------------|
+| **Normal** | `NORMAL` | No | Standard sort within trust wave + matching |
+| **Quick** | `QUICK` | Yes (one-shot) | **Above** normal in matched inbox; push/in-app notify matched suppliers; badge «فوری» |
+| **Pinned** | `PINNED` | Yes (one-shot, higher) | **Top** of matched inbox for `pinUntil`; badge «ویژه» / pin icon; includes Quick benefits |
+
+**Sort order (supplier OPEN inbox):**
+
+```text
+1. PINNED  (pinUntil > now), soonest pin expiry first among pinned
+2. QUICK   (quickUntil > now or promotionTier = QUICK)
+3. Trust wave (gold → green → base) — earned, not bought
+4. Within tier: deadline urgency, then createdAt desc
+```
+
+Paid promotion **never bypasses matching** (wrong category / coverage still excluded). It only boosts **within** eligible suppliers.
+
+**Charge timing:**
+
+- Collect fee when buyer selects Quick/Pin at submit **or** at admin approve (recommended: **after approve**, auto-refund if rejected).
+- Reuse listing-promotion pattern: wallet top-up → `PURPOSE = SUPPLY_REQUEST_PROMOTION` → set `promotionTier`, `pinUntil`, `quickUntil`.
+
+**Limits (anti-spam):**
+
+- Max N Quick requests per buyer per week (platform setting).
+- Pin duration cap (e.g. 24–72h).
+- One active Pin per category/region optional throttle.
+
+#### 8.5.3 Limited bids per request
+
+Cap how many **distinct suppliers** may submit a **PENDING** bid on one OPEN request. Prevents noisy 50-bid threads early on; creates a clear upgrade path.
+
+| Concept | Default (free) | Upgraded |
+|---------|----------------|----------|
+| Max bids per OPEN request | e.g. **5–10** (setting) | +5, +10, or **unlimited** for duration |
+| When cap reached | New suppliers see «ظرفیت پیشنهاد تکمیل است» | Buyer can buy **extra slots** |
+| DIRECT request | No cap (or high cap) | — |
+| PRICE_INQUIRY | No cap / quote-only | — |
+
+**Rules:**
+
+- Count only `PENDING` + `ACCEPTED` bids toward cap (not `WITHDRAWN` / `REJECTED`).
+- Multi-accept still allowed until request quantity filled; cap is **bidder count**, not accept count.
+- Quick tier may include **+3 bonus slots** bundled; Pin may include **unlimited** for pin window.
+- Buyer sees: «۳ از ۵ پیشنهاد ثبت شده» + CTA «افزایش ظرفیت».
+
+**Paid bid-slot upgrades (per request):**
+
+| SKU | Effect |
+|-----|--------|
+| `BID_SLOTS_PLUS_5` | +5 max bidders |
+| `BID_SLOTS_PLUS_10` | +10 max bidders |
+| `BID_SLOTS_UNLIMITED` | No cap until `expiresAt` or request closed |
+
+Charge via wallet; store on request: `maxBidCount`, `bidSlotsPurchased`, `bidSlotUpgradeAt`.
+
+#### 8.5.4 Bundle examples (buyer-facing)
+
+Present as cards at request create / after approve:
+
+| Package | Includes | Illustrative price |
+|---------|----------|-------------------|
+| **Normal** | Default bid cap, standard visibility | رایگان |
+| **Quick** | Quick sort + notify + «فوری» + +3 bid slots | 80,000 – 150,000 ت |
+| **Pinned 48h** | Pin top + Quick benefits + unlimited bids for 48h | 150,000 – 250,000 ت |
+| **Ala carte** | +5 bid slots only | 30,000 – 50,000 ت |
+
+Keep **one primary CTA** (Quick) until data shows demand for Pin.
+
+#### 8.5.5 Relationship to other monetization layers
+
+| Layer | Interaction |
+|-------|-------------|
+| Trust waves (§7.3) | Earned priority; runs **below** Pin/Quick within inbox |
+| Supplier RFP packs (§8 Layer A) | Supplier pays to **see** more requests; buyer pays to **be seen** more — complementary |
+| Bid detail unlock (§8 Layer C) | **Deprioritize** — prefer limited bids + full detail for bids received; avoid double paywall |
+| Escrow (§9) | Separate; optional safety when accepting, not required to post |
+
+#### 8.5.6 Schema additions (target)
+
+On `product_supply_requests` / `inputs_supply_requests` (mirrored):
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `promotion_tier` | enum `NORMAL`, `QUICK`, `PINNED` | Default `NORMAL` |
+| `promotion_paid_at` | timestamp null | |
+| `promotion_payment_id` | FK / uuid null | Link to payment or wallet tx |
+| `quick_until` | timestamp null | Quick benefits expiry |
+| `pin_until` | timestamp null | Pin placement expiry |
+| `max_bid_count` | int null | null = use platform default |
+| `bid_slots_purchased` | int default 0 | Extra slots bought |
+| `bid_count` | int denormalized optional | Cache active bid count for list UI |
+
+Platform settings (`supply.requestPromotion.*`, `supply.bidLimits.*`):
+
+```text
+supply.requestPromotion.quickFeeToman
+supply.requestPromotion.pinFeeToman
+supply.requestPromotion.pinDurationHours
+supply.requestPromotion.quickDurationHours
+supply.requestPromotion.maxQuickPerBuyerPerWeek
+supply.bidLimits.defaultMaxBidsOpen
+supply.bidLimits.defaultMaxBidsDirect
+supply.bidLimits.slotPackPlus5FeeToman
+supply.bidLimits.slotPackUnlimitedFeeToman
+supply.bidLimits.quickBonusSlots
+supply.bidLimits.pinIncludesUnlimitedBids
+```
+
+Gateway purpose: `SUPPLY_REQUEST_PROMOTION` (metadata: `requestId`, `kind`, `product|inputs`).
+
+#### 8.5.7 Rollout phase
+
+| When | Ship |
+|------|------|
+| Phase 0 (now) | Unlimited bids; no promotion — grow liquidity |
+| Phase 1b (mid-traction) | Default bid cap + **Quick** tier only |
+| Phase 1c | **Pin** + ala carte bid-slot packs |
+| Phase 2+ | Bundle with escrow as «معامله امن» upsell on accept |
+
+**Do not enable** until: matching works + ≥ ~15–20 active suppliers in at least one vertical (otherwise Pin/Quick has no audience).
+
+#### 8.5.8 Benefits
+
+- Revenue without blocking core flow
+- Quick/Pin rewards urgent buyer intent
+- Bid cap reduces supplier fatigue and low-quality pile-on
+- Upgrades are understandable SKUs (like listing promotion buyers already know)
+
+#### 8.5.9 Weak points & mitigations
+
+| Risk | Mitigation |
+|------|------------|
+| Buyer feels blackmailed («pay or invisible») | Normal requests still visible; Pin/Quick = boost only |
+| Cap too low → no bids | Tune default (start 10); show upgrade early at 80% full |
+| Cap too high → no upgrade revenue | A/B default 5 vs 10 |
+| Quick spam | Weekly cap; admin can revoke promotion |
+| Pin fights with gold wave | Document: Pin > wave; gold still wins among **normal** requests |
+| Empty market | Delay Phase 1b until minimum supplier density |
 
 ---
 
@@ -424,73 +597,95 @@ Record: `held for contract X` in ledger. UI: «بیعانه در حساب اما
 
 ## 10. Wallet & ledger design
 
-### 10.1 Problem with current wallet
+> **Status (implemented):** Hybrid wallet is live in code + migration `0057_hybrid_wallet`.
+> Escrow contract flows still use these primitives later; fees/promotions already use `purchase()`.
 
-Single `balance` cannot express:
+### 10.1 Hybrid model (what shipped)
 
-- Available to spend/withdraw
-- Held for collateral
-- Held for open contracts
-- Safe concurrent accepts
+| Layer | Field / table | Rules |
+|-------|---------------|--------|
+| Spendable | `wallets.balance` | May go **negative** down to `-credit_limit` for platform fees |
+| Credit line | `wallets.credit_limit` | Admin-set debt ceiling (default `0` = prepaid-only, backward compatible) |
+| Escrow | `wallets.balance_held` + `wallet_holds` | Always ≥ 0; **no credit** — hold requires `balance >= amount` |
+| Lock | `is_locked` + `lock_reason` + `locked_at` | `ADMIN` / `CREDIT_LIMIT` / `FRAUD`. Deposit always allowed; unlock auto-clears only `CREDIT_LIMIT` when back within limit |
 
-### 10.2 Target wallet fields
+**Invariant (service-enforced):**
 
-```text
-wallets
-  balance_available   -- spendable / withdrawable
-  balance_held        -- sum of all holds
-  -- invariant: conceptually total = available + held (store both; enforce in service)
-  is_locked           -- hard lock (fraud), existing
-```
+- `availableToSpend = max(0, balance + creditLimit)` for fee purchases (when `allowCredit`)
+- `withdrawable = max(0, balance)` — debt and held funds are not withdrawable
+- `balanceHeld` equals sum of ACTIVE holds (maintained by hold/release/forfeit)
 
-Migration: set `balance_available = balance`, `balance_held = 0`, then deprecate raw `balance` or keep as generated total.
+### 10.2 Why not rename `balance` → `balance_available`
 
-### 10.3 New transaction types
+Kept column name `balance` to avoid breaking every reader. Semantics: spendable ledger (can be negative). Held funds live only in `balance_held` / `wallet_holds`.
 
-Extend `TRANSACTION_TYPES`:
+### 10.3 Transaction types
 
 | Type | Meaning |
 |------|---------|
-| DEPOSIT | Top-up (existing) |
-| WITHDRAW | Withdraw (existing) |
-| PURCHASE | Fee spend (existing) |
-| REFUND | Refund (existing) |
-| ADJUSTMENT | Admin (existing) |
-| HOLD | available → held |
-| RELEASE | held → available |
-| FORFEIT | held → platform/buyer (leave held to zero; credit counterpart) |
-| PAYOUT | escrow → supplier available |
-| TRANSFER | internal move with reference |
+| DEPOSIT | Top-up (gateway / admin). Idempotent via `referenceCode` (checked after wallet row lock) |
+| WITHDRAW | Admin debit / cash-out style debit |
+| PURCHASE | Fee spend (promotions, future accept fees). Default `allowCredit=true` |
+| REFUND | Refund credit |
+| ADJUSTMENT | Admin credit-limit / lock bookkeeping rows |
+| HOLD | `balance` → `balance_held` + ACTIVE `wallet_holds` row |
+| RELEASE | held → spendable; hold `RELEASED` |
+| FORFEIT | held → 0; optional `deposit` to beneficiary; hold `FORFEITED` |
+| PAYOUT | Credit spendable (supplier settlement) |
 
-Each row should store:
+Ledger columns: `amount`, `balance_after`, `held_after`, `reference_type` / `reference_id`, `hold_id`, `status`, `description`.
 
-- `referenceType` + `referenceId` (contract, collateral, pack, …)
-- `amount`, `availableAfter`, `heldAfter`
-- `status`, `description`
-
-### 10.4 Hold records (recommended table)
+### 10.4 Hold records
 
 `wallet_holds`:
 
-- Who, amount, reason (`SUPPLIER_COLLATERAL`, `CONTRACT_DEPOSIT`, `CONTRACT_FINAL`, …)
-- `status`: ACTIVE / RELEASED / FORFEITED
-- `contractId` / `businessId` nullable FKs
-- Prevents “lost” holds if transaction log alone is ambiguous
+- `reason`: `SUPPLIER_COLLATERAL` \| `CONTRACT_DEPOSIT` \| `CONTRACT_FINAL` \| `PLATFORM_RESERVE` \| `OTHER`
+- `status`: `ACTIVE` \| `RELEASED` \| `FORFEITED`
+- `reference_type` / `reference_id` (contract, business, …) — domain FKs added when escrow tables land
 
-### 10.5 Gateway purposes to add (later)
+### 10.5 Service API (internal)
 
 ```text
-WALLET_TOPUP              (existing)
-LISTING_PROMOTION         (existing)
+getWallet / listTransactions / listHolds
+deposit(userId, amount, desc?, { referenceCode, tx })
+purchase(userId, amount, desc, tx?, { allowCredit?, reference* })  -- listing-promotion compatible
+hold / releaseHold / forfeitHold / payout
+setCreditLimit / setLocked / adminAdjust
+```
+
+### 10.6 HTTP API
+
+**User** (auth):
+
+| Method | Path | Notes |
+|--------|------|-------|
+| GET | `/wallet/mine` | Full wallet view incl. credit, held, debt |
+| GET | `/wallet/mine/transactions` | Paginated; optional `type` |
+| GET | `/wallet/mine/holds` | Paginated; optional `status` |
+
+**Admin** (users):
+
+| Method | Path | Notes |
+|--------|------|-------|
+| POST | `/admin/users/:id/wallet/adjust` | `direction` credit/debit; debit may set `allowCredit` |
+| PATCH | `/admin/users/:id/wallet/credit-limit` | `{ creditLimit }` |
+| PATCH | `/admin/users/:id/wallet/lock` | `{ locked, reason?: ADMIN\|FRAUD }` |
+
+Admin user detail includes enriched `wallet` object.
+
+### 10.7 Gateway purposes to add (later)
+
+```text
+WALLET_TOPUP              (existing — deposits into hybrid wallet)
+LISTING_PROMOTION         (existing — top-up then purchase)
 SUPPLY_ACCEPT_FEE
 SUPPLY_CONTRACT_DEPOSIT
 SUPPLY_FINAL_PAYMENT
 SUPPLIER_RFP_PACK
 TRUST_FEATURED_FEE
-BID_DETAIL_UNLOCK
 ```
 
-Fulfillment hooks in `fulfillPaidPayment()` mirror listing promotion pattern: top up if needed, then apply domain action.
+Fulfillment hooks in `fulfillPaidPayment()` mirror listing promotion: top up if needed, then apply domain action (hold / purchase).
 
 ---
 
@@ -569,32 +764,32 @@ buyer_bid_unlocks (optional)
 
 Keep existing: `requestId`, `bidId`, `businessId`, `requesterUserId`, `agreedPrice`, `quantity`, `unit`.
 
-#### `wallets` (add)
+#### `wallets` (hybrid — migration `0057`)
 
-| Column | Type |
-|--------|------|
-| `balance_available` | decimal |
-| `balance_held` | decimal |
+| Column | Type | Notes |
+|--------|------|--------|
+| `balance` | decimal | Spendable; may be negative to `-credit_limit` |
+| `credit_limit` | decimal | Max platform debt for fees |
+| `balance_held` | decimal | Sum of ACTIVE holds |
+| `lock_reason` | enum null | `ADMIN` \| `CREDIT_LIMIT` \| `FRAUD` |
+| `locked_at` | timestamp null | |
 
 ### 11.3 New tables
 
-#### `wallet_holds`
+#### `wallet_holds` (shipped in `0057`)
 
 ```text
 id
 wallet_id → wallets
 user_id → users
-business_id → business_profiles null
-contract_kind enum null  -- PRODUCT_SUPPLY | INPUTS_SUPPLY
-contract_id bigint null
-reason enum -- SUPPLIER_COLLATERAL | CONTRACT_DEPOSIT | CONTRACT_FINAL | OTHER
 amount decimal
+reason enum -- SUPPLIER_COLLATERAL | CONTRACT_DEPOSIT | CONTRACT_FINAL | PLATFORM_RESERVE | OTHER
 status enum -- ACTIVE | RELEASED | FORFEITED
+reference_type / reference_id  -- domain links (contract/business) without hard FKs yet
+description
 released_at / forfeited_at
-metadata json null
-created_at / updated_at
+created_at / updated_at / deleted_at
 ```
-
 #### `supply_inspections` (shared or per-kind)
 
 Prefer **one shared table** with `kind` discriminator:
@@ -931,7 +1126,11 @@ When escrow on:
 9. **Refund on admin reject** if publish fee exists
 10. **Withdraw rules** while collateral held (available only)
 11. **Currency display** — تومان UI vs IRR storage (keep current convention)
-12. **Whether bid unlock paywall** ships before or after escrow
+12. **Whether bid unlock paywall** ships before or after escrow — **recommend: skip; use bid caps + promotion instead (§8.5)**
+13. **Default max bids** per OPEN request (5 vs 10 vs 15)
+14. **Quick vs Pin** — ship Quick first; Pin after 4–8 weeks of data
+15. **Refund promotion fee** on admin reject — yes (recommended)
+16. **Do Pin/Quick apply to DIRECT** — no (default)
 
 Document answers in platform settings + public help center before enabling `escrowEnabled`.
 
@@ -953,18 +1152,27 @@ Document answers in platform settings + public help center before enabling `escr
 - [ ] Wave unlock timestamps on request approve
 - [ ] Free quota by trust level
 - [ ] RFP credit pack tables + purchase via wallet
-- [ ] Optional bid-detail unlock
 - [ ] Platform settings for quotas / waves
+- [ ] **Request promotion:** `promotion_tier`, `pin_until`, `quick_until` columns + admin settings
+- [ ] **Quick tier:** inbox sort, badge, notify matched suppliers, wallet payment
+- [ ] **Bid limits:** `max_bid_count`, enforce at `createBid`, buyer UI «X of Y bids»
+- [ ] **Bid slot upgrades:** ala carte + bundled with Quick/Pin
+- [ ] **Pinned tier** (after Quick validated): pin sort + duration
+
+### Phase 1b — Buyer promotion (mid-traction gate)
+
+- [ ] Enable Quick only when `supply.requestPromotion.enabled` + min supplier count met
+- [ ] Metrics: time-to-first-bid, bids per request, Quick conversion rate
 
 ### Phase 2 — Ledger + escrow (flag off in prod first)
 
-- [ ] Migrate wallet available/held
-- [ ] `wallet_holds` + new transaction types
+- [x] Hybrid wallet migrate (`credit_limit`, `balance_held`, lock reason) — `0057_hybrid_wallet`
+- [x] `wallet_holds` + HOLD/RELEASE/FORFEIT/PAYOUT + user/admin APIs
 - [ ] Bid `deposit_amount`
 - [ ] Expand contract columns + statuses + `mode`
 - [ ] Fix unique constraint: many contracts per request
 - [ ] Accept branch: CONTACT_ONLY vs PENDING_PAYMENT
-- [ ] Pay deposit/fee/final endpoints
+- [ ] Pay deposit/fee/final endpoints (wire to `hold` / `purchase`)
 - [ ] Collateral lock for verified suppliers
 - [ ] Gateway purposes + fulfillment
 - [ ] Staging E2E with real SEP test
@@ -1002,6 +1210,11 @@ Document answers in platform settings + public help center before enabling `escr
 | CONTACT_ONLY | Accept → chat; no platform money |
 | ESCROW | Accept → pay → hold → inspect → settle |
 | Strike | Supplier fault counter toward ban |
+| Quick request | Paid OPEN promotion: higher inbox rank + notify + «فوری» badge |
+| Pinned request | Paid OPEN promotion: top of inbox for `pinUntil` |
+| Bid cap | Max distinct suppliers allowed to bid on one OPEN request |
+| Bid slot upgrade | Paid increase to bid cap (+5, unlimited, etc.) |
+| Promotion tier | `NORMAL` \| `QUICK` \| `PINNED` on supply request |
 
 ---
 
@@ -1010,9 +1223,11 @@ Document answers in platform settings + public help center before enabling `escr
 | Date | Note |
 |------|------|
 | 2026-08-24 | Initial complete plan: flows, DB, monetization, escrow, phases, risks |
+| 2026-08-25 | §8.5 Request promotion (Quick/Pin), bid limits, buyer upgrade SKUs |
+| 2026-08-25 | §10 Hybrid wallet implemented (`0057`); credit line + holds + APIs |
 
 ---
 
 ## One-line summary
 
-> **Ship contracts as chat-backed accepts now; design matching, quotas, and escrow ledger next; turn on بیعانه + کارشناس + penalties only when holds, disputes, and ops are real — keep trust badges earned, not sold.**
+> **Ship contracts as chat-backed accepts now; design matching, quotas, and optional Quick/Pin + bid-cap upgrades next; turn on escrow only when holds and ops are real — core request flow stays free; pay for speed and visibility, not permission.**

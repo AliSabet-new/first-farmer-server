@@ -379,6 +379,34 @@
       "when": 1784550000000,
       "tag": "0053_supplier_trust",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "5",
+      "when": 1784551000000,
+      "tag": "0054_supply_request_side_delete",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "5",
+      "when": 1784552000000,
+      "tag": "0055_supply_bid_unit",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "5",
+      "when": 1784553000000,
+      "tag": "0056_supply_bid_media",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "5",
+      "when": 1784554000000,
+      "tag": "0057_hybrid_wallet",
+      "breakpoints": true
     }
   ]
 }

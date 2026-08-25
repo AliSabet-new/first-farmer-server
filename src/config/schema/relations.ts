@@ -27,6 +27,8 @@ import {
   users,
   vendors,
   wallets,
+  walletHolds,
+  walletTransactions,
   payments,
   businessProfiles,
   productBusinessProfiles,
@@ -53,6 +55,23 @@ export const userLegacyIdsRelations = relations(userLegacyIds, ({ one }) => ({
 
 export const paymentsRelations = relations(payments, ({ one }) => ({
   user: one(users, { fields: [payments.userId], references: [users.id] }),
+}));
+
+export const walletsRelations = relations(wallets, ({ one, many }) => ({
+  user: one(users, { fields: [wallets.userId], references: [users.id] }),
+  holds: many(walletHolds),
+  transactions: many(walletTransactions),
+}));
+
+export const walletHoldsRelations = relations(walletHolds, ({ one, many }) => ({
+  wallet: one(wallets, { fields: [walletHolds.walletId], references: [wallets.id] }),
+  user: one(users, { fields: [walletHolds.userId], references: [users.id] }),
+  transactions: many(walletTransactions),
+}));
+
+export const walletTransactionsRelations = relations(walletTransactions, ({ one }) => ({
+  wallet: one(wallets, { fields: [walletTransactions.walletId], references: [wallets.id] }),
+  hold: one(walletHolds, { fields: [walletTransactions.holdId], references: [walletHolds.id] }),
 }));
 
 export const conversationsRelations = relations(conversations, ({ many }) => ({

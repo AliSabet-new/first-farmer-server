@@ -33,10 +33,7 @@ const userFields = {
   clearAvatar: z.coerce.boolean().optional(),
 } as const;
 
-const refineUserBanFields = (
-  data: { isBanned?: boolean; banReason?: string | null },
-  ctx: z.RefinementCtx,
-) => {
+const refineUserBanFields = (data: { isBanned?: boolean; banReason?: string | null }, ctx: z.RefinementCtx) => {
   if (data.isBanned !== true) return;
   const reason = data.banReason?.trim();
   if (!reason || reason.length < 3) {
@@ -66,9 +63,24 @@ export const AdjustUserWalletBody = z.object({
   amount: z.coerce.number().positive("مبلغ باید بیشتر از صفر باشد"),
   direction: z.enum(["credit", "debit"]),
   description: z.string().trim().min(1).max(500).optional(),
+  /** When debiting, allow balance to go negative within the user's credit limit. */
+  allowCredit: z.coerce.boolean().optional().default(false),
+});
+
+export const SetUserWalletCreditLimitBody = z.object({
+  creditLimit: z.coerce.number().min(0, "سقف اعتبار نمی‌تواند منفی باشد"),
+  description: z.string().trim().min(1).max(500).optional(),
+});
+
+export const SetUserWalletLockBody = z.object({
+  locked: z.boolean(),
+  reason: z.enum(["ADMIN", "FRAUD"]).optional().default("ADMIN"),
+  description: z.string().trim().min(1).max(500).optional(),
 });
 
 export type FindUsersQueryType = z.infer<typeof FindUsersQuery>;
 export type CreateUserBodyType = z.infer<typeof CreateUserBody>;
 export type UpdateUserBodyType = z.infer<typeof UpdateUserBody>;
 export type AdjustUserWalletBodyType = z.infer<typeof AdjustUserWalletBody>;
+export type SetUserWalletCreditLimitBodyType = z.infer<typeof SetUserWalletCreditLimitBody>;
+export type SetUserWalletLockBodyType = z.infer<typeof SetUserWalletLockBody>;

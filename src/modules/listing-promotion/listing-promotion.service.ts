@@ -118,12 +118,14 @@ export class ListingPromotionService {
     this.validatePromotionBody(entity, listing, body);
     body.promotionStyleBadge = (await this.resolveStyleBadge(entity, body.type, body.promotionStyleBadge)) ?? undefined;
 
-    const walletBalance = Math.round(await this.wallet.getBalance(userId));
-    if (walletBalance >= amount) {
+    const wallet = await this.wallet.getWallet(userId);
+    const walletBalance = Math.round(wallet.balance);
+    const availableToSpend = Math.round(wallet.availableToSpend);
+    if (availableToSpend >= amount) {
       return this.completeWalletPurchase(userId, entity, listingId, listing, body, amount);
     }
 
-    const shortfall = amount - walletBalance;
+    const shortfall = amount - availableToSpend;
     const payment = await paymentServiceInstance.initiate({
       userId,
       purpose: "LISTING_PROMOTION",
@@ -143,6 +145,7 @@ export class ListingPromotionService {
     return {
       ...payment,
       walletBalance,
+      availableToSpend,
       requiredAmount: amount,
       shortfall,
     };
