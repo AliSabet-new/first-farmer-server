@@ -1,12 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 
-import {
-  marketHubs,
-  marketHubTrackedItems,
-  marketPriceSnapshots,
-  priceCommodities,
-  priceCommodityVariants,
-} from "@/config";
+import { marketHubs, marketHubTrackedItems, marketPriceSnapshots, priceCommodities, priceCommodityVariants } from "@/config";
 import { DBService, dbServiceInstance } from "@/core";
 
 import {
@@ -60,19 +54,15 @@ function roundChangePercent(current: number, previous: number): number {
 }
 
 /**
- * Change % vs previous baseline:
- * 1) Prefer max-price delta (field price)
- * 2) If max is unchanged, fall back to reference/average delta (what landing shows)
- * Invalid/zero prices never produce -100% style ghosts.
+ * Change % vs previous baseline — max price only (field price).
+ * Invalid/zero max prices never produce -100% style ghosts.
  */
 function computePriceChangePercent(
   current: {
     maxPrice: string | number | null | undefined;
-    referencePrice?: string | number | null;
   },
   previous: {
     maxPrice: string | number | null | undefined;
-    referencePrice?: string | number | null;
   } | null,
 ): number | null {
   if (!previous) return null;
@@ -80,27 +70,9 @@ function computePriceChangePercent(
   const currentMax = toPositivePrice(current.maxPrice);
   const previousMax = toPositivePrice(previous.maxPrice);
 
-  if (currentMax != null && previousMax != null) {
-    if (currentMax !== previousMax) {
-      return roundChangePercent(currentMax, previousMax);
-    }
-
-    const currentRef = toPositivePrice(current.referencePrice);
-    const previousRef = toPositivePrice(previous.referencePrice);
-    if (currentRef != null && previousRef != null && currentRef !== previousRef) {
-      return roundChangePercent(currentRef, previousRef);
-    }
-
-    return 0;
-  }
-
-  const currentRef = toPositivePrice(current.referencePrice);
-  const previousRef = toPositivePrice(previous.referencePrice);
-  if (currentRef != null && previousRef != null) {
-    return roundChangePercent(currentRef, previousRef);
-  }
-
-  return null;
+  if (currentMax == null || previousMax == null) return null;
+  if (currentMax === previousMax) return 0;
+  return roundChangePercent(currentMax, previousMax);
 }
 
 const publicTrackedItemFilters = () =>
@@ -118,18 +90,13 @@ function resolveLandingConfig(
   return LandingMarketPricesSettingsSchema.parse({
     ...setting,
     itemsPerHub: query.itemsPerHub ?? setting.itemsPerHub,
-    hubIds:
-      setting.hubIds.length > 0
-        ? setting.hubIds
-        : [],
+    hubIds: setting.hubIds.length > 0 ? setting.hubIds : [],
   });
 }
 
 /** All snapshots for a key (rows must already be ordered by effectiveDate DESC, id DESC). */
 function matchingSnapshots(rows: SnapshotRow[], key: SnapshotKey) {
-  return rows.filter(
-    (row) => snapshotKey(row.hubId, row.commodityId, row.variantId) === key,
-  );
+  return rows.filter((row) => snapshotKey(row.hubId, row.commodityId, row.variantId) === key);
 }
 
 /**
@@ -155,7 +122,10 @@ function pickDistinctDaySnapshots(rows: SnapshotRow[], key: SnapshotKey, limit =
  * Baseline for change %: previous distinct calendar day with a usable price,
  * otherwise the previous raw snapshot (covers same-day max edits / archives).
  */
-function pickChangeBaseline(rows: SnapshotRow[], key: SnapshotKey): {
+function pickChangeBaseline(
+  rows: SnapshotRow[],
+  key: SnapshotKey,
+): {
   current: SnapshotRow;
   previous: SnapshotRow | null;
   history: SnapshotRow[];
@@ -203,10 +173,12 @@ export class MarketPriceService {
     return platformSettingsServiceInstance.get("landing_market_prices");
   }
 
-  async listLanding(query: MarketPriceLandingQuerySchemaType = {
-    hubLimit: DEFAULT_LANDING_HUB_LIMIT,
-    itemsPerHub: DEFAULT_LANDING_ITEMS_PER_HUB,
-  }) {
+  async listLanding(
+    query: MarketPriceLandingQuerySchemaType = {
+      hubLimit: DEFAULT_LANDING_HUB_LIMIT,
+      itemsPerHub: DEFAULT_LANDING_ITEMS_PER_HUB,
+    },
+  ) {
     const setting = await this.getLandingConfig();
     const config = resolveLandingConfig(query, setting);
 
@@ -214,9 +186,7 @@ export class MarketPriceService {
 
     if (config.hubIds.length > 0) {
       const hubMap = new Map(hubs.map((hub) => [hub.id, hub]));
-      hubs = config.hubIds
-        .map((id) => hubMap.get(id))
-        .filter((hub): hub is (typeof hubs)[number] => hub != null);
+      hubs = config.hubIds.map((id) => hubMap.get(id)).filter((hub): hub is (typeof hubs)[number] => hub != null);
     }
     // hubIds empty → all active hubs (settings comment). Query hubLimit is ignored unless set in config.
 

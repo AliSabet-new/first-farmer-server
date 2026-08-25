@@ -1,15 +1,17 @@
-import { and, asc, count, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import {
   businessProfiles,
   inputsBusinessProfiles,
   inputsSupplyBids,
+  inputsSupplyBidMedia,
   inputsSupplierListings,
   inputsSupplierListingMedia,
   inputsSupplyOrders,
   inputsSupplyRequests,
   productBusinessProfiles,
   productSupplyBids,
+  productSupplyBidMedia,
   productSupplierListings,
   productSupplierListingMedia,
   productSupplyOrders,
@@ -27,10 +29,16 @@ import { conversationServiceInstance } from "@modules/conversation";
 import { businessServiceInstance } from "@modules/business/business.service";
 import {
   assertBidUnit,
+  assertCanBidOnRequest,
   assertNotSelfDeal,
-  assertOpenForBid,
+  isRequestDeadlinePassed,
   resolveRequestDeadline,
 } from "@modules/supply/supply.utils";
+import {
+  computeRemainingSupplyQuantity,
+  fetchAcceptedSupplyQuantitiesByRequestId,
+  getAcceptedSupplyQuantity,
+} from "@modules/supply/supply-fulfillment.utils";
 import type {
   AdminSupplyRequestListQuerySchemaType,
   AdminSupplyRequestReviewSchemaType,
@@ -44,20 +52,15 @@ import type {
 
 type RequestTable = typeof productSupplyRequests | typeof inputsSupplyRequests;
 type BidTable = typeof productSupplyBids | typeof inputsSupplyBids;
+type BidMediaTable = typeof productSupplyBidMedia | typeof inputsSupplyBidMedia;
 type OrderTable = typeof productSupplyOrders | typeof inputsSupplyOrders;
 type ListingTable = typeof productSupplierListings | typeof inputsSupplierListings;
 type ListingMediaTable = typeof productSupplierListingMedia | typeof inputsSupplierListingMedia;
 
-function mysqlAffectedRows(result: unknown): number {
-  const header = Array.isArray(result) ? result[0] : result;
-  if (!header || typeof header !== "object") return 0;
-  const row = header as { affectedRows?: number; rowsAffected?: number };
-  return Number(row.affectedRows ?? row.rowsAffected ?? 0);
-}
-
 function tables(kind: BusinessKind): {
   requests: RequestTable;
   bids: BidTable;
+  bidMedia: BidMediaTable;
   orders: OrderTable;
   listings: ListingTable;
   listingMedia: ListingMediaTable;
@@ -70,6 +73,7 @@ function tables(kind: BusinessKind): {
     return {
       requests: productSupplyRequests,
       bids: productSupplyBids,
+      bidMedia: productSupplyBidMedia,
       orders: productSupplyOrders,
       listings: productSupplierListings,
       listingMedia: productSupplierListingMedia,
@@ -82,6 +86,7 @@ function tables(kind: BusinessKind): {
   return {
     requests: inputsSupplyRequests,
     bids: inputsSupplyBids,
+    bidMedia: inputsSupplyBidMedia,
     orders: inputsSupplyOrders,
     listings: inputsSupplierListings,
     listingMedia: inputsSupplierListingMedia,
@@ -240,9 +245,11 @@ export class SupplyRequestService {
       this.db.instance.select().from(t.requests).where(where).orderBy(desc(t.requests.createdAt)).limit(limit).offset(page * limit),
       this.db.instance.select({ total: count() }).from(t.requests).where(where),
     ]);
-    const synced = await this.syncAnsweredPriceInquiries(kind, rows);
+    const syncedInquiries = await this.syncAnsweredPriceInquiries(kind, rows);
+    const synced = await this.syncRequestLifecycle(kind, syncedInquiries);
     const withCounts = await this.withProposalCounts(kind, synced);
-    const enriched = await this.enrichRequestRows(kind, withCounts);
+    const withFulfillment = await this.withFulfillmentQuantities(kind, withCounts);
+    const enriched = await this.enrichRequestRows(kind, withFulfillment);
     return {
       data: enriched.map((row) => ({ ...row, supplierUnread: row.ownerUnread })),
       pagination: buildPagePagination(page, limit, total),
@@ -260,6 +267,8 @@ export class SupplyRequestService {
       isNull(t.requests.deletedAt),
       isNull(t.requests.ownerDeletedAt),
       eq(t.requests.approvalStatus, "APPROVED"),
+      ne(t.requests.requesterUserId, userId),
+      ne(t.requests.requestKind, "PRICE_INQUIRY"),
       inArray(t.requests.status, ["OPEN", "ORDERED", "EXPIRED", "CLOSED", "CANCELLED"]),
       or(eq(t.requests.visibility, "OPEN"), eq(t.requests.targetBusinessId, parent.id)),
       status ? eq(t.requests.status, status) : undefined,
@@ -269,9 +278,11 @@ export class SupplyRequestService {
       this.db.instance.select().from(t.requests).where(where).orderBy(desc(t.requests.createdAt)).limit(limit).offset(page * limit),
       this.db.instance.select({ total: count() }).from(t.requests).where(where),
     ]);
-    const synced = await this.syncAnsweredPriceInquiries(kind, rows);
+    const syncedInquiries = await this.syncAnsweredPriceInquiries(kind, rows);
+    const synced = await this.syncRequestLifecycle(kind, syncedInquiries);
     const withCounts = await this.withProposalCounts(kind, synced);
-    const enriched = await this.enrichRequestRows(kind, withCounts);
+    const withFulfillment = await this.withFulfillmentQuantities(kind, withCounts);
+    const enriched = await this.enrichRequestRows(kind, withFulfillment);
     return {
       data: enriched.map((row) => ({ ...row, supplierUnread: row.ownerUnread })),
       pagination: buildPagePagination(page, limit, total),
@@ -287,8 +298,9 @@ export class SupplyRequestService {
       .limit(1);
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
-    const [synced] = await this.syncAnsweredPriceInquiries(kind, [row]);
-    const request = synced ?? row;
+    const [syncedInquiry] = await this.syncAnsweredPriceInquiries(kind, [row]);
+    const [synced] = await this.syncRequestLifecycle(kind, [syncedInquiry ?? row]);
+    const request = synced ?? syncedInquiry ?? row;
 
     const parent = await businessServiceInstance.findParentByOwner(userId);
     const isRequester = request.requesterUserId === userId;
@@ -321,10 +333,11 @@ export class SupplyRequestService {
       if (parent != null && request.targetBusinessId === parent.id) ownerUnread = false;
     }
 
-    const [enriched] = await this.enrichRequestRows(kind, [request]);
+    const [withFulfillment] = await this.withFulfillmentQuantities(kind, [request]);
+    const [enriched] = await this.enrichRequestRows(kind, [withFulfillment ?? request]);
 
     return {
-      ...(enriched ?? request),
+      ...(enriched ?? withFulfillment ?? request),
       requesterUnread,
       ownerUnread,
       supplierUnread: ownerUnread,
@@ -411,7 +424,13 @@ export class SupplyRequestService {
     return { id, deleted: true };
   }
 
-  async createBid(userId: number, kind: BusinessKind, requestId: number, data: CreateSupplyBidSchemaType) {
+  async createBid(
+    userId: number,
+    kind: BusinessKind,
+    requestId: number,
+    data: CreateSupplyBidSchemaType,
+    mediaPaths: string[] = [],
+  ) {
     const parent = await businessServiceInstance.findParentByOwner(userId);
     if (!parent) throw new AppError("کسب‌وکاری ثبت نشده است.", 404);
     const child = await businessServiceInstance.findChild(kind, parent.id);
@@ -429,8 +448,11 @@ export class SupplyRequestService {
       .where(and(eq(t.requests.id, requestId), isNull(t.requests.deletedAt)))
       .limit(1);
     if (!request) throw new AppError(...ErrorDefinitions.Resource.NotFound);
-    assertOpenForBid(request.status);
-    if (request.approvalStatus !== "APPROVED") throw new AppError("این درخواست هنوز تأیید نشده است.", 409);
+    if (isRequestDeadlinePassed(request) && request.status === "OPEN") {
+      await this.markRequestsExpired(kind, [request.id]);
+      throw new AppError("مهلت این درخواست به پایان رسیده است.", 409);
+    }
+    assertCanBidOnRequest(request);
     if (request.visibility === "DIRECT" && request.targetBusinessId !== parent.id) {
       throw new AppError("این درخواست برای کسب‌وکار شما نیست.", 403);
     }
@@ -443,6 +465,22 @@ export class SupplyRequestService {
     if (data.listingId != null) {
       const listing = await this.requireActiveListing(kind, data.listingId);
       if (listing.businessId !== parent.id) throw new AppError("این محصول متعلق به کسب‌وکار شما نیست.", 400);
+    }
+
+    if (request.requestKind !== "PRICE_INQUIRY") {
+      const acceptedQuantity = await getAcceptedSupplyQuantity(this.db.instance, t.bids, requestId);
+      const remainingQuantity = computeRemainingSupplyQuantity(request.quantity ?? 0, acceptedQuantity);
+      if (remainingQuantity <= 0) {
+        await this.markRequestsFulfilled(kind, [requestId]);
+        throw new AppError("این درخواست کاملاً تأمین شده است.", 409);
+      }
+      if (data.availableQty != null && data.availableQty > remainingQuantity) {
+        throw new AppError("مقدار پیشنهادی از مقدار باقی‌مانده درخواست بیشتر است.", 400);
+      }
+    }
+
+    if (mediaPaths.length > 5) {
+      throw new AppError("حداکثر ۵ تصویر برای پیشنهاد مجاز است.", 400);
     }
 
     try {
@@ -460,6 +498,19 @@ export class SupplyRequestService {
           status: "PENDING",
         })
         .$returningId();
+
+      const storedPaths = mediaPaths
+        .map((path) => toStoredPublicPath(path))
+        .filter((path): path is string => Boolean(path));
+      if (storedPaths.length > 0) {
+        await this.db.instance.insert(t.bidMedia).values(
+          storedPaths.map((filePath, sortOrder) => ({
+            bidId: inserted.id,
+            filePath,
+            sortOrder,
+          })),
+        );
+      }
 
       // Price-inquiry replies stay on the messages unread badge (no push notification).
       if (request.requestKind === "PRICE_INQUIRY") {
@@ -481,8 +532,11 @@ export class SupplyRequestService {
         });
       }
 
-      const [bid] = await this.db.instance.select().from(t.bids).where(eq(t.bids.id, inserted.id)).limit(1);
-      return bid;
+      const [enriched] = await this.enrichBids(
+        kind,
+        await this.db.instance.select().from(t.bids).where(eq(t.bids.id, inserted.id)).limit(1),
+      );
+      return enriched;
     } catch (error) {
       if (error && typeof error === "object" && "code" in error && error.code === "ER_DUP_ENTRY") {
         throw new AppError("برای این درخواست قبلاً پیشنهاد ثبت کرده‌اید. آن را ویرایش کنید.", 409);
@@ -505,7 +559,19 @@ export class SupplyRequestService {
 
     const [request] = await this.db.instance.select().from(t.requests).where(eq(t.requests.id, bid.requestId)).limit(1);
     if (!request) throw new AppError(...ErrorDefinitions.Resource.NotFound);
-    assertOpenForBid(request.status);
+    if (isRequestDeadlinePassed(request) && request.status === "OPEN") {
+      await this.markRequestsExpired(kind, [request.id]);
+      throw new AppError("مهلت این درخواست به پایان رسیده است.", 409);
+    }
+    assertCanBidOnRequest(request);
+
+    if (request.requestKind !== "PRICE_INQUIRY" && data.availableQty != null) {
+      const acceptedQuantity = await getAcceptedSupplyQuantity(this.db.instance, t.bids, bid.requestId);
+      const remainingQuantity = computeRemainingSupplyQuantity(request.quantity ?? 0, acceptedQuantity);
+      if (data.availableQty > remainingQuantity) {
+        throw new AppError("مقدار پیشنهادی از مقدار باقی‌مانده درخواست بیشتر است.", 400);
+      }
+    }
 
     const payload = patchPayload({
       price: data.price !== undefined ? String(data.price) : undefined,
@@ -553,28 +619,68 @@ export class SupplyRequestService {
         .where(and(eq(t.requests.id, requestId), eq(t.requests.requesterUserId, userId), isNull(t.requests.deletedAt)))
         .limit(1);
       if (!request) throw new AppError(...ErrorDefinitions.Resource.NotFound);
-      assertOpenForBid(request.status);
+      if (request.requestKind === "PRICE_INQUIRY") {
+        throw new AppError("پذیرش پیشنهاد برای استعلام قیمت مجاز نیست.", 400);
+      }
+      if (isRequestDeadlinePassed(request) && request.status === "OPEN") {
+        await this.markRequestsExpired(kind, [requestId]);
+        throw new AppError("مهلت این درخواست به پایان رسیده است.", 409);
+      }
+      assertCanBidOnRequest(request);
 
       const [bid] = await tx
         .select()
         .from(t.bids)
-        .where(and(eq(t.bids.id, bidId), eq(t.bids.requestId, requestId), eq(t.bids.status, "PENDING"), isNull(t.bids.deletedAt)))
+        .where(
+          and(
+            eq(t.bids.id, bidId),
+            eq(t.bids.requestId, requestId),
+            eq(t.bids.status, "PENDING"),
+            isNull(t.bids.deletedAt),
+          ),
+        )
         .limit(1);
       if (!bid) throw new AppError("پیشنهاد معتبر یافت نشد.", 404);
 
-      const requestStamp = await tx
-        .update(t.requests)
-        .set({ status: "ORDERED", acceptedBidId: bid.id })
-        .where(and(eq(t.requests.id, requestId), eq(t.requests.status, "OPEN")));
-      if (mysqlAffectedRows(requestStamp) === 0) {
-        throw new AppError("این درخواست قبلاً بسته شده است.", 409);
+      const acceptedQuantity = await getAcceptedSupplyQuantity(tx, t.bids, requestId);
+      const remainingQuantity = computeRemainingSupplyQuantity(request.quantity ?? 0, acceptedQuantity);
+      const quoteQuantity =
+        bid.availableQty != null ? Number(bid.availableQty) : remainingQuantity;
+
+      if (quoteQuantity <= 0 || quoteQuantity > remainingQuantity) {
+        throw new AppError("مقدار این پیشنهاد از مقدار باقی‌مانده درخواست بیشتر است.", 400);
       }
 
-      await tx.update(t.bids).set({ status: "ACCEPTED" }).where(eq(t.bids.id, bid.id));
+      const qtyString = toDecimalString(quoteQuantity)!;
       await tx
         .update(t.bids)
-        .set({ status: "REJECTED" })
-        .where(and(eq(t.bids.requestId, requestId), eq(t.bids.status, "PENDING"), sql`${t.bids.id} <> ${bid.id}`));
+        .set({ status: "ACCEPTED", availableQty: qtyString })
+        .where(eq(t.bids.id, bid.id));
+
+      const totalAccepted = acceptedQuantity + quoteQuantity;
+      const fulfilled = totalAccepted >= Number(request.quantity ?? 0);
+      const nextRemaining = computeRemainingSupplyQuantity(request.quantity ?? 0, totalAccepted);
+
+      await tx
+        .update(t.requests)
+        .set({
+          acceptedBidId: bid.id,
+          ...(fulfilled ? { status: "ORDERED" as const } : {}),
+        })
+        .where(eq(t.requests.id, requestId));
+
+      if (fulfilled) {
+        await tx
+          .update(t.bids)
+          .set({ status: "REJECTED" })
+          .where(
+            and(
+              eq(t.bids.requestId, requestId),
+              eq(t.bids.status, "PENDING"),
+              isNull(t.bids.deletedAt),
+            ),
+          );
+      }
 
       const [orderInserted] = await tx
         .insert(t.orders)
@@ -584,13 +690,19 @@ export class SupplyRequestService {
           businessId: bid.businessId,
           requesterUserId: userId,
           agreedPrice: bid.price,
-          quantity: request.quantity,
+          quantity: qtyString,
           unit: bid.unit ?? request.unit,
           status: "ACCEPTED",
         })
         .$returningId();
 
-      return { request, bid, orderId: orderInserted.id };
+      return {
+        request,
+        bid,
+        orderId: orderInserted.id,
+        remainingQuantity: nextRemaining,
+        fulfilled,
+      };
     });
 
     const [owner] = await this.db.instance
@@ -616,27 +728,13 @@ export class SupplyRequestService {
       });
     }
 
-    const losers = await this.db.instance
-      .select({ businessId: t.bids.businessId })
-      .from(t.bids)
-      .where(and(eq(t.bids.requestId, requestId), eq(t.bids.status, "REJECTED")));
-    for (const loser of losers) {
-      const [biz] = await this.db.instance
-        .select({ ownerUserId: businessProfiles.ownerUserId })
-        .from(businessProfiles)
-        .where(eq(businessProfiles.id, loser.businessId))
-        .limit(1);
-      if (biz) {
-        await notificationServiceInstance.createForUser(biz.ownerUserId, {
-          type: t.notifyOrder,
-          title: "پیشنهاد دیگری پذیرفته شد",
-          message: result.request.title,
-          metadata: { requestId, kind },
-        });
-      }
-    }
-
-    return this.getRequestForUser(userId, kind, requestId);
+    return {
+      orderId: result.orderId,
+      requestId,
+      proposalId: bidId,
+      remainingQuantity: result.remainingQuantity,
+      fulfilled: result.fulfilled,
+    };
   }
 
   async patchOrder(userId: number, kind: BusinessKind, orderId: number, data: PatchSupplyOrderSchemaType) {
@@ -725,17 +823,125 @@ export class SupplyRequestService {
       const due = await this.db.instance
         .select({ id: t.requests.id })
         .from(t.requests)
-        .where(and(eq(t.requests.status, "OPEN"), lte(t.requests.deadlineAt, now), isNull(t.requests.deletedAt)));
+        .where(
+          and(
+            inArray(t.requests.status, ["OPEN", "PENDING_ADMIN"]),
+            isNull(t.requests.deletedAt),
+            or(
+              and(isNotNull(t.requests.expiresAt), lte(t.requests.expiresAt, now)),
+              and(isNotNull(t.requests.deadlineAt), lte(t.requests.deadlineAt, now)),
+            ),
+          ),
+        );
       if (due.length === 0) continue;
       const ids = due.map((r) => r.id);
-      await this.db.instance.update(t.requests).set({ status: "EXPIRED" }).where(inArray(t.requests.id, ids));
-      await this.db.instance
-        .update(t.bids)
-        .set({ status: "REJECTED" })
-        .where(and(inArray(t.bids.requestId, ids), eq(t.bids.status, "PENDING")));
+      await this.markRequestsExpired(kind, ids);
       expired += ids.length;
     }
     return { expired };
+  }
+
+  private async markRequestsExpired(kind: BusinessKind, ids: number[]) {
+    if (ids.length === 0) return;
+    const t = tables(kind);
+    await this.db.instance
+      .update(t.requests)
+      .set({ status: "EXPIRED" })
+      .where(
+        and(
+          inArray(t.requests.id, ids),
+          inArray(t.requests.status, ["OPEN", "PENDING_ADMIN"]),
+          isNull(t.requests.deletedAt),
+        ),
+      );
+    await this.db.instance
+      .update(t.bids)
+      .set({ status: "REJECTED" })
+      .where(and(inArray(t.bids.requestId, ids), eq(t.bids.status, "PENDING"), isNull(t.bids.deletedAt)));
+  }
+
+  private async markRequestsFulfilled(kind: BusinessKind, ids: number[]) {
+    if (ids.length === 0) return;
+    const t = tables(kind);
+    await this.db.instance
+      .update(t.requests)
+      .set({ status: "ORDERED" })
+      .where(and(inArray(t.requests.id, ids), eq(t.requests.status, "OPEN"), isNull(t.requests.deletedAt)));
+    await this.db.instance
+      .update(t.bids)
+      .set({ status: "REJECTED" })
+      .where(and(inArray(t.bids.requestId, ids), eq(t.bids.status, "PENDING"), isNull(t.bids.deletedAt)));
+  }
+
+  /**
+   * Keep list/detail statuses accurate without waiting for the cron:
+   * - past deadline → EXPIRED (reject pending bids)
+   * - fully filled RFP still OPEN → ORDERED (reject leftover pending bids)
+   */
+  private async syncRequestLifecycle<
+    T extends {
+      id: number;
+      status: string;
+      requestKind: string;
+      quantity?: string | number | null;
+      expiresAt?: Date | string | null;
+      deadlineAt?: Date | string | null;
+    },
+  >(kind: BusinessKind, rows: T[]): Promise<T[]> {
+    if (rows.length === 0) return rows;
+
+    const now = new Date();
+    const expireIds = rows
+      .filter(
+        (row) =>
+          (row.status === "OPEN" || row.status === "PENDING_ADMIN") &&
+          isRequestDeadlinePassed(row, now),
+      )
+      .map((row) => row.id);
+
+    if (expireIds.length > 0) {
+      await this.markRequestsExpired(kind, expireIds);
+    }
+
+    const openRfpIds = rows
+      .filter(
+        (row) =>
+          row.requestKind !== "PRICE_INQUIRY" &&
+          row.status === "OPEN" &&
+          !expireIds.includes(row.id),
+      )
+      .map((row) => row.id);
+
+    const fulfilledIds: number[] = [];
+    if (openRfpIds.length > 0) {
+      const t = tables(kind);
+      const acceptedByRequest = await fetchAcceptedSupplyQuantitiesByRequestId(
+        this.db.instance,
+        t.bids,
+        openRfpIds,
+      );
+      for (const row of rows) {
+        if (!openRfpIds.includes(row.id)) continue;
+        const accepted = acceptedByRequest.get(row.id) ?? 0;
+        const remaining = computeRemainingSupplyQuantity(row.quantity ?? 0, accepted);
+        if (Number(row.quantity ?? 0) > 0 && remaining <= 0) {
+          fulfilledIds.push(row.id);
+        }
+      }
+      if (fulfilledIds.length > 0) {
+        await this.markRequestsFulfilled(kind, fulfilledIds);
+      }
+    }
+
+    if (expireIds.length === 0 && fulfilledIds.length === 0) return rows;
+
+    const expireSet = new Set(expireIds);
+    const fulfilledSet = new Set(fulfilledIds);
+    return rows.map((row) => {
+      if (expireSet.has(row.id)) return { ...row, status: "EXPIRED" };
+      if (fulfilledSet.has(row.id)) return { ...row, status: "ORDERED" };
+      return row;
+    });
   }
 
   /**
@@ -864,22 +1070,48 @@ export class SupplyRequestService {
     });
   }
 
-  private async enrichBids<T extends { businessId: number }>(kind: BusinessKind, bids: T[]) {
+  private async enrichBids<T extends { id: number; businessId: number }>(kind: BusinessKind, bids: T[]) {
     if (bids.length === 0) return [];
+    const t = tables(kind);
     const businessIds = [...new Set(bids.map((bid) => bid.businessId))];
-    const businesses = await this.db.instance
-      .select({
-        id: businessProfiles.id,
-        name: businessProfiles.name,
-        slug: businessProfiles.slug,
-      })
-      .from(businessProfiles)
-      .where(inArray(businessProfiles.id, businessIds));
+    const bidIds = bids.map((bid) => bid.id);
+
+    const [businesses, mediaRows] = await Promise.all([
+      this.db.instance
+        .select({
+          id: businessProfiles.id,
+          name: businessProfiles.name,
+          slug: businessProfiles.slug,
+        })
+        .from(businessProfiles)
+        .where(inArray(businessProfiles.id, businessIds)),
+      this.db.instance
+        .select({
+          id: t.bidMedia.id,
+          bidId: t.bidMedia.bidId,
+          filePath: t.bidMedia.filePath,
+          sortOrder: t.bidMedia.sortOrder,
+        })
+        .from(t.bidMedia)
+        .where(and(inArray(t.bidMedia.bidId, bidIds), isNull(t.bidMedia.deletedAt)))
+        .orderBy(asc(t.bidMedia.sortOrder)),
+    ]);
+
     const byId = new Map(businesses.map((row) => [row.id, row]));
+    const mediaByBid = new Map<number, Array<{ id: number; filePath: string; sortOrder: number }>>();
+    for (const row of mediaRows) {
+      const list = mediaByBid.get(row.bidId) ?? [];
+      list.push(row);
+      mediaByBid.set(row.bidId, list);
+    }
+
     return bids.map((bid) => {
       const business = byId.get(bid.businessId);
+      const media = mediaByBid.get(bid.id) ?? [];
       return {
         ...bid,
+        media,
+        imagePaths: media.map((item) => item.filePath),
         business: business
           ? { id: business.id, name: business.name, slug: business.slug }
           : null,
@@ -905,6 +1137,29 @@ export class SupplyRequestService {
       ...row,
       proposalsCount: byId.get(row.id) ?? 0,
     }));
+  }
+
+  /** Remaining qty = total − Σ(ACCEPTED bid availableQty), same as Meydan preorders. */
+  private async withFulfillmentQuantities<
+    T extends { id: number; quantity?: string | number | null },
+  >(kind: BusinessKind, rows: T[]): Promise<Array<T & { acceptedQuantity: string; remainingQuantity: string }>> {
+    if (rows.length === 0) return [];
+    const t = tables(kind);
+    const acceptedByRequest = await fetchAcceptedSupplyQuantitiesByRequestId(
+      this.db.instance,
+      t.bids,
+      rows.map((row) => row.id),
+    );
+
+    return rows.map((row) => {
+      const acceptedQuantity = acceptedByRequest.get(row.id) ?? 0;
+      const remainingQuantity = computeRemainingSupplyQuantity(row.quantity ?? 0, acceptedQuantity);
+      return {
+        ...row,
+        acceptedQuantity: String(acceptedQuantity),
+        remainingQuantity: String(remainingQuantity),
+      };
+    });
   }
 
   private async visibleBids(

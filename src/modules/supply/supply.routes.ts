@@ -13,6 +13,7 @@ import {
   inputsSupplyControllerInstance,
   priceInquiryImageUpload,
   productSupplyControllerInstance,
+  supplyBidMediaUpload,
   type SupplyRequestController,
 } from "@modules/supply/supply-request.controller";
 import {
@@ -97,6 +98,7 @@ export function createSupplyKindRoutes(kind: BusinessKind) {
   router.post("/requests/:id/cancel", validate({ params: SupplyIdParamSchema }), controller.cancelRequest);
   router.post(
     "/requests/:id/bids",
+    supplyBidMediaUpload,
     validate({ params: SupplyIdParamSchema, body: CreateSupplyBidSchema }),
     controller.createBid,
   );

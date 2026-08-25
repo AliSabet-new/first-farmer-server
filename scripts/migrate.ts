@@ -1,9 +1,17 @@
 import { createHash } from "crypto";
 import { readdirSync, readFileSync } from "fs";
 import { join } from "path";
+import { spawnSync } from "child_process";
 import mysql from "mysql2/promise";
 
 import { resolveDatabaseUrl } from "./database-url";
+
+/** Idempotent column/table patches that live outside the drizzle journal. */
+const POST_MIGRATE_ENSURE_SCRIPTS = [
+  "ensure-supply-request-side-delete.ts",
+  "ensure-supply-bid-unit.ts",
+  "ensure-supply-bid-media.ts",
+] as const;
 
 function loadJournal(migrationsDir: string) {
   const journalPath = join(migrationsDir, "meta", "_journal.json");
@@ -261,6 +269,22 @@ async function main() {
 
   console.log("\nMigrations complete.");
   await conn.end();
+
+  console.log("\nRunning post-migrate ensure scripts…");
+  for (const script of POST_MIGRATE_ENSURE_SCRIPTS) {
+    const scriptPath = join(process.cwd(), "scripts", script);
+    console.log(`→ bun scripts/${script}`);
+    const result = spawnSync(process.execPath, [scriptPath], {
+      stdio: "inherit",
+      env: process.env,
+      cwd: process.cwd(),
+    });
+    if (result.status !== 0) {
+      console.error(`ensure script failed: ${script}`);
+      process.exit(result.status ?? 1);
+    }
+  }
+  console.log("Post-migrate ensure scripts complete.");
 }
 
 main().catch((error) => {

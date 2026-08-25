@@ -1,11 +1,8 @@
 import mysql from "mysql2/promise";
 
-const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL is not set");
-}
+import { resolveDatabaseUrl } from "./database-url";
 
-const pool = mysql.createPool(databaseUrl);
+const pool = mysql.createPool(resolveDatabaseUrl());
 
 const TABLES = ["product_supply_bids", "inputs_supply_bids"] as const;
 const UNIT_ENUM =

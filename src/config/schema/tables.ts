@@ -982,6 +982,7 @@ export const videos = mysqlTable(
     thumbnailUrl: varchar("thumbnail_url", { length: 1024 }),
     durationSec: int("duration_sec", { unsigned: true }),
     sizeBytes: bigint("size_bytes", { mode: "number", unsigned: true }),
+    /** Go-live time; public /videos feed hides until `publishedAt <= now` (future = scheduled). */
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     viewCount: int("view_count", { unsigned: true }).notNull().default(0),
     ...timestamps(),
@@ -1855,6 +1856,20 @@ export const productSupplyBids = mysqlTable(
   ],
 );
 
+export const productSupplyBidMedia = mysqlTable(
+  "product_supply_bid_media",
+  {
+    id: bigPk(),
+    bidId: bigint("bid_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => productSupplyBids.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    filePath: varchar("file_path", { length: 512 }).notNull(),
+    sortOrder: int("sort_order").notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [index("ix_psbm_bid_sort").on(t.bidId, t.sortOrder)],
+);
+
 export const productSupplyOrders = mysqlTable(
   "product_supply_orders",
   {
@@ -1964,6 +1979,20 @@ export const inputsSupplyBids = mysqlTable(
     uniqueIndex("uk_isb_request_business").on(t.requestId, t.businessId),
     index("ix_isb_business").on(t.businessId, t.status),
   ],
+);
+
+export const inputsSupplyBidMedia = mysqlTable(
+  "inputs_supply_bid_media",
+  {
+    id: bigPk(),
+    bidId: bigint("bid_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => inputsSupplyBids.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    filePath: varchar("file_path", { length: 512 }).notNull(),
+    sortOrder: int("sort_order").notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [index("ix_isbm_bid_sort").on(t.bidId, t.sortOrder)],
 );
 
 export const inputsSupplyOrders = mysqlTable(

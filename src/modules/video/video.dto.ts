@@ -66,8 +66,13 @@ export const ListVideosQuerySchema = z.object({
   page: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(50).default(20),
   status: z.enum(["pending_upload", "uploading", "converting", "ready", "failed"]).optional(),
-  /** Admin: filter feed videos by publish state (draft = not on /videos yet). */
-  publishState: z.enum(["draft", "published"]).optional(),
+  /**
+   * Admin: filter feed videos by publish state.
+   * - draft: no publishedAt
+   * - scheduled: publishedAt in the future (auto-goes live then)
+   * - published: publishedAt set and <= now (on /videos)
+   */
+  publishState: z.enum(["draft", "scheduled", "published"]).optional(),
   /** Single tag slug (legacy). Prefer `tags` for multi-select. */
   tag: z.string().trim().min(1).max(255).optional(),
   /** Comma-separated tag slugs, e.g. tags=amoozesh,kesht */
@@ -84,12 +89,24 @@ export const ListVideosQuerySchema = z.object({
 });
 export type ListVideosQuerySchemaType = z.infer<typeof ListVideosQuerySchema>;
 
+const optionalNullableDate = z.preprocess((value) => {
+  if (value === undefined) return undefined;
+  if (value === null || value === "" || value === "null") return null;
+  return value;
+}, z.coerce.date().optional().nullable());
+
 export const UpdateVideoMetadataSchema = z.object({
   title: z.string().trim().min(1).max(255).optional(),
   description: z.string().trim().max(5000).optional().nullable(),
   tagIds: z.array(z.coerce.number().int().positive()).max(20).optional(),
   tagSlugs: z.array(z.string().trim().min(1).max(255)).max(20).optional(),
+  /** true = publish (now or at publishedAt), false = unpublish to library. */
   published: z.boolean().optional(),
+  /**
+   * Go-live time. Future = scheduled (hidden from /videos until then).
+   * Omit with published:true and empty/null → publish immediately.
+   */
+  publishedAt: optionalNullableDate,
 });
 export type UpdateVideoMetadataSchemaType = z.infer<typeof UpdateVideoMetadataSchema>;
 

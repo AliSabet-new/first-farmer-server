@@ -1,3 +1,4 @@
+import { FileHelpers, fileHelpers } from "@/common";
 import { ApiResponse, catchAsync } from "@/core";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 import type { BusinessKind } from "@/config/schema/enums";
@@ -18,6 +19,7 @@ import type {
 export class SupplyRequestController {
   constructor(
     private readonly service: SupplyRequestService,
+    private readonly files: FileHelpers,
     private readonly kind: BusinessKind,
   ) {}
 
@@ -76,7 +78,14 @@ export class SupplyRequestController {
   });
 
   createBid = catchAsync<CreateSupplyBidSchemaType>(async (req, res) => {
-    const data = await this.service.createBid(req.userId!, this.kind, Number(req.params.id), req.body);
+    const media = this.files.getFilesByField(req, "media").map((f) => f.path);
+    const data = await this.service.createBid(
+      req.userId!,
+      this.kind,
+      Number(req.params.id),
+      req.body,
+      media,
+    );
     res.status(201).json(ApiResponse.success(data, "پیشنهاد ثبت شد"));
   });
 
@@ -112,13 +121,32 @@ export class SupplyRequestController {
   });
 }
 
-export const productSupplyControllerInstance = new SupplyRequestController(supplyRequestServiceInstance, "PRODUCT");
-export const inputsSupplyControllerInstance = new SupplyRequestController(supplyRequestServiceInstance, "INPUTS");
+export const productSupplyControllerInstance = new SupplyRequestController(
+  supplyRequestServiceInstance,
+  fileHelpers,
+  "PRODUCT",
+);
+export const inputsSupplyControllerInstance = new SupplyRequestController(
+  supplyRequestServiceInstance,
+  fileHelpers,
+  "INPUTS",
+);
 
 export const priceInquiryImageUpload = uploadMiddleware.single(
   "referenceImage",
   {
     destination: "./public/supply-requests",
+    allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
+    maxFileSize: 8 * 1024 * 1024,
+  },
+  { format: "webp", quality: 82 },
+);
+
+export const supplyBidMediaUpload = uploadMiddleware.multiple(
+  "media",
+  5,
+  {
+    destination: "./public/supply-bids",
     allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
     maxFileSize: 8 * 1024 * 1024,
   },

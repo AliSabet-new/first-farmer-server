@@ -1,12 +1,6 @@
 import { and, asc, count, desc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 
-import {
-  marketHubs,
-  marketHubTrackedItems,
-  marketPriceSnapshots,
-  priceCommodities,
-  priceCommodityVariants,
-} from "@/config";
+import { marketHubs, marketHubTrackedItems, marketPriceSnapshots, priceCommodities, priceCommodityVariants } from "@/config";
 import { slugify } from "@/common/utils/slug";
 import { createError, createErrorWithMessage, Errors, patchPayload, toDecimalString } from "@/common";
 import { DBService, dbServiceInstance } from "@/core";
@@ -82,55 +76,32 @@ const toEffectiveDateValue = (value: Date | string) => {
   return toEffectiveDateValue(parsed);
 };
 
-function resolveComparablePrice(rule: {
-  minPrice: string;
-  maxPrice: string;
-  referencePrice: string | null;
-}): number | null {
+function resolveComparablePrice(rule: { maxPrice: string }): number | null {
   const max = Number(rule.maxPrice);
   if (Number.isFinite(max) && max > 0) return max;
-  const reference = Number(rule.referencePrice);
-  if (Number.isFinite(reference) && reference > 0) return reference;
   return null;
 }
 
+/** Change % vs previous baseline — max price only. */
 function computePriceChangePercent(
-  current: { minPrice: string; maxPrice: string; referencePrice: string | null },
-  previous: { minPrice: string; maxPrice: string; referencePrice: string | null } | null,
+  current: { maxPrice: string },
+  previous: { maxPrice: string } | null,
 ): { percent: number | null; direction: "up" | "down" | "neutral" } {
   if (!previous) return { percent: null, direction: "neutral" };
 
   const currentMax = Number(current.maxPrice);
   const previousMax = Number(previous.maxPrice);
-  const currentRef = Number(current.referencePrice);
-  const previousRef = Number(previous.referencePrice);
 
-  let delta: number | null = null;
-
-  if (Number.isFinite(currentMax) && currentMax > 0 && Number.isFinite(previousMax) && previousMax > 0) {
-    if (currentMax !== previousMax) {
-      delta = ((currentMax - previousMax) / previousMax) * 100;
-    } else if (
-      Number.isFinite(currentRef) &&
-      currentRef > 0 &&
-      Number.isFinite(previousRef) &&
-      previousRef > 0 &&
-      currentRef !== previousRef
-    ) {
-      delta = ((currentRef - previousRef) / previousRef) * 100;
-    } else {
-      delta = 0;
-    }
-  } else if (
-    Number.isFinite(currentRef) &&
-    currentRef > 0 &&
-    Number.isFinite(previousRef) &&
-    previousRef > 0
-  ) {
-    delta = ((currentRef - previousRef) / previousRef) * 100;
+  if (!(Number.isFinite(currentMax) && currentMax > 0 && Number.isFinite(previousMax) && previousMax > 0)) {
+    return { percent: null, direction: "neutral" };
   }
 
-  if (delta == null || !Number.isFinite(delta)) {
+  if (currentMax === previousMax) {
+    return { percent: 0, direction: "neutral" };
+  }
+
+  const delta = ((currentMax - previousMax) / previousMax) * 100;
+  if (!Number.isFinite(delta)) {
     return { percent: null, direction: "neutral" };
   }
 
@@ -201,11 +172,7 @@ export class AdminMarketPriceService {
       cityId: data.cityId,
       // Explicit Date/null — keep null so admin can clear “نامحدود”
       publishDeadline:
-        data.publishDeadline === undefined
-          ? undefined
-          : data.publishDeadline === null
-            ? null
-            : data.publishDeadline,
+        data.publishDeadline === undefined ? undefined : data.publishDeadline === null ? null : data.publishDeadline,
       sortOrder: data.sortOrder,
       isActive: data.isActive,
     });
@@ -226,10 +193,7 @@ export class AdminMarketPriceService {
 
   async deleteHub(id: number) {
     await this.getHub(id);
-    await this.db.instance
-      .update(marketHubs)
-      .set({ deletedAt: new Date(), isActive: false })
-      .where(eq(marketHubs.id, id));
+    await this.db.instance.update(marketHubs).set({ deletedAt: new Date(), isActive: false }).where(eq(marketHubs.id, id));
     return { id };
   }
 
@@ -382,11 +346,7 @@ export class AdminMarketPriceService {
       await this.db.instance.update(priceCommodityVariants).set(payload).where(eq(priceCommodityVariants.id, id));
     }
 
-    const [row] = await this.db.instance
-      .select()
-      .from(priceCommodityVariants)
-      .where(eq(priceCommodityVariants.id, id))
-      .limit(1);
+    const [row] = await this.db.instance.select().from(priceCommodityVariants).where(eq(priceCommodityVariants.id, id)).limit(1);
 
     return row!;
   }
@@ -489,9 +449,7 @@ export class AdminMarketPriceService {
         and(
           eq(marketPriceSnapshots.hubId, item.hubId),
           eq(marketPriceSnapshots.commodityId, item.commodityId),
-          item.variantId != null
-            ? eq(marketPriceSnapshots.variantId, item.variantId)
-            : isNull(marketPriceSnapshots.variantId),
+          item.variantId != null ? eq(marketPriceSnapshots.variantId, item.variantId) : isNull(marketPriceSnapshots.variantId),
         ),
       )
       .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id));
@@ -620,26 +578,21 @@ export class AdminMarketPriceService {
     const effectiveDateValue = toEffectiveDateValue(data.effectiveDate);
     const minPrice = toSnapshotDecimal(data.minPrice)!;
     const maxPrice = toSnapshotDecimal(data.maxPrice)!;
-    const referencePrice =
-      data.referencePrice != null ? toSnapshotDecimal(data.referencePrice)! : null;
+    const referencePrice = data.referencePrice != null ? toSnapshotDecimal(data.referencePrice)! : null;
     const variantId = data.variantId ?? null;
     const incoming = { minPrice, maxPrice, referencePrice };
 
     const scopeWhere = and(
       eq(marketPriceSnapshots.hubId, data.hubId),
       eq(marketPriceSnapshots.commodityId, data.commodityId),
-      variantId != null
-        ? eq(marketPriceSnapshots.variantId, variantId)
-        : isNull(marketPriceSnapshots.variantId),
+      variantId != null ? eq(marketPriceSnapshots.variantId, variantId) : isNull(marketPriceSnapshots.variantId),
     );
 
     // Compare DATE values as strings — avoids driver Date/timezone mismatches.
     const sameDayRows = await this.db.instance
       .select()
       .from(marketPriceSnapshots)
-      .where(
-        and(scopeWhere, sql`DATE(${marketPriceSnapshots.effectiveDate}) = ${effectiveDateValue}`),
-      )
+      .where(and(scopeWhere, sql`DATE(${marketPriceSnapshots.effectiveDate}) = ${effectiveDateValue}`))
       .orderBy(desc(marketPriceSnapshots.id));
 
     const existing = sameDayRows[0] ?? null;
@@ -648,9 +601,7 @@ export class AdminMarketPriceService {
     const [older] = await this.db.instance
       .select()
       .from(marketPriceSnapshots)
-      .where(
-        and(scopeWhere, sql`DATE(${marketPriceSnapshots.effectiveDate}) < ${effectiveDateValue}`),
-      )
+      .where(and(scopeWhere, sql`DATE(${marketPriceSnapshots.effectiveDate}) < ${effectiveDateValue}`))
       .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id))
       .limit(1);
 
@@ -663,8 +614,7 @@ export class AdminMarketPriceService {
           variantId,
           minPrice: String(baseline.minPrice),
           maxPrice: String(baseline.maxPrice),
-          referencePrice:
-            baseline.referencePrice == null ? null : String(baseline.referencePrice),
+          referencePrice: baseline.referencePrice == null ? null : String(baseline.referencePrice),
           effectiveDate: previousDateValue as unknown as Date,
           source: data.source ?? "MANUAL",
           note: "archived-before-update",
@@ -681,8 +631,7 @@ export class AdminMarketPriceService {
           .set({
             minPrice: String(baseline.minPrice),
             maxPrice: String(baseline.maxPrice),
-            referencePrice:
-              baseline.referencePrice == null ? null : String(baseline.referencePrice),
+            referencePrice: baseline.referencePrice == null ? null : String(baseline.referencePrice),
             note: older.note ?? "restored-baseline-before-update",
           })
           .where(eq(marketPriceSnapshots.id, older.id));
@@ -694,16 +643,13 @@ export class AdminMarketPriceService {
 
       if (priceChanged) {
         // Prefer an older same-day duplicate as baseline when present (pre-collapse).
-        const sameDayBaseline =
-          sameDayRows.find((row) => !pricesEqual(row, incoming)) ?? existing;
+        const sameDayBaseline = sameDayRows.find((row) => !pricesEqual(row, incoming)) ?? existing;
         await ensureBaseline(sameDayBaseline);
       }
 
       if (sameDayRows.length > 1) {
         const duplicateIds = sameDayRows.slice(1).map((row) => row.id);
-        await this.db.instance
-          .delete(marketPriceSnapshots)
-          .where(inArray(marketPriceSnapshots.id, duplicateIds));
+        await this.db.instance.delete(marketPriceSnapshots).where(inArray(marketPriceSnapshots.id, duplicateIds));
       }
 
       await this.db.instance
@@ -744,9 +690,7 @@ export class AdminMarketPriceService {
     const [row] = await this.db.instance
       .select()
       .from(marketPriceSnapshots)
-      .where(
-        and(scopeWhere, sql`DATE(${marketPriceSnapshots.effectiveDate}) = ${effectiveDateValue}`),
-      )
+      .where(and(scopeWhere, sql`DATE(${marketPriceSnapshots.effectiveDate}) = ${effectiveDateValue}`))
       .orderBy(desc(marketPriceSnapshots.id))
       .limit(1);
 
@@ -754,11 +698,7 @@ export class AdminMarketPriceService {
   }
 
   async updateSnapshot(id: number, data: AdminMarketPriceSnapshotUpdateType) {
-    const [current] = await this.db.instance
-      .select()
-      .from(marketPriceSnapshots)
-      .where(eq(marketPriceSnapshots.id, id))
-      .limit(1);
+    const [current] = await this.db.instance.select().from(marketPriceSnapshots).where(eq(marketPriceSnapshots.id, id)).limit(1);
 
     if (!current) throw createError(Errors.NotFound);
 
@@ -780,11 +720,7 @@ export class AdminMarketPriceService {
       await this.db.instance.update(marketPriceSnapshots).set(payload).where(eq(marketPriceSnapshots.id, id));
     }
 
-    const [row] = await this.db.instance
-      .select()
-      .from(marketPriceSnapshots)
-      .where(eq(marketPriceSnapshots.id, id))
-      .limit(1);
+    const [row] = await this.db.instance.select().from(marketPriceSnapshots).where(eq(marketPriceSnapshots.id, id)).limit(1);
 
     return row!;
   }

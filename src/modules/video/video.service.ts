@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 
-import { and, count, desc, eq, inArray, isNotNull, isNull, like, lt, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, like, lt, lte, or, sql } from "drizzle-orm";
 
 import { videos } from "@/config";
 import { AppError } from "@/core";
@@ -484,6 +484,7 @@ export class VideoService {
 
   async getFeedByPublicId(publicId: string) {
     const generalChannelId = resolveArvanVodChannelId("general");
+    const now = new Date();
 
     const [row] = await this.db.instance
       .select()
@@ -494,6 +495,7 @@ export class VideoService {
           eq(videos.status, "ready"),
           eq(videos.entityType, "NONE"),
           isNotNull(videos.publishedAt),
+          lte(videos.publishedAt, now),
           isNull(videos.deletedAt),
           generalChannelId ? eq(videos.arvanChannelId, generalChannelId) : undefined,
         ),
@@ -583,8 +585,13 @@ export class VideoService {
       if (data.title !== undefined) payload.title = data.title;
       if (data.description !== undefined) payload.description = data.description;
 
-      if (data.published !== undefined) {
-        payload.publishedAt = data.published ? (row.publishedAt ?? new Date()) : null;
+      if (data.published === false) {
+        payload.publishedAt = null;
+      } else if (data.publishedAt !== undefined) {
+        // Explicit time (including null) wins; future = scheduled until that moment.
+        payload.publishedAt = data.publishedAt;
+      } else if (data.published === true) {
+        payload.publishedAt = row.publishedAt ?? new Date();
       }
 
       if (Object.keys(payload).length > 1) {
@@ -612,6 +619,7 @@ export class VideoService {
     return this.list({
       ...query,
       arvanChannelId: generalChannelId || undefined,
+      adminQueueOrder: true,
     });
   }
 
@@ -620,28 +628,62 @@ export class VideoService {
       userId?: number;
       arvanChannelId?: string;
       feedOnly?: boolean;
+      /** Admin: scheduled → drafts → published. */
+      adminQueueOrder?: boolean;
     },
   ) {
-    const { page, limit, status, userId, arvanChannelId, feedOnly, tag, tags, search, publishState } = query;
+    const { page, limit, status, userId, arvanChannelId, feedOnly, tag, tags, search, publishState, adminQueueOrder } =
+      query;
     const tagSlugs = tags ?? (tag ? [tag] : undefined);
+    const now = new Date();
     const where = and(
       isNull(videos.deletedAt),
       userId ? eq(videos.userId, userId) : undefined,
       status ? eq(videos.status, status) : undefined,
       arvanChannelId ? eq(videos.arvanChannelId, arvanChannelId) : undefined,
-      feedOnly ? and(eq(videos.entityType, "NONE"), isNotNull(videos.publishedAt)) : undefined,
+      feedOnly
+        ? and(eq(videos.entityType, "NONE"), isNotNull(videos.publishedAt), lte(videos.publishedAt, now))
+        : undefined,
       publishState === "draft" ? and(eq(videos.entityType, "NONE"), isNull(videos.publishedAt)) : undefined,
-      publishState === "published" ? and(eq(videos.entityType, "NONE"), isNotNull(videos.publishedAt)) : undefined,
+      publishState === "scheduled"
+        ? and(eq(videos.entityType, "NONE"), isNotNull(videos.publishedAt), gt(videos.publishedAt, now))
+        : undefined,
+      publishState === "published"
+        ? and(eq(videos.entityType, "NONE"), isNotNull(videos.publishedAt), lte(videos.publishedAt, now))
+        : undefined,
       tagServiceInstance.videoTagsFilter(tagSlugs),
       search?.trim() ? or(like(videos.title, `%${search.trim()}%`), like(videos.description, `%${search.trim()}%`)) : undefined,
     );
+
+    const orderBy = adminQueueOrder
+      ? [
+          // 0 = scheduled, 1 = library draft, 2 = live published
+          asc(sql`(CASE
+            WHEN ${videos.publishedAt} IS NOT NULL AND ${videos.publishedAt} > ${now} THEN 0
+            WHEN ${videos.publishedAt} IS NULL THEN 1
+            ELSE 2
+          END)`),
+          asc(sql`(CASE
+            WHEN ${videos.publishedAt} IS NOT NULL AND ${videos.publishedAt} > ${now} THEN ${videos.publishedAt}
+            ELSE NULL
+          END)`),
+          desc(sql`(CASE WHEN ${videos.publishedAt} IS NULL THEN ${videos.createdAt} ELSE NULL END)`),
+          desc(sql`(CASE
+            WHEN ${videos.publishedAt} IS NOT NULL AND ${videos.publishedAt} <= ${now} THEN ${videos.publishedAt}
+            ELSE NULL
+          END)`),
+          desc(videos.id),
+        ]
+      : feedOnly
+        ? [desc(videos.publishedAt), desc(videos.id)]
+        : [desc(videos.publishedAt), desc(videos.createdAt), desc(videos.id)];
 
     const [rows, [{ total }]] = await Promise.all([
       this.db.instance
         .select()
         .from(videos)
         .where(where)
-        .orderBy(desc(videos.publishedAt), desc(videos.createdAt), desc(videos.id))
+        .orderBy(...orderBy)
         .limit(limit)
         .offset(page * limit),
       this.db.instance.select({ total: count() }).from(videos).where(where),
