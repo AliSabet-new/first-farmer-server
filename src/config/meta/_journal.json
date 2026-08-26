@@ -407,6 +407,13 @@
       "when": 1784554000000,
       "tag": "0057_hybrid_wallet",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "5",
+      "when": 1784555000000,
+      "tag": "0058_supply_marketplace_foundation",
+      "breakpoints": true
     }
   ]
 }

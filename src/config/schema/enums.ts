@@ -124,7 +124,16 @@ export type WalletHoldReason = (typeof WALLET_HOLD_REASONS)[number];
 export const WALLET_HOLD_STATUSES = ["ACTIVE", "RELEASED", "FORFEITED"] as const;
 export type WalletHoldStatus = (typeof WALLET_HOLD_STATUSES)[number];
 export const GATEWAY_PROVIDERS = ["SEP"] as const;
-export const GATEWAY_PAYMENT_PURPOSES = ["WALLET_TOPUP", "LISTING_PROMOTION"] as const;
+export const GATEWAY_PAYMENT_PURPOSES = [
+  "WALLET_TOPUP",
+  "LISTING_PROMOTION",
+  "SUPPLY_REQUEST_PROMOTION",
+  "SUPPLIER_RFP_PACK",
+  "SUPPLY_ACCEPT_FEE",
+  "SUPPLY_CONTRACT_DEPOSIT",
+  "SUPPLY_FINAL_PAYMENT",
+  "TRUST_FEATURED_FEE",
+] as const;
 export const GATEWAY_PAYMENT_STATUSES = ["PENDING", "PAID", "FAILED", "CANCELLED", "EXPIRED"] as const;
 export const GATEWAY_FULFILLMENT_STATUSES = ["PENDING", "COMPLETED", "FAILED", "SKIPPED"] as const;
 export type GatewayPaymentPurpose = (typeof GATEWAY_PAYMENT_PURPOSES)[number];
@@ -227,7 +236,35 @@ export const SUPPLY_VISIBILITIES = ["OPEN", "DIRECT"] as const;
 export const SUPPLY_REQUEST_KINDS = ["RFP", "PRICE_INQUIRY"] as const;
 export const SUPPLY_REQUEST_STATUSES = ["PENDING_ADMIN", "OPEN", "ORDERED", "CLOSED", "CANCELLED", "EXPIRED"] as const;
 export const SUPPLY_BID_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"] as const;
-export const SUPPLY_ORDER_STATUSES = ["ACCEPTED", "COMPLETED", "CANCELLED"] as const;
+/** Contract lifecycle — ACCEPTED remains Phase 0 synonym of contact-only active. */
+export const SUPPLY_ORDER_STATUSES = [
+  "ACCEPTED",
+  "PENDING_PAYMENT",
+  "ACTIVE",
+  "AWAITING_DELIVERY",
+  "INSPECTION_PENDING",
+  "INSPECTION_FAILED",
+  "AWAITING_FINAL_PAYMENT",
+  "PAYOUT_PENDING",
+  "COMPLETED",
+  "DISPUTED",
+  "CANCELLED",
+  "PENALIZED",
+] as const;
+export const SUPPLY_CONTRACT_MODES = ["CONTACT_ONLY", "ESCROW"] as const;
+export type SupplyContractMode = (typeof SUPPLY_CONTRACT_MODES)[number];
+export const SUPPLY_PROMOTION_TIERS = ["NORMAL", "QUICK", "PINNED"] as const;
+export type SupplyPromotionTier = (typeof SUPPLY_PROMOTION_TIERS)[number];
+export const SUPPLY_PENALTY_BENEFICIARIES = ["BUYER", "PLATFORM", "SPLIT"] as const;
+export type SupplyPenaltyBeneficiary = (typeof SUPPLY_PENALTY_BENEFICIARIES)[number];
+export const SUPPLY_RFP_CREDIT_REASONS = [
+  "PACK_PURCHASE",
+  "FREE_QUOTA",
+  "VIEW_CONSUME",
+  "ADMIN",
+  "REFUND",
+] as const;
+export type SupplyRfpCreditReason = (typeof SUPPLY_RFP_CREDIT_REASONS)[number];
 export const SUPPLY_DELIVERY_MODES = ["FLEXIBLE", "URGENT", "WITHIN_WEEK", "WITHIN_MONTH", "EXACT_DATE"] as const;
 export const SUPPLY_PRICE_PREFERENCES = ["HAS_PRICE", "NEGOTIABLE", "AWAITING_SUPPLIER"] as const;
 

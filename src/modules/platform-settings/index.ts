@@ -4,4 +4,5 @@ export {
   filterActiveLandingBanners,
   type ListingExpirySettings,
   type PlatformSettingKey,
+  type SupplyMarketplaceSettings,
 } from "@modules/platform-settings/platform-settings.registry";

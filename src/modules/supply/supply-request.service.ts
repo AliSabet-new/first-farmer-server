@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql
 
 import {
   businessProfiles,
+  cities,
   inputsBusinessProfiles,
   inputsSupplyBids,
   inputsSupplyBidMedia,
@@ -35,6 +36,19 @@ import {
   resolveRequestDeadline,
 } from "@modules/supply/supply.utils";
 import {
+  addDays,
+  compareInboxRequests,
+  computeContractAmounts,
+  computeWaveOpensAt,
+  isSupplierInboxMatch,
+  resolveMaxBidsForRequest,
+  type RequestMatchRow,
+  type SupplierMatchProfile,
+} from "@modules/supply/supply-matching.utils";
+import { supplyRfpCreditsServiceInstance } from "@modules/supply/supply-rfp-credits.service";
+import { supplyContractServiceInstance } from "@modules/supply/supply-contract.service";
+import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import {
   computeRemainingSupplyQuantity,
   fetchAcceptedSupplyQuantitiesByRequestId,
   getAcceptedSupplyQuantity,
@@ -47,6 +61,7 @@ import type {
   CreateSupplyRequestSchemaType,
   PatchSupplyOrderSchemaType,
   SupplyMineQuerySchemaType,
+  SupplyOrdersMineQuerySchemaType,
   UpdateSupplyBidSchemaType,
 } from "@modules/supply/supply-request.dto";
 
@@ -150,6 +165,7 @@ export class SupplyRequestService {
         budgetPrice: data.budgetPrice != null ? toDecimalString(data.budgetPrice) : null,
         deadlineAt,
         expiresAt: deadlineAt,
+        activityCategories: data.activityCategories ?? [],
         status: isOpen ? "PENDING_ADMIN" : "OPEN",
         approvalStatus: isOpen ? "PENDING" : "APPROVED",
         ownerUnread: !isOpen,
@@ -259,7 +275,28 @@ export class SupplyRequestService {
   async listInbox(userId: number, kind: BusinessKind, query: SupplyMineQuerySchemaType) {
     const parent = await businessServiceInstance.findParentByOwner(userId);
     if (!parent) throw new AppError("کسب‌وکاری ثبت نشده است.", 404);
-    await businessServiceInstance.requireActiveChild(kind, parent.id);
+    const child = await businessServiceInstance.findChild(kind, parent.id);
+    if (!child || child.status !== "ACTIVE") {
+      throw new AppError(
+        kind === "PRODUCT" ? "این کسب‌وکار تامین‌کننده محصول فعال نیست." : "این کسب‌وکار تامین‌کننده نهاده فعال نیست.",
+        403,
+      );
+    }
+
+    const [business] = await this.db.instance
+      .select({ trustLevel: businessProfiles.trustLevel })
+      .from(businessProfiles)
+      .where(eq(businessProfiles.id, parent.id))
+      .limit(1);
+
+    const supplier: SupplierMatchProfile = {
+      businessId: parent.id,
+      trustLevel: business?.trustLevel ?? 1,
+      activityCategories: child.activityCategories ?? [],
+      coverageProvinceIds: child.coverageProvinceIds ?? [],
+      coverageNationwide: child.coverageNationwide,
+      coverageExport: child.coverageExport,
+    };
 
     const t = tables(kind);
     const { page, limit, status } = query;
@@ -274,18 +311,36 @@ export class SupplyRequestService {
       status ? eq(t.requests.status, status) : undefined,
     );
 
-    const [rows, [{ total }]] = await Promise.all([
-      this.db.instance.select().from(t.requests).where(where).orderBy(desc(t.requests.createdAt)).limit(limit).offset(page * limit),
-      this.db.instance.select({ total: count() }).from(t.requests).where(where),
-    ]);
+    const rows = await this.db.instance
+      .select()
+      .from(t.requests)
+      .where(where)
+      .orderBy(desc(t.requests.createdAt));
+
     const syncedInquiries = await this.syncAnsweredPriceInquiries(kind, rows);
     const synced = await this.syncRequestLifecycle(kind, syncedInquiries);
-    const withCounts = await this.withProposalCounts(kind, synced);
+
+    const cityIds = [...new Set(synced.map((row) => row.cityId).filter((id): id is number => id != null))];
+    const cityProvinceById = await this.loadCityProvinceMap(cityIds);
+    const now = new Date();
+
+    const matched = synced
+      .filter((row) => isSupplierInboxMatch(row as RequestMatchRow, supplier, cityProvinceById, now))
+      .sort((a, b) => compareInboxRequests(a as RequestMatchRow, b as RequestMatchRow, now));
+
+    const total = matched.length;
+    const paged = matched.slice(page * limit, page * limit + limit);
+    const withCounts = await this.withProposalCounts(kind, paged);
     const withFulfillment = await this.withFulfillmentQuantities(kind, withCounts);
     const enriched = await this.enrichRequestRows(kind, withFulfillment);
+
+    const settings = await platformSettingsServiceInstance.get("supply_marketplace");
+    const quota = await supplyRfpCreditsServiceInstance.getQuotaSummary(supplier.businessId, supplier.trustLevel, settings);
+
     return {
       data: enriched.map((row) => ({ ...row, supplierUnread: row.ownerUnread })),
       pagination: buildPagePagination(page, limit, total),
+      quota,
     };
   }
 
@@ -306,6 +361,41 @@ export class SupplyRequestService {
     const isRequester = request.requesterUserId === userId;
     const isOwner = parent != null && (request.targetBusinessId === parent.id || request.visibility === "OPEN");
     if (!isRequester && !isOwner) throw new AppError(...ErrorDefinitions.Http.Forbidden);
+
+    if (isOwner && !isRequester && request.visibility === "OPEN" && parent != null) {
+      const child = await businessServiceInstance.findChild(kind, parent.id);
+      if (!child) throw new AppError(...ErrorDefinitions.Http.Forbidden);
+
+      const [business] = await this.db.instance
+        .select({ trustLevel: businessProfiles.trustLevel })
+        .from(businessProfiles)
+        .where(eq(businessProfiles.id, parent.id))
+        .limit(1);
+
+      const supplier: SupplierMatchProfile = {
+        businessId: parent.id,
+        trustLevel: business?.trustLevel ?? 1,
+        activityCategories: child.activityCategories ?? [],
+        coverageProvinceIds: child.coverageProvinceIds ?? [],
+        coverageNationwide: child.coverageNationwide,
+        coverageExport: child.coverageExport,
+      };
+      const cityProvinceById = await this.loadCityProvinceMap(
+        request.cityId != null ? [request.cityId] : [],
+      );
+      if (!isSupplierInboxMatch(request as RequestMatchRow, supplier, cityProvinceById)) {
+        throw new AppError(...ErrorDefinitions.Http.Forbidden);
+      }
+
+      const settings = await platformSettingsServiceInstance.get("supply_marketplace");
+      await supplyRfpCreditsServiceInstance.assertCanViewOpenRequest(
+        parent.id,
+        kind,
+        id,
+        supplier.trustLevel,
+        settings,
+      );
+    }
 
     if (request.requestKind === "PRICE_INQUIRY") {
       if (isRequester && request.requesterDeletedAt) {
@@ -462,6 +552,28 @@ export class SupplyRequestService {
       assertBidUnit(request.unit, bidUnit);
     }
 
+    if (request.visibility === "OPEN" && request.requestKind !== "PRICE_INQUIRY") {
+      const [business] = await this.db.instance
+        .select({ trustLevel: businessProfiles.trustLevel })
+        .from(businessProfiles)
+        .where(eq(businessProfiles.id, parent.id))
+        .limit(1);
+      const supplier: SupplierMatchProfile = {
+        businessId: parent.id,
+        trustLevel: business?.trustLevel ?? 1,
+        activityCategories: child.activityCategories ?? [],
+        coverageProvinceIds: child.coverageProvinceIds ?? [],
+        coverageNationwide: child.coverageNationwide,
+        coverageExport: child.coverageExport,
+      };
+      const cityProvinceById = await this.loadCityProvinceMap(
+        request.cityId != null ? [request.cityId] : [],
+      );
+      if (!isSupplierInboxMatch(request as RequestMatchRow, supplier, cityProvinceById)) {
+        throw new AppError("این درخواست در محدوده فعالیت شما نیست.", 403);
+      }
+    }
+
     if (data.listingId != null) {
       const listing = await this.requireActiveListing(kind, data.listingId);
       if (listing.businessId !== parent.id) throw new AppError("این محصول متعلق به کسب‌وکار شما نیست.", 400);
@@ -483,6 +595,25 @@ export class SupplyRequestService {
       throw new AppError("حداکثر ۵ تصویر برای پیشنهاد مجاز است.", 400);
     }
 
+    const settings = await platformSettingsServiceInstance.get("supply_marketplace");
+    if (settings.bidLimits.enforceBidCaps && request.requestKind !== "PRICE_INQUIRY") {
+      const maxBids = resolveMaxBidsForRequest(request, settings);
+      if (maxBids != null) {
+        const [{ pending }] = await this.db.instance
+          .select({ pending: count() })
+          .from(t.bids)
+          .where(
+            and(eq(t.bids.requestId, requestId), eq(t.bids.status, "PENDING"), isNull(t.bids.deletedAt)),
+          );
+        if (Number(pending) >= maxBids) {
+          throw new AppError("ظرفیت پیشنهاد برای این درخواست تکمیل شده است.", 409);
+        }
+      }
+    }
+
+    const depositAmount =
+      data.depositAmount != null && data.depositAmount > 0 ? toDecimalString(data.depositAmount) : null;
+
     try {
       const [inserted] = await this.db.instance
         .insert(t.bids)
@@ -495,6 +626,7 @@ export class SupplyRequestService {
           availableQty: data.availableQty != null ? toDecimalString(data.availableQty) : null,
           deliveryDays: data.deliveryDays ?? null,
           listingId: data.listingId ?? null,
+          depositAmount,
           status: "PENDING",
         })
         .$returningId();
@@ -521,7 +653,10 @@ export class SupplyRequestService {
       } else {
         await this.db.instance
           .update(t.requests)
-          .set({ requesterUnread: true })
+          .set({
+            requesterUnread: true,
+            bidCount: sql`${t.requests.bidCount} + 1`,
+          })
           .where(eq(t.requests.id, requestId));
         await notificationServiceInstance.createForUser(request.requesterUserId, {
           type: t.notifyBid,
@@ -580,6 +715,12 @@ export class SupplyRequestService {
       availableQty: data.availableQty !== undefined ? toDecimalString(data.availableQty) : undefined,
       deliveryDays: data.deliveryDays,
       listingId: data.listingId,
+      depositAmount:
+        data.depositAmount !== undefined
+          ? data.depositAmount != null && data.depositAmount > 0
+            ? toDecimalString(data.depositAmount)
+            : null
+          : undefined,
     });
     if (data.unit !== undefined && request.requestKind !== "PRICE_INQUIRY") {
       assertBidUnit(request.unit, data.unit);
@@ -605,7 +746,14 @@ export class SupplyRequestService {
     const [request] = await this.db.instance.select().from(t.requests).where(eq(t.requests.id, bid.requestId)).limit(1);
     if (!request || request.status !== "OPEN") throw new AppError("این درخواست دیگر باز نیست.", 409);
 
-    await this.db.instance.update(t.bids).set({ status: "WITHDRAWN" }).where(eq(t.bids.id, bidId));
+    await this.db.instance
+      .update(t.bids)
+      .set({ status: "WITHDRAWN" })
+      .where(eq(t.bids.id, bidId));
+    await this.db.instance
+      .update(t.requests)
+      .set({ bidCount: sql`GREATEST(0, ${t.requests.bidCount} - 1)` })
+      .where(eq(t.requests.id, bid.requestId));
     return { id: bidId, withdrawn: true };
   }
 
@@ -682,6 +830,24 @@ export class SupplyRequestService {
           );
       }
 
+      const settings = await platformSettingsServiceInstance.get("supply_marketplace");
+      const mode = await supplyContractServiceInstance.resolveContractMode(
+        kind,
+        { requestKind: request.requestKind, bid },
+        settings,
+        tx,
+      );
+      const contractAmounts = computeContractAmounts({
+        agreedPrice: bid.price,
+        quantity: qtyString,
+        depositAmount: bid.depositAmount,
+      });
+      const acceptFee = supplyContractServiceInstance.computeAcceptFee(contractAmounts.contractTotal, settings);
+      const acceptedAt = new Date();
+      const deliveryDueAt =
+        bid.deliveryDays != null && bid.deliveryDays > 0 ? addDays(acceptedAt, bid.deliveryDays) : null;
+      const orderStatus = mode === "ESCROW" ? ("PENDING_PAYMENT" as const) : ("ACCEPTED" as const);
+
       const [orderInserted] = await tx
         .insert(t.orders)
         .values({
@@ -692,7 +858,16 @@ export class SupplyRequestService {
           agreedPrice: bid.price,
           quantity: qtyString,
           unit: bid.unit ?? request.unit,
-          status: "ACCEPTED",
+          mode,
+          status: orderStatus,
+          platformFeeAmount: toDecimalString(acceptFee) ?? "0",
+          depositAmount: toDecimalString(contractAmounts.depositAmount) ?? "0",
+          contractTotal:
+            contractAmounts.contractTotal > 0 ? toDecimalString(contractAmounts.contractTotal) : null,
+          finalDueAmount:
+            contractAmounts.finalDueAmount != null ? toDecimalString(contractAmounts.finalDueAmount) : null,
+          deliveryDueAt,
+          acceptedAt,
         })
         .$returningId();
 
@@ -702,6 +877,19 @@ export class SupplyRequestService {
         orderId: orderInserted.id,
         remainingQuantity: nextRemaining,
         fulfilled,
+        mode,
+        orderStatus,
+        paymentRequired: mode === "ESCROW",
+        amounts:
+          mode === "ESCROW"
+            ? {
+                acceptFee,
+                depositAmount: contractAmounts.depositAmount,
+                initialDue: acceptFee + contractAmounts.depositAmount,
+                contractTotal: contractAmounts.contractTotal,
+                finalDue: contractAmounts.finalDueAmount,
+              }
+            : null,
       };
     });
 
@@ -734,6 +922,11 @@ export class SupplyRequestService {
       proposalId: bidId,
       remainingQuantity: result.remainingQuantity,
       fulfilled: result.fulfilled,
+      mode: result.mode,
+      status: result.orderStatus,
+      conversationReady: result.mode === "CONTACT_ONLY",
+      paymentRequired: result.paymentRequired,
+      amounts: result.amounts,
     };
   }
 
@@ -749,11 +942,201 @@ export class SupplyRequestService {
     const parent = await businessServiceInstance.findParentByOwner(userId);
     const isParty = order.requesterUserId === userId || parent?.id === order.businessId;
     if (!isParty) throw new AppError(...ErrorDefinitions.Http.Forbidden);
-    if (order.status !== "ACCEPTED") throw new AppError("این سفارش قابل تغییر نیست.", 409);
 
-    await this.db.instance.update(t.orders).set({ status: data.status }).where(eq(t.orders.id, orderId));
+    const now = new Date();
+    const mode = order.mode ?? "CONTACT_ONLY";
+    const contactOpen = order.status === "ACCEPTED" || order.status === "ACTIVE";
+    const held = Number(order.amountHeld ?? 0);
+    const paid = Number(order.amountPaidByBuyer ?? 0);
+
+    if (data.status === "CANCELLED") {
+      if (mode === "CONTACT_ONLY") {
+        if (!contactOpen) {
+          throw new AppError("این قرارداد قابل لغو نیست.", 409);
+        }
+      } else {
+        // Escrow: self-serve cancel only before any money moves (Phase 3 for forfeits).
+        if (order.status !== "PENDING_PAYMENT") {
+          throw new AppError(
+            "پس از پرداخت، لغو خودکار ممکن نیست. با پشتیبانی تماس بگیرید.",
+            409,
+          );
+        }
+        if (held > 0 || paid > 0) {
+          throw new AppError(
+            "برای این قرارداد وجهی ثبت شده؛ لغو از این مسیر ممکن نیست.",
+            409,
+          );
+        }
+      }
+
+      await this.db.instance
+        .update(t.orders)
+        .set({
+          status: "CANCELLED",
+          cancelledAt: now,
+          cancelReason: data.cancelReason?.trim() || null,
+        })
+        .where(eq(t.orders.id, orderId));
+    } else {
+      // COMPLETED — contact-only soft complete only (escrow settles in Phase 3).
+      if (mode !== "CONTACT_ONLY") {
+        throw new AppError("اتمام قرارداد پرداخت امن از این مسیر ممکن نیست.", 409);
+      }
+      if (!contactOpen) {
+        throw new AppError("این قرارداد قابل تکمیل نیست.", 409);
+      }
+
+      await this.db.instance
+        .update(t.orders)
+        .set({
+          status: "COMPLETED",
+          completedAt: now,
+        })
+        .where(eq(t.orders.id, orderId));
+    }
+
     const [updated] = await this.db.instance.select().from(t.orders).where(eq(t.orders.id, orderId)).limit(1);
+
+    const [requestRow] = await this.db.instance
+      .select({ title: t.requests.title })
+      .from(t.requests)
+      .where(eq(t.requests.id, order.requestId))
+      .limit(1);
+    const requestTitle = requestRow?.title?.trim() || `قرارداد #${orderId}`;
+
+    const actedByBuyer = order.requesterUserId === userId;
+    const [supplier] = await this.db.instance
+      .select({ ownerUserId: businessProfiles.ownerUserId })
+      .from(businessProfiles)
+      .where(eq(businessProfiles.id, order.businessId))
+      .limit(1);
+
+    if (data.status === "CANCELLED") {
+      if (actedByBuyer && supplier?.ownerUserId && supplier.ownerUserId !== userId) {
+        await notificationServiceInstance.createForUser(supplier.ownerUserId, {
+          type: t.notifyOrder,
+          title: "لغو قرارداد توسط خریدار",
+          message: requestTitle,
+          actionUrl: `/profile/orders/${orderId}?role=supplier&stack=${kind}`,
+          metadata: { requestId: order.requestId, orderId, kind, status: "CANCELLED" },
+        });
+      } else if (!actedByBuyer && order.requesterUserId !== userId) {
+        await notificationServiceInstance.createForUser(order.requesterUserId, {
+          type: t.notifyOrder,
+          title: "لغو قرارداد توسط تأمین‌کننده",
+          message: requestTitle,
+          actionUrl: `/profile/orders/${orderId}?role=buyer&stack=${kind}`,
+          metadata: { requestId: order.requestId, orderId, kind, status: "CANCELLED" },
+        });
+      }
+    } else if (data.status === "COMPLETED") {
+      if (actedByBuyer && supplier?.ownerUserId && supplier.ownerUserId !== userId) {
+        await notificationServiceInstance.createForUser(supplier.ownerUserId, {
+          type: t.notifyOrder,
+          title: "تکمیل قرارداد",
+          message: requestTitle,
+          actionUrl: `/profile/orders/${orderId}?role=supplier&stack=${kind}`,
+          metadata: { requestId: order.requestId, orderId, kind, status: "COMPLETED" },
+        });
+      } else if (!actedByBuyer && order.requesterUserId !== userId) {
+        await notificationServiceInstance.createForUser(order.requesterUserId, {
+          type: t.notifyOrder,
+          title: "تکمیل قرارداد",
+          message: requestTitle,
+          actionUrl: `/profile/orders/${orderId}?role=buyer&stack=${kind}`,
+          metadata: { requestId: order.requestId, orderId, kind, status: "COMPLETED" },
+        });
+      }
+    }
+
     return updated;
+  }
+
+  async listMyOrders(userId: number, kind: BusinessKind, query: SupplyOrdersMineQuerySchemaType) {
+    const t = tables(kind);
+    const { page, limit, role } = query;
+
+    let where;
+    if (role === "supplier") {
+      const parent = await businessServiceInstance.findParentByOwner(userId);
+      if (!parent) {
+        return { data: [], pagination: buildPagePagination(page, limit, 0) };
+      }
+      where = and(eq(t.orders.businessId, parent.id), isNull(t.orders.deletedAt));
+    } else {
+      where = and(eq(t.orders.requesterUserId, userId), isNull(t.orders.deletedAt));
+    }
+
+    const [rows, [{ total }]] = await Promise.all([
+      this.db.instance
+        .select({
+          id: t.orders.id,
+          requestId: t.orders.requestId,
+          bidId: t.orders.bidId,
+          businessId: t.orders.businessId,
+          requesterUserId: t.orders.requesterUserId,
+          agreedPrice: t.orders.agreedPrice,
+          quantity: t.orders.quantity,
+          unit: t.orders.unit,
+          mode: t.orders.mode,
+          status: t.orders.status,
+          depositAmount: t.orders.depositAmount,
+          contractTotal: t.orders.contractTotal,
+          finalDueAmount: t.orders.finalDueAmount,
+          platformFeeAmount: t.orders.platformFeeAmount,
+          amountPaidByBuyer: t.orders.amountPaidByBuyer,
+          amountHeld: t.orders.amountHeld,
+          createdAt: t.orders.createdAt,
+          updatedAt: t.orders.updatedAt,
+          requestTitle: t.requests.title,
+          businessName: businessProfiles.name,
+          businessSlug: businessProfiles.slug,
+          businessContactPhone: businessProfiles.contactPhone,
+        })
+        .from(t.orders)
+        .innerJoin(t.requests, eq(t.requests.id, t.orders.requestId))
+        .innerJoin(businessProfiles, eq(businessProfiles.id, t.orders.businessId))
+        .where(where)
+        .orderBy(desc(t.orders.createdAt))
+        .limit(limit)
+        .offset(page * limit),
+      this.db.instance.select({ total: count() }).from(t.orders).where(where),
+    ]);
+
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        requestId: row.requestId,
+        bidId: row.bidId,
+        proposalId: row.bidId,
+        businessId: row.businessId,
+        requesterUserId: row.requesterUserId,
+        agreedPrice: row.agreedPrice,
+        quantity: row.quantity,
+        unit: row.unit,
+        mode: row.mode,
+        status: row.status,
+        depositAmount: row.depositAmount,
+        contractTotal: row.contractTotal,
+        finalDueAmount: row.finalDueAmount,
+        platformFeeAmount: row.platformFeeAmount,
+        amountPaidByBuyer: row.amountPaidByBuyer,
+        amountHeld: row.amountHeld,
+        requestTitle: row.requestTitle,
+        business: {
+          id: row.businessId,
+          name: row.businessName,
+          slug: row.businessSlug ?? undefined,
+          contactPhone: row.businessContactPhone,
+        },
+        role: role === "supplier" ? ("SUPPLIER" as const) : ("BUYER" as const),
+        businessKind: kind,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      })),
+      pagination: buildPagePagination(page, limit, total),
+    };
   }
 
   async adminList(kind: BusinessKind, query: AdminSupplyRequestListQuerySchemaType) {
@@ -794,23 +1177,29 @@ export class SupplyRequestService {
       return { id, rejected: true };
     }
 
+    const settings = await platformSettingsServiceInstance.get("supply_marketplace");
+    const approvedAt = new Date();
+    const waves = computeWaveOpensAt(approvedAt, settings.waves);
     await this.db.instance
       .update(t.requests)
-      .set({ status: "OPEN", approvalStatus: "APPROVED", ownerUnread: true })
+      .set({
+        status: "OPEN",
+        approvalStatus: "APPROVED",
+        ownerUnread: true,
+        waveGoldOpensAt: waves.gold,
+        waveGreenOpensAt: waves.green,
+        waveBaseOpensAt: waves.base,
+      })
       .where(eq(t.requests.id, id));
 
-    const owners = await this.activeChildOwnerIds(kind);
-    await Promise.all(
-      owners.map((ownerUserId) =>
-        notificationServiceInstance.createForUser(ownerUserId, {
-          type: t.notifyRequest,
-          title: "درخواست تامین باز",
-          message: row.title,
-          actionUrl: "/profile/business",
-          metadata: { requestId: id, kind },
-        }),
-      ),
-    );
+    const [approvedRow] = await this.db.instance.select().from(t.requests).where(eq(t.requests.id, id)).limit(1);
+    if (approvedRow) {
+      await this.notifyMatchedSuppliersForRequest(
+        kind,
+        approvedRow as RequestMatchRow & { title?: string },
+        "درخواست تامین باز",
+      );
+    }
 
     return { id, approved: true };
   }
@@ -1295,6 +1684,75 @@ export class SupplyRequestService {
       .innerJoin(child, eq(child.businessId, businessProfiles.id))
       .where(and(eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt), eq(child.status, "ACTIVE")));
     return [...new Set(rows.map((r) => r.ownerUserId))];
+  }
+
+  private async loadCityProvinceMap(cityIds: number[]) {
+    const map = new Map<number, number>();
+    if (cityIds.length === 0) return map;
+    const rows = await this.db.instance
+      .select({ id: cities.id, provinceId: cities.provinceId })
+      .from(cities)
+      .where(inArray(cities.id, cityIds));
+    for (const row of rows) {
+      map.set(row.id, row.provinceId);
+    }
+    return map;
+  }
+
+  /** Re-notify matched suppliers (admin approve or Quick/Pin upgrade). */
+  async notifyMatchedSuppliersForRequest(
+    kind: BusinessKind,
+    request: RequestMatchRow & { title?: string },
+    title: string,
+  ) {
+    const t = tables(kind);
+    const ownerIds = await this.matchedSupplierOwnerIds(kind, request);
+    await Promise.all(
+      ownerIds.map((ownerUserId) =>
+        notificationServiceInstance.createForUser(ownerUserId, {
+          type: t.notifyRequest,
+          title,
+          message: request.title ?? title,
+          actionUrl: "/profile/business",
+          metadata: { requestId: request.id, kind },
+        }),
+      ),
+    );
+  }
+
+  /** Suppliers whose inbox would include this OPEN request at approval time (gold wave). */
+  private async matchedSupplierOwnerIds(kind: BusinessKind, request: RequestMatchRow, now = new Date()) {
+    const child = kind === "PRODUCT" ? productBusinessProfiles : inputsBusinessProfiles;
+    const cityProvinceById = await this.loadCityProvinceMap(request.cityId != null ? [request.cityId] : []);
+    const rows = await this.db.instance
+      .select({
+        businessId: businessProfiles.id,
+        ownerUserId: businessProfiles.ownerUserId,
+        trustLevel: businessProfiles.trustLevel,
+        activityCategories: child.activityCategories,
+        coverageProvinceIds: child.coverageProvinceIds,
+        coverageNationwide: child.coverageNationwide,
+        coverageExport: child.coverageExport,
+      })
+      .from(businessProfiles)
+      .innerJoin(child, eq(child.businessId, businessProfiles.id))
+      .where(and(eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt), eq(child.status, "ACTIVE")));
+
+    const ownerIds = new Set<number>();
+    for (const row of rows) {
+      const supplier: SupplierMatchProfile = {
+        businessId: row.businessId,
+        trustLevel: row.trustLevel ?? 1,
+        activityCategories: row.activityCategories ?? [],
+        coverageProvinceIds: row.coverageProvinceIds ?? [],
+        coverageNationwide: row.coverageNationwide,
+        coverageExport: row.coverageExport,
+      };
+      if (isSupplierInboxMatch(request, supplier, cityProvinceById, now)) {
+        ownerIds.add(row.ownerUserId);
+      }
+    }
+    return [...ownerIds];
   }
 }
 

@@ -14,6 +14,7 @@ export const PLATFORM_SETTING_KEYS = [
   "landing_media",
   "search_suggestions",
   "user_video_upload",
+  "supply_marketplace",
 ] as const;
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number];
@@ -455,6 +456,123 @@ export const UserVideoUploadSettingsSchema = z.object({
 
 export type UserVideoUploadSettings = z.infer<typeof UserVideoUploadSettingsSchema>;
 
+/**
+ * Supply marketplace knobs. Runtime free-phase defaults:
+ * escrow off, waves delays stored for later, quotas present but unused until matching APIs enforce,
+ * bid caps null = unlimited until mid-traction enable.
+ */
+export const SupplyMarketplaceSettingsSchema = z.object({
+  escrowEnabled: z.coerce.boolean().default(false),
+  waves: z
+    .object({
+      goldDelayHours: z.coerce.number().min(0).max(168).default(0),
+      greenDelayHours: z.coerce.number().min(0).max(168).default(8),
+      baseDelayHours: z.coerce.number().min(0).max(168).default(24),
+    })
+    .default({
+      goldDelayHours: 0,
+      greenDelayHours: 8,
+      baseDelayHours: 24,
+    }),
+  quota: z
+    .object({
+      freeViewsBase: z.coerce.number().int().min(0).max(1000).default(5),
+      freeViewsGreen: z.coerce.number().int().min(0).max(1000).default(15),
+      freeViewsGold: z.coerce.number().int().min(0).max(1000).default(30),
+      enforceQuota: z.coerce.boolean().default(false),
+    })
+    .default({
+      freeViewsBase: 5,
+      freeViewsGreen: 15,
+      freeViewsGold: 30,
+      enforceQuota: false,
+    }),
+  bidLimits: z
+    .object({
+      /** null = unlimited (Phase 0 free). */
+      defaultMaxBidsOpen: z.coerce.number().int().min(1).max(500).nullable().default(null),
+      defaultMaxBidsDirect: z.coerce.number().int().min(1).max(500).nullable().default(null),
+      enforceBidCaps: z.coerce.boolean().default(false),
+      slotPackPlus5FeeToman: z.coerce.number().min(0).default(50_000),
+      slotPackUnlimitedFeeToman: z.coerce.number().min(0).default(150_000),
+      quickBonusSlots: z.coerce.number().int().min(0).max(100).default(5),
+      pinIncludesUnlimitedBids: z.coerce.boolean().default(true),
+    })
+    .default({
+      defaultMaxBidsOpen: null,
+      defaultMaxBidsDirect: null,
+      enforceBidCaps: false,
+      slotPackPlus5FeeToman: 50_000,
+      slotPackUnlimitedFeeToman: 150_000,
+      quickBonusSlots: 5,
+      pinIncludesUnlimitedBids: true,
+    }),
+  requestPromotion: z
+    .object({
+      enabled: z.coerce.boolean().default(false),
+      quickFeeToman: z.coerce.number().min(0).default(80_000),
+      pinFeeToman: z.coerce.number().min(0).default(150_000),
+      quickDurationHours: z.coerce.number().min(1).max(720).default(48),
+      pinDurationHours: z.coerce.number().min(1).max(720).default(72),
+      maxQuickPerBuyerPerWeek: z.coerce.number().int().min(0).max(50).default(3),
+    })
+    .default({
+      enabled: false,
+      quickFeeToman: 80_000,
+      pinFeeToman: 150_000,
+      quickDurationHours: 48,
+      pinDurationHours: 72,
+      maxQuickPerBuyerPerWeek: 3,
+    }),
+  fees: z
+    .object({
+      acceptFeeToman: z.coerce.number().min(0).default(0),
+      acceptFeePercent: z.coerce.number().min(0).max(100).default(0),
+    })
+    .default({
+      acceptFeeToman: 0,
+      acceptFeePercent: 0,
+    }),
+  collateral: z
+    .object({
+      minVerifiedToman: z.coerce.number().min(0).default(2_000_000),
+      minFeaturedToman: z.coerce.number().min(0).default(5_000_000),
+    })
+    .default({
+      minVerifiedToman: 2_000_000,
+      minFeaturedToman: 5_000_000,
+    }),
+  penalty: z
+    .object({
+      strikesBeforeBan: z.coerce.number().int().min(1).max(20).default(3),
+    })
+    .default({
+      strikesBeforeBan: 3,
+    }),
+  sla: z
+    .object({
+      deliveryGraceHours: z.coerce.number().min(0).max(720).default(24),
+      inspectionSlaHours: z.coerce.number().min(1).max(720).default(72),
+    })
+    .default({
+      deliveryGraceHours: 24,
+      inspectionSlaHours: 72,
+    }),
+  rfpPacks: z
+    .object({
+      pack20FeeToman: z.coerce.number().min(0).default(50_000),
+      pack50FeeToman: z.coerce.number().min(0).default(100_000),
+      pack100FeeToman: z.coerce.number().min(0).default(180_000),
+    })
+    .default({
+      pack20FeeToman: 50_000,
+      pack50FeeToman: 100_000,
+      pack100FeeToman: 180_000,
+    }),
+});
+
+export type SupplyMarketplaceSettings = z.infer<typeof SupplyMarketplaceSettingsSchema>;
+
 export const DEFAULT_SEARCH_SUGGESTION_ITEMS: SearchSuggestionItem[] = [
   { id: "default-search-1", term: "اجاره زمین", sortOrder: 0, isActive: true },
   { id: "default-search-2", term: "تراکتور", sortOrder: 1, isActive: true },
@@ -476,6 +594,7 @@ export const PLATFORM_SETTING_SCHEMAS = {
   landing_media: LandingMediaSettingsSchema,
   search_suggestions: SearchSuggestionsSettingsSchema,
   user_video_upload: UserVideoUploadSettingsSchema,
+  supply_marketplace: SupplyMarketplaceSettingsSchema,
 } as const satisfies Record<PlatformSettingKey, z.ZodTypeAny>;
 
 export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
@@ -493,6 +612,7 @@ export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
     items: DEFAULT_SEARCH_SUGGESTION_ITEMS,
   }),
   user_video_upload: UserVideoUploadSettingsSchema.parse({ enabled: false }),
+  supply_marketplace: SupplyMarketplaceSettingsSchema.parse({}),
 };
 
 export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
@@ -507,6 +627,7 @@ export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
   landing_media: "میانبرهای رسانه صفحه اصلی",
   search_suggestions: "پیشنهادهای جستجو",
   user_video_upload: "بارگذاری ویدیو توسط کاربر",
+  supply_marketplace: "بازار تأمین (درخواست، موج‌ها، سهمیه)",
 };
 
 export const PUBLIC_PLATFORM_SETTING_KEYS: PlatformSettingKey[] = [

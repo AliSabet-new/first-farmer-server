@@ -2,6 +2,7 @@
 
 > **Status:** Design / planning document  
 > **Scope:** Product + Inputs supply requests, bids, contracts (orders), trust ranking, monetization, escrow (بیعانه), expert verification (کارشناس), penalties  
+> **Rollout order:** **Product suppliers first** for escrow, matching upgrades, and collateral; **Inputs suppliers second** after product burn-in (schema stays mirrored; money/API paths gated to `PRODUCT` until Phase 2b).  
 > **Codebase baseline:** Existing `product_supply_*` / `inputs_supply_*` tables, wallet, SEP payments, supplier trust levels (1/2/3), conversation on accept  
 > **Principle:** Build the full model; ship Phase 0 live (accept → chat). Escrow, holds, کارشناس, and penalties stay behind feature flags until ops and ledger are ready.
 
@@ -561,6 +562,7 @@ Reasons:
 
 Contract may use escrow if **all** true:
 
+0. Supply kind = **PRODUCT** (inputs-supply is contact-only until Phase 2b)
 1. `SUPPLY_ESCROW_ENABLED = true`
 2. Request kind = RFP (not inquiry)
 3. Supplier `trustLevel ≥ VERIFIED`
@@ -985,12 +987,16 @@ ACTIVE ──RELEASE──► RELEASED
 | `GET` supplier inbox with match + wave + quota remaining | 1 |
 | `POST` purchase RFP credit pack | 1 |
 | `POST` unlock bid details | 1 optional |
-| `POST` accept → returns `paymentRequired` if escrow | 2 |
-| `POST` contracts/:id/pay-deposit | 2 |
-| `POST` contracts/:id/mark-delivered | 2 |
+| `POST` accept → returns `paymentRequired` if escrow | 2 (product only) |
+| `POST` contracts/:id/pay-deposit | 2 (product only) |
+| `POST` contracts/:id/mark-delivered | 2 (product only) |
 | `POST` admin/inspections/:id/decide | 3 |
-| `POST` contracts/:id/pay-final | 2 |
-| `POST` supplier/collateral/lock | 2 |
+| `POST` contracts/:id/pay-final | 2 (product only) |
+| `POST` supplier/collateral/lock | 2 (product only; inputs in 2b) |
+| `POST` /product-supply/requests/:id/promote | 1 (Quick/Pin; product only) |
+| `POST` /product-supply/requests/:id/bid-slots | 1 (product only) |
+| `GET` /product-supply/rfp-credits | 1 (product only) |
+| `POST` /product-supply/rfp-credits/packs | 1 (product only) |
 | `POST` admin/contracts/:id/dispute-resolve | 3 |
 | `POST` admin/businesses/:id/ban-escrow | 3 |
 
@@ -1024,7 +1030,14 @@ When escrow on:
 3. At least one کارشناس process staffed
 4. Refund path tested end-to-end
 
-**Rule:** Schema and enums for later phases may land early; **code paths that move money must be dead** when flag is off.
+**Kind rollout (within Phase 2):** Escrow and collateral APIs ship on **`product-supply` only** first. `inputs-supply` stays **contact-only** (Phase 0 accept → chat) until product staging E2E passes; then enable inputs in **Phase 2b** by adding `INPUTS` to `SUPPLY_ESCROW_KINDS` and mounting the same payment routes on `/inputs-supply`.
+
+| Sub-phase | Kind | Behavior |
+|-----------|------|----------|
+| **2a** | PRODUCT | Escrow paths live behind `escrowEnabled` |
+| **2b** | INPUTS | Mirror 2a after product burn-in |
+
+**Rule:** Schema and enums for later phases may land early; **code paths that move money must be dead** when flag is off (and **must not mount for INPUTS** until Phase 2b).
 
 ---
 
@@ -1146,36 +1159,45 @@ Document answers in platform settings + public help center before enabling `escr
 - [ ] Remove confusion (e.g. canceled requests show details only — done in client work)
 - [ ] Decide: keep status `ACCEPTED` as Phase 0 synonym of `ACTIVE`
 
-### Phase 1 — Matching & monetization (non-escrow)
+### Phase 1 — Matching & monetization (non-escrow) — **product paid APIs first**
 
-- [ ] Coverage + category match in supplier inbox
-- [ ] Wave unlock timestamps on request approve
-- [ ] Free quota by trust level
-- [ ] RFP credit pack tables + purchase via wallet
-- [ ] Platform settings for quotas / waves
-- [ ] **Request promotion:** `promotion_tier`, `pin_until`, `quick_until` columns + admin settings
-- [ ] **Quick tier:** inbox sort, badge, notify matched suppliers, wallet payment
-- [ ] **Bid limits:** `max_bid_count`, enforce at `createBid`, buyer UI «X of Y bids»
-- [ ] **Bid slot upgrades:** ala carte + bundled with Quick/Pin
-- [ ] **Pinned tier** (after Quick validated): pin sort + duration
+- [x] Schema foundation (`0058_supply_marketplace_foundation`): waves/promo/bid-caps on requests, deposit on bids, contract columns, RFP credits, business collateral fields
+- [x] Platform settings key `supply_marketplace` (flags default off / free-phase)
+- [x] Coverage + category match in supplier inbox
+- [x] Wave unlock timestamps on request approve
+- [x] Free quota by trust level (enforce when `quota.enforceQuota`)
+- [x] RFP credit pack purchase via wallet (`POST /product-supply/rfp-credits/packs`)
+- [x] **Quick tier:** inbox sort, badge fields, notify matched suppliers, wallet/gateway payment
+- [x] **Bid limits:** enforce at `createBid` when `bidLimits.enforceBidCaps`
+- [x] **Bid slot upgrades:** ala carte +5 / unlimited (`POST /product-supply/requests/:id/bid-slots`)
+- [x] **Pinned tier:** pin sort + duration (`POST /product-supply/requests/:id/promote` with `PINNED`)
+
+> Paid Phase 1 endpoints are gated to **PRODUCT** (`SUPPLY_PHASE1_MONEY_KINDS`). Matching/waves/inbox already apply to both kinds. Inputs paid mirror = later (with Phase 2b).
 
 ### Phase 1b — Buyer promotion (mid-traction gate)
 
-- [ ] Enable Quick only when `supply.requestPromotion.enabled` + min supplier count met
-- [ ] Metrics: time-to-first-bid, bids per request, Quick conversion rate
+- [x] Enable Quick only when `supply.requestPromotion.enabled` (platform setting; leave false until supplier density OK)
+- [ ] Metrics: time-to-first-bid, bids per request, Quick conversion rate (ops/analytics)
 
-### Phase 2 — Ledger + escrow (flag off in prod first)
+### Phase 2 — Ledger + escrow (flag off in prod first) — **product-supply only (2a)**
 
 - [x] Hybrid wallet migrate (`credit_limit`, `balance_held`, lock reason) — `0057_hybrid_wallet`
 - [x] `wallet_holds` + HOLD/RELEASE/FORFEIT/PAYOUT + user/admin APIs
-- [ ] Bid `deposit_amount`
-- [ ] Expand contract columns + statuses + `mode`
-- [ ] Fix unique constraint: many contracts per request
-- [ ] Accept branch: CONTACT_ONLY vs PENDING_PAYMENT
-- [ ] Pay deposit/fee/final endpoints (wire to `hold` / `purchase`)
-- [ ] Collateral lock for verified suppliers
-- [ ] Gateway purposes + fulfillment
-- [ ] Staging E2E with real SEP test
+- [x] Bid `deposit_amount` + expanded contract columns / statuses / `mode` — `0058` (APIs still Phase 0)
+- [x] Drop unique one-order-per-request (`uk_*_request`) — multi-accept ready in schema
+- [x] Accept branch: CONTACT_ONLY vs PENDING_PAYMENT (**PRODUCT only**; INPUTS forced contact-only)
+- [x] Pay deposit/fee/final endpoints on `/product-supply` (wire to `hold` / `purchase`)
+- [x] Collateral lock: `POST /businesses/me/product/collateral/lock` only
+- [x] Gateway purpose fulfillment for supply purposes
+- [x] Gate: `SUPPLY_ESCROW_KINDS = ["PRODUCT"]` in `supply-contract.service.ts`
+- [ ] Staging E2E with real SEP test (product-supply)
+
+### Phase 2b — Inputs escrow (after product burn-in)
+
+- [ ] Add `INPUTS` to `SUPPLY_ESCROW_KINDS`
+- [ ] Mount payment/delivery routes on `/inputs-supply`
+- [ ] `POST /businesses/me/inputs/collateral/lock`
+- [ ] Staging E2E for inputs-supply
 
 ### Phase 3 — کارشناس & enforcement
 
@@ -1225,6 +1247,8 @@ Document answers in platform settings + public help center before enabling `escr
 | 2026-08-24 | Initial complete plan: flows, DB, monetization, escrow, phases, risks |
 | 2026-08-25 | §8.5 Request promotion (Quick/Pin), bid limits, buyer upgrade SKUs |
 | 2026-08-25 | §10 Hybrid wallet implemented (`0057`); credit line + holds + APIs |
+| 2026-08-25 | §11 Schema foundation (`0058`): matching/promo/contracts/RFP credits; free-phase defaults |
+| 2026-08-26 | Phase 1 APIs: matching/waves/quota + product-only Quick/Pin/bid-slots/RFP packs; Phase 2a escrow product-only |
 
 ---
 

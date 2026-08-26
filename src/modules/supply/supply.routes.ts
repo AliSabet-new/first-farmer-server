@@ -34,8 +34,15 @@ import {
   PatchSupplyOrderSchema,
   SupplyIdParamSchema,
   SupplyMineQuerySchema,
+  SupplyOrdersMineQuerySchema,
   UpdateSupplyBidSchema,
 } from "@modules/supply/supply-request.dto";
+import { SupplyContractPayBodySchema, SupplyOrderIdParamSchema } from "@modules/supply/supply-contract.dto";
+import {
+  SupplyBidSlotPackSchema,
+  SupplyPromotionTierPurchaseSchema,
+  SupplyRfpPackPurchaseSchema,
+} from "@modules/supply/supply-promotion.dto";
 
 function listingController(kind: BusinessKind): SupplierListingController {
   return kind === "PRODUCT" ? productListingControllerInstance : inputsListingControllerInstance;
@@ -109,7 +116,47 @@ export function createSupplyKindRoutes(kind: BusinessKind) {
   );
   router.patch("/bids/:id", validate({ params: SupplyIdParamSchema, body: UpdateSupplyBidSchema }), controller.updateBid);
   router.post("/bids/:id/withdraw", validate({ params: SupplyIdParamSchema }), controller.withdrawBid);
+  router.get("/orders/mine", validate({ query: SupplyOrdersMineQuerySchema }), controller.listMyOrders);
   router.patch("/orders/:id", validate({ params: SupplyIdParamSchema, body: PatchSupplyOrderSchema }), controller.patchOrder);
+  if (kind === "PRODUCT") {
+    router.get("/promotion/fees", controller.getPromotionFees);
+    router.post(
+      "/requests/:id/promote",
+      validate({ params: SupplyIdParamSchema, body: SupplyPromotionTierPurchaseSchema }),
+      controller.promoteRequest,
+    );
+    router.post(
+      "/requests/:id/bid-slots",
+      validate({ params: SupplyIdParamSchema, body: SupplyBidSlotPackSchema }),
+      controller.purchaseBidSlots,
+    );
+    router.get("/rfp-credits", controller.getRfpCredits);
+    router.post(
+      "/rfp-credits/packs",
+      validate({ body: SupplyRfpPackPurchaseSchema }),
+      controller.purchaseRfpPack,
+    );
+    router.get(
+      "/orders/:id/payment-quote",
+      validate({ params: SupplyOrderIdParamSchema }),
+      controller.getOrderPaymentQuote,
+    );
+    router.post(
+      "/orders/:id/pay-initial",
+      validate({ params: SupplyOrderIdParamSchema, body: SupplyContractPayBodySchema }),
+      controller.payOrderInitial,
+    );
+    router.post(
+      "/orders/:id/pay-final",
+      validate({ params: SupplyOrderIdParamSchema, body: SupplyContractPayBodySchema }),
+      controller.payOrderFinal,
+    );
+    router.post(
+      "/orders/:id/mark-delivered",
+      validate({ params: SupplyOrderIdParamSchema }),
+      controller.markOrderDelivered,
+    );
+  }
   return router;
 }
 

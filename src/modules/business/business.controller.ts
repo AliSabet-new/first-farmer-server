@@ -4,6 +4,8 @@ import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { businessServiceInstance, BusinessService } from "@modules/business/business.service";
 import { supplierListingServiceInstance } from "@modules/supply/supplier-listing.service";
+import { supplyContractServiceInstance } from "@modules/supply/supply-contract.service";
+import type { LockCollateralBodyType } from "@modules/supply/supply-contract.dto";
 import {
   supplierTrustServiceInstance,
   SupplierTrustService,
@@ -130,6 +132,11 @@ export class BusinessController {
       req.body as CreateFeaturedTrustRequestSchemaType,
     );
     res.status(201).json(ApiResponse.success(data, "درخواست ارزیابی منتخب ثبت شد"));
+  });
+
+  lockProductCollateral = catchAsync<LockCollateralBodyType>(async (req, res) => {
+    const data = await supplyContractServiceInstance.lockCollateral(req.userId!, "PRODUCT", req.body.amount);
+    res.json(ApiResponse.success(data, "وثیقه قفل شد"));
   });
 
   listSuppliers = catchAsync(async (req, res) => {

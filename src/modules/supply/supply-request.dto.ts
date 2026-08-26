@@ -23,6 +23,7 @@ export const CreateSupplyRequestSchema = z.object({
   pricePreference: z.enum(SUPPLY_PRICE_PREFERENCES).default("AWAITING_SUPPLIER"),
   budgetPrice: z.coerce.number().nonnegative().optional().nullable(),
   deadlineAt: z.coerce.date().optional(),
+  activityCategories: z.array(z.string().trim().min(1).max(64)).max(20).optional().default([]),
 }).superRefine((data, ctx) => {
   if (data.visibility === "DIRECT" && data.targetBusinessId == null && data.listingId == null) {
     ctx.addIssue({
@@ -49,6 +50,7 @@ export const CreateSupplyBidSchema = z.object({
   availableQty: z.coerce.number().positive().optional().nullable(),
   deliveryDays: z.coerce.number().int().min(0).max(365).optional().nullable(),
   listingId: z.coerce.number().int().positive().optional().nullable(),
+  depositAmount: z.coerce.number().nonnegative().optional().nullable(),
 });
 export type CreateSupplyBidSchemaType = z.infer<typeof CreateSupplyBidSchema>;
 
@@ -64,6 +66,11 @@ export const SupplyMineQuerySchema = PaginationQuerySchema.extend({
 });
 export type SupplyMineQuerySchemaType = z.infer<typeof SupplyMineQuerySchema>;
 
+export const SupplyOrdersMineQuerySchema = PaginationQuerySchema.extend({
+  role: z.enum(["buyer", "supplier"]).default("buyer"),
+});
+export type SupplyOrdersMineQuerySchemaType = z.infer<typeof SupplyOrdersMineQuerySchema>;
+
 export const AdminSupplyRequestReviewSchema = z.object({
   action: z.enum(["APPROVE", "REJECT"]),
   reason: z.string().trim().max(2000).optional(),
@@ -78,6 +85,8 @@ export type AdminSupplyRequestListQuerySchemaType = z.infer<typeof AdminSupplyRe
 
 export const PatchSupplyOrderSchema = z.object({
   status: z.enum(["COMPLETED", "CANCELLED"]),
+  /** Optional note when cancelling (contact-only or unpaid escrow). */
+  cancelReason: z.string().trim().max(500).optional(),
 });
 export type PatchSupplyOrderSchemaType = z.infer<typeof PatchSupplyOrderSchema>;
 

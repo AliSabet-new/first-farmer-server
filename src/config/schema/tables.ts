@@ -86,6 +86,10 @@ import {
   SUPPLY_REQUEST_STATUSES,
   SUPPLY_BID_STATUSES,
   SUPPLY_ORDER_STATUSES,
+  SUPPLY_CONTRACT_MODES,
+  SUPPLY_PROMOTION_TIERS,
+  SUPPLY_PENALTY_BENEFICIARIES,
+  SUPPLY_RFP_CREDIT_REASONS,
   SUPPLY_DELIVERY_MODES,
   SUPPLY_PRICE_PREFERENCES,
   INPUTS_ACTIVITY_CATEGORIES,
@@ -1548,6 +1552,13 @@ export const businessProfiles = mysqlTable(
     trustLevel: tinyint("trust_level", { unsigned: true }).notNull().default(1),
     /** Optional admin score used when promoting to gold. */
     trustScore: smallint("trust_score", { unsigned: true }),
+    /** Policy snapshot: min collateral required for escrow eligibility. */
+    collateralRequired: decimal("collateral_required", { precision: 14, scale: 2 }).notNull().default("0"),
+    /** Denormalized sum of ACTIVE SUPPLIER_COLLATERAL holds. */
+    collateralHeldAmount: decimal("collateral_held_amount", { precision: 14, scale: 2 }).notNull().default("0"),
+    escrowEligible: boolean("escrow_eligible").notNull().default(false),
+    strikeCount: int("strike_count", { unsigned: true }).notNull().default(0),
+    escrowBannedAt: timestamp("escrow_banned_at", { fsp: 3, mode: "date" }),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
@@ -1558,6 +1569,7 @@ export const businessProfiles = mysqlTable(
     index("ix_business_profiles_status").on(t.status, t.deletedAt),
     index("ix_business_profiles_city").on(t.cityId),
     index("ix_business_profiles_trust").on(t.trustLevel, t.status),
+    index("ix_business_profiles_escrow").on(t.escrowEligible, t.escrowBannedAt),
   ],
 );
 
@@ -1853,6 +1865,21 @@ export const productSupplyRequests = mysqlTable(
     budgetPrice: decimal("budget_price", { precision: 18, scale: 2 }),
     deadlineAt: timestamp("deadline_at", { fsp: 3, mode: "date" }),
     expiresAt: timestamp("expires_at", { fsp: 3, mode: "date" }),
+    /** Overlap with supplier activity_categories for matching. */
+    activityCategories: json("activity_categories").$type<string[]>().notNull().default([]),
+    waveGoldOpensAt: timestamp("wave_gold_opens_at", { fsp: 3, mode: "date" }),
+    waveGreenOpensAt: timestamp("wave_green_opens_at", { fsp: 3, mode: "date" }),
+    waveBaseOpensAt: timestamp("wave_base_opens_at", { fsp: 3, mode: "date" }),
+    promotionTier: mysqlEnum("promotion_tier", SUPPLY_PROMOTION_TIERS).notNull().default("NORMAL"),
+    promotionPaidAt: timestamp("promotion_paid_at", { fsp: 3, mode: "date" }),
+    promotionPaymentPublicId: char("promotion_payment_public_id", { length: 36 }),
+    quickUntil: timestamp("quick_until", { fsp: 3, mode: "date" }),
+    pinUntil: timestamp("pin_until", { fsp: 3, mode: "date" }),
+    /** null = use platform default (unlimited while free-phase). */
+    maxBidCount: int("max_bid_count", { unsigned: true }),
+    bidSlotsPurchased: int("bid_slots_purchased", { unsigned: true }).notNull().default(0),
+    /** Denormalized PENDING+ACCEPTED bid count for list UI. */
+    bidCount: int("bid_count", { unsigned: true }).notNull().default(0),
     status: mysqlEnum("status", SUPPLY_REQUEST_STATUSES).notNull().default("PENDING_ADMIN"),
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
     acceptedBidId: bigint("accepted_bid_id", { mode: "number", unsigned: true }),
@@ -1868,6 +1895,8 @@ export const productSupplyRequests = mysqlTable(
     index("ix_psr_listing").on(t.listingId),
     index("ix_psr_admin").on(t.approvalStatus, t.status, t.createdAt),
     index("ix_psr_deadline").on(t.status, t.deadlineAt),
+    index("ix_psr_inbox_promo").on(t.status, t.promotionTier, t.pinUntil),
+    index("ix_psr_inbox_waves").on(t.status, t.waveGoldOpensAt, t.waveGreenOpensAt, t.waveBaseOpensAt),
   ],
 );
 
@@ -1890,6 +1919,9 @@ export const productSupplyBids = mysqlTable(
       onDelete: "set null",
       onUpdate: "cascade",
     }),
+    /** بیعانه proposed; null/0 = contact-only / none. */
+    depositAmount: decimal("deposit_amount", { precision: 18, scale: 2 }),
+    depositCurrency: char("deposit_currency", { length: 3 }).notNull().default("IRR"),
     status: mysqlEnum("status", SUPPLY_BID_STATUSES).notNull().default("PENDING"),
     ...timestamps(),
   },
@@ -1932,13 +1964,31 @@ export const productSupplyOrders = mysqlTable(
     agreedPrice: decimal("agreed_price", { precision: 18, scale: 2 }).notNull(),
     quantity: decimal("quantity", { precision: 15, scale: 2 }),
     unit: mysqlEnum("unit", PRICE_UNITS),
+    mode: mysqlEnum("mode", SUPPLY_CONTRACT_MODES).notNull().default("CONTACT_ONLY"),
     status: mysqlEnum("status", SUPPLY_ORDER_STATUSES).notNull().default("ACCEPTED"),
+    platformFeeAmount: decimal("platform_fee_amount", { precision: 18, scale: 2 }).notNull().default("0"),
+    depositAmount: decimal("deposit_amount", { precision: 18, scale: 2 }).notNull().default("0"),
+    contractTotal: decimal("contract_total", { precision: 18, scale: 2 }),
+    finalDueAmount: decimal("final_due_amount", { precision: 18, scale: 2 }),
+    amountPaidByBuyer: decimal("amount_paid_by_buyer", { precision: 18, scale: 2 }).notNull().default("0"),
+    amountHeld: decimal("amount_held", { precision: 18, scale: 2 }).notNull().default("0"),
+    amountPaidToSupplier: decimal("amount_paid_to_supplier", { precision: 18, scale: 2 }).notNull().default("0"),
+    deliveryDueAt: timestamp("delivery_due_at", { fsp: 3, mode: "date" }),
+    deliveredAt: timestamp("delivered_at", { fsp: 3, mode: "date" }),
+    acceptedAt: timestamp("accepted_at", { fsp: 3, mode: "date" }),
+    completedAt: timestamp("completed_at", { fsp: 3, mode: "date" }),
+    cancelledAt: timestamp("cancelled_at", { fsp: 3, mode: "date" }),
+    cancelReason: text("cancel_reason"),
+    penaltyAmount: decimal("penalty_amount", { precision: 18, scale: 2 }),
+    penaltyBeneficiary: mysqlEnum("penalty_beneficiary", SUPPLY_PENALTY_BENEFICIARIES),
     ...timestamps(),
   },
   (t) => [
-    uniqueIndex("uk_pso_request").on(t.requestId),
     uniqueIndex("uk_pso_bid").on(t.bidId),
     index("ix_pso_business").on(t.businessId, t.status),
+    index("ix_pso_request").on(t.requestId, t.status),
+    index("ix_pso_requester").on(t.requesterUserId, t.status),
+    index("ix_pso_delivery_sla").on(t.status, t.deliveryDueAt),
   ],
 );
 
@@ -1978,6 +2028,18 @@ export const inputsSupplyRequests = mysqlTable(
     budgetPrice: decimal("budget_price", { precision: 18, scale: 2 }),
     deadlineAt: timestamp("deadline_at", { fsp: 3, mode: "date" }),
     expiresAt: timestamp("expires_at", { fsp: 3, mode: "date" }),
+    activityCategories: json("activity_categories").$type<string[]>().notNull().default([]),
+    waveGoldOpensAt: timestamp("wave_gold_opens_at", { fsp: 3, mode: "date" }),
+    waveGreenOpensAt: timestamp("wave_green_opens_at", { fsp: 3, mode: "date" }),
+    waveBaseOpensAt: timestamp("wave_base_opens_at", { fsp: 3, mode: "date" }),
+    promotionTier: mysqlEnum("promotion_tier", SUPPLY_PROMOTION_TIERS).notNull().default("NORMAL"),
+    promotionPaidAt: timestamp("promotion_paid_at", { fsp: 3, mode: "date" }),
+    promotionPaymentPublicId: char("promotion_payment_public_id", { length: 36 }),
+    quickUntil: timestamp("quick_until", { fsp: 3, mode: "date" }),
+    pinUntil: timestamp("pin_until", { fsp: 3, mode: "date" }),
+    maxBidCount: int("max_bid_count", { unsigned: true }),
+    bidSlotsPurchased: int("bid_slots_purchased", { unsigned: true }).notNull().default(0),
+    bidCount: int("bid_count", { unsigned: true }).notNull().default(0),
     status: mysqlEnum("status", SUPPLY_REQUEST_STATUSES).notNull().default("PENDING_ADMIN"),
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
     acceptedBidId: bigint("accepted_bid_id", { mode: "number", unsigned: true }),
@@ -1993,6 +2055,8 @@ export const inputsSupplyRequests = mysqlTable(
     index("ix_isr_listing").on(t.listingId),
     index("ix_isr_admin").on(t.approvalStatus, t.status, t.createdAt),
     index("ix_isr_deadline").on(t.status, t.deadlineAt),
+    index("ix_isr_inbox_promo").on(t.status, t.promotionTier, t.pinUntil),
+    index("ix_isr_inbox_waves").on(t.status, t.waveGoldOpensAt, t.waveGreenOpensAt, t.waveBaseOpensAt),
   ],
 );
 
@@ -2015,6 +2079,8 @@ export const inputsSupplyBids = mysqlTable(
       onDelete: "set null",
       onUpdate: "cascade",
     }),
+    depositAmount: decimal("deposit_amount", { precision: 18, scale: 2 }),
+    depositCurrency: char("deposit_currency", { length: 3 }).notNull().default("IRR"),
     status: mysqlEnum("status", SUPPLY_BID_STATUSES).notNull().default("PENDING"),
     ...timestamps(),
   },
@@ -2057,12 +2123,67 @@ export const inputsSupplyOrders = mysqlTable(
     agreedPrice: decimal("agreed_price", { precision: 18, scale: 2 }).notNull(),
     quantity: decimal("quantity", { precision: 15, scale: 2 }),
     unit: mysqlEnum("unit", PRICE_UNITS),
+    mode: mysqlEnum("mode", SUPPLY_CONTRACT_MODES).notNull().default("CONTACT_ONLY"),
     status: mysqlEnum("status", SUPPLY_ORDER_STATUSES).notNull().default("ACCEPTED"),
+    platformFeeAmount: decimal("platform_fee_amount", { precision: 18, scale: 2 }).notNull().default("0"),
+    depositAmount: decimal("deposit_amount", { precision: 18, scale: 2 }).notNull().default("0"),
+    contractTotal: decimal("contract_total", { precision: 18, scale: 2 }),
+    finalDueAmount: decimal("final_due_amount", { precision: 18, scale: 2 }),
+    amountPaidByBuyer: decimal("amount_paid_by_buyer", { precision: 18, scale: 2 }).notNull().default("0"),
+    amountHeld: decimal("amount_held", { precision: 18, scale: 2 }).notNull().default("0"),
+    amountPaidToSupplier: decimal("amount_paid_to_supplier", { precision: 18, scale: 2 }).notNull().default("0"),
+    deliveryDueAt: timestamp("delivery_due_at", { fsp: 3, mode: "date" }),
+    deliveredAt: timestamp("delivered_at", { fsp: 3, mode: "date" }),
+    acceptedAt: timestamp("accepted_at", { fsp: 3, mode: "date" }),
+    completedAt: timestamp("completed_at", { fsp: 3, mode: "date" }),
+    cancelledAt: timestamp("cancelled_at", { fsp: 3, mode: "date" }),
+    cancelReason: text("cancel_reason"),
+    penaltyAmount: decimal("penalty_amount", { precision: 18, scale: 2 }),
+    penaltyBeneficiary: mysqlEnum("penalty_beneficiary", SUPPLY_PENALTY_BENEFICIARIES),
     ...timestamps(),
   },
   (t) => [
-    uniqueIndex("uk_iso_request").on(t.requestId),
     uniqueIndex("uk_iso_bid").on(t.bidId),
     index("ix_iso_business").on(t.businessId, t.status),
+    index("ix_iso_request").on(t.requestId, t.status),
+    index("ix_iso_requester").on(t.requesterUserId, t.status),
+    index("ix_iso_delivery_sla").on(t.status, t.deliveryDueAt),
+  ],
+);
+
+/** Per-business OPEN RFP free quota + purchased view credits. */
+export const supplierRfpCreditAccounts = mysqlTable(
+  "supplier_rfp_credit_accounts",
+  {
+    id: bigPk(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    creditsRemaining: int("credits_remaining", { unsigned: true }).notNull().default(0),
+    periodFreeUsed: int("period_free_used", { unsigned: true }).notNull().default(0),
+    periodStartedAt: timestamp("period_started_at", { fsp: 3, mode: "date" }).notNull().default(sql`(CURRENT_TIMESTAMP(3))`),
+    ...timestamps(),
+  },
+  (t) => [uniqueIndex("uk_supplier_rfp_credit_accounts_business").on(t.businessId)],
+);
+
+export const supplierRfpCreditLedger = mysqlTable(
+  "supplier_rfp_credit_ledger",
+  {
+    id: bigPk(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    delta: int("delta").notNull(),
+    reason: mysqlEnum("reason", SUPPLY_RFP_CREDIT_REASONS).notNull(),
+    stackKind: mysqlEnum("stack_kind", BUSINESS_KINDS),
+    requestId: bigint("request_id", { mode: "number", unsigned: true }),
+    paymentRef: varchar("payment_ref", { length: 100 }),
+    description: text("description"),
+    createdAt: createdAtCol(),
+  },
+  (t) => [
+    index("ix_srcl_business_created").on(t.businessId, t.createdAt),
+    index("ix_srcl_request").on(t.stackKind, t.requestId),
   ],
 );

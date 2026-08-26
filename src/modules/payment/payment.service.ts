@@ -16,6 +16,10 @@ import { WalletService, walletServiceInstance } from "@modules/wallet/wallet.ser
 import { requestSepToken, verifySepTransaction } from "@modules/payment/sep.client";
 import {
   PromotionPaymentMetadataSchema,
+  SupplyFinalPaymentMetadataSchema,
+  SupplyInitialPaymentMetadataSchema,
+  SupplyRequestPromotionMetadataSchema,
+  SupplierRfpPackMetadataSchema,
   type PaymentMetadata,
   type SepCallbackBodyType,
 } from "@modules/payment/payment.dto";
@@ -289,7 +293,7 @@ export class PaymentService {
       });
 
       const metadata = (locked.metadata ?? {}) as PaymentMetadata & { superseded?: boolean };
-      if (locked.purpose !== "LISTING_PROMOTION" || metadata.superseded) {
+      if (metadata.superseded) {
         await tx
           .update(payments)
           .set({ fulfillmentStatus: "SKIPPED", fulfilledAt: now })
@@ -297,29 +301,137 @@ export class PaymentService {
         return "SKIPPED" as const;
       }
 
-      try {
-        const metadata = PromotionPaymentMetadataSchema.parse(locked.metadata);
-        const { listingPromotionServiceInstance } = await import(
-          "@modules/listing-promotion/listing-promotion.service"
-        );
-        await listingPromotionServiceInstance.fulfillAfterTopUp(locked.userId, metadata, tx);
-        await tx
-          .update(payments)
-          .set({ fulfillmentStatus: "COMPLETED", fulfilledAt: now })
-          .where(eq(payments.id, locked.id));
-        return "COMPLETED" as const;
-      } catch (error) {
-        const message = error instanceof AppError ? error.message : "اعمال ارتقاء پس از پرداخت ناموفق بود.";
-        await tx
-          .update(payments)
-          .set({
-            fulfillmentStatus: "FAILED",
-            failureReason: message.slice(0, 500),
-            fulfilledAt: now,
-          })
-          .where(eq(payments.id, locked.id));
-        return "FAILED" as const;
+      if (locked.purpose === "LISTING_PROMOTION") {
+        try {
+          const promoMeta = PromotionPaymentMetadataSchema.parse(locked.metadata);
+          const { listingPromotionServiceInstance } = await import(
+            "@modules/listing-promotion/listing-promotion.service"
+          );
+          await listingPromotionServiceInstance.fulfillAfterTopUp(locked.userId, promoMeta, tx);
+          await tx
+            .update(payments)
+            .set({ fulfillmentStatus: "COMPLETED", fulfilledAt: now })
+            .where(eq(payments.id, locked.id));
+          return "COMPLETED" as const;
+        } catch (error) {
+          const message = error instanceof AppError ? error.message : "اعمال ارتقاء پس از پرداخت ناموفق بود.";
+          await tx
+            .update(payments)
+            .set({
+              fulfillmentStatus: "FAILED",
+              failureReason: message.slice(0, 500),
+              fulfilledAt: now,
+            })
+            .where(eq(payments.id, locked.id));
+          return "FAILED" as const;
+        }
       }
+
+      if (locked.purpose === "SUPPLY_CONTRACT_DEPOSIT") {
+        try {
+          const supplyMeta = SupplyInitialPaymentMetadataSchema.parse(locked.metadata);
+          const { supplyContractServiceInstance } = await import("@modules/supply/supply-contract.service");
+          await supplyContractServiceInstance.fulfillInitialAfterTopUp(locked.userId, supplyMeta, tx);
+          await tx
+            .update(payments)
+            .set({ fulfillmentStatus: "COMPLETED", fulfilledAt: now })
+            .where(eq(payments.id, locked.id));
+          return "COMPLETED" as const;
+        } catch (error) {
+          const message =
+            error instanceof AppError ? error.message : "فعال‌سازی قرارداد پس از پرداخت ناموفق بود.";
+          await tx
+            .update(payments)
+            .set({
+              fulfillmentStatus: "FAILED",
+              failureReason: message.slice(0, 500),
+              fulfilledAt: now,
+            })
+            .where(eq(payments.id, locked.id));
+          return "FAILED" as const;
+        }
+      }
+
+      if (locked.purpose === "SUPPLY_FINAL_PAYMENT") {
+        try {
+          const supplyMeta = SupplyFinalPaymentMetadataSchema.parse(locked.metadata);
+          const { supplyContractServiceInstance } = await import("@modules/supply/supply-contract.service");
+          await supplyContractServiceInstance.fulfillFinalAfterTopUp(locked.userId, supplyMeta, tx);
+          await tx
+            .update(payments)
+            .set({ fulfillmentStatus: "COMPLETED", fulfilledAt: now })
+            .where(eq(payments.id, locked.id));
+          return "COMPLETED" as const;
+        } catch (error) {
+          const message =
+            error instanceof AppError ? error.message : "پرداخت نهایی قرارداد پس از درگاه ناموفق بود.";
+          await tx
+            .update(payments)
+            .set({
+              fulfillmentStatus: "FAILED",
+              failureReason: message.slice(0, 500),
+              fulfilledAt: now,
+            })
+            .where(eq(payments.id, locked.id));
+          return "FAILED" as const;
+        }
+      }
+
+      if (locked.purpose === "SUPPLY_REQUEST_PROMOTION") {
+        try {
+          const promoMeta = SupplyRequestPromotionMetadataSchema.parse(locked.metadata);
+          const { supplyPromotionServiceInstance } = await import("@modules/supply/supply-promotion.service");
+          await supplyPromotionServiceInstance.fulfillAfterTopUp(locked.userId, promoMeta, tx);
+          await tx
+            .update(payments)
+            .set({ fulfillmentStatus: "COMPLETED", fulfilledAt: now })
+            .where(eq(payments.id, locked.id));
+          return "COMPLETED" as const;
+        } catch (error) {
+          const message =
+            error instanceof AppError ? error.message : "اعمال ارتقای درخواست پس از پرداخت ناموفق بود.";
+          await tx
+            .update(payments)
+            .set({
+              fulfillmentStatus: "FAILED",
+              failureReason: message.slice(0, 500),
+              fulfilledAt: now,
+            })
+            .where(eq(payments.id, locked.id));
+          return "FAILED" as const;
+        }
+      }
+
+      if (locked.purpose === "SUPPLIER_RFP_PACK") {
+        try {
+          const packMeta = SupplierRfpPackMetadataSchema.parse(locked.metadata);
+          const { supplyRfpCreditsServiceInstance } = await import("@modules/supply/supply-rfp-credits.service");
+          await supplyRfpCreditsServiceInstance.fulfillPackAfterTopUp(locked.userId, packMeta, tx);
+          await tx
+            .update(payments)
+            .set({ fulfillmentStatus: "COMPLETED", fulfilledAt: now })
+            .where(eq(payments.id, locked.id));
+          return "COMPLETED" as const;
+        } catch (error) {
+          const message =
+            error instanceof AppError ? error.message : "اعمال بسته سهمیه پس از پرداخت ناموفق بود.";
+          await tx
+            .update(payments)
+            .set({
+              fulfillmentStatus: "FAILED",
+              failureReason: message.slice(0, 500),
+              fulfilledAt: now,
+            })
+            .where(eq(payments.id, locked.id));
+          return "FAILED" as const;
+        }
+      }
+
+      await tx
+        .update(payments)
+        .set({ fulfillmentStatus: "SKIPPED", fulfilledAt: now })
+        .where(eq(payments.id, locked.id));
+      return "SKIPPED" as const;
     });
   }
 

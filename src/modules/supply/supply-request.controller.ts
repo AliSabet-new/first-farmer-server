@@ -4,6 +4,15 @@ import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 import type { BusinessKind } from "@/config/schema/enums";
 
 import { supplyRequestServiceInstance, SupplyRequestService } from "@modules/supply/supply-request.service";
+import { supplyContractServiceInstance, SupplyContractService } from "@modules/supply/supply-contract.service";
+import {
+  supplyPromotionServiceInstance,
+  SupplyPromotionService,
+} from "@modules/supply/supply-promotion.service";
+import {
+  supplyRfpCreditsServiceInstance,
+  SupplyRfpCreditsService,
+} from "@modules/supply/supply-rfp-credits.service";
 import type {
   AcceptSupplyBidSchemaType,
   AdminSupplyRequestListQuerySchemaType,
@@ -13,12 +22,22 @@ import type {
   CreateSupplyRequestSchemaType,
   PatchSupplyOrderSchemaType,
   SupplyMineQuerySchemaType,
+  SupplyOrdersMineQuerySchemaType,
   UpdateSupplyBidSchemaType,
 } from "@modules/supply/supply-request.dto";
+import type { SupplyContractPayBodyType } from "@modules/supply/supply-contract.dto";
+import type {
+  SupplyBidSlotPackType,
+  SupplyPromotionTierPurchaseType,
+  SupplyRfpPackPurchaseType,
+} from "@modules/supply/supply-promotion.dto";
 
 export class SupplyRequestController {
   constructor(
     private readonly service: SupplyRequestService,
+    private readonly contract: SupplyContractService,
+    private readonly promotion: SupplyPromotionService,
+    private readonly rfpCredits: SupplyRfpCreditsService,
     private readonly files: FileHelpers,
     private readonly kind: BusinessKind,
   ) {}
@@ -109,6 +128,77 @@ export class SupplyRequestController {
     res.json(ApiResponse.success(data));
   });
 
+  listMyOrders = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as SupplyOrdersMineQuerySchemaType;
+    const data = await this.service.listMyOrders(req.userId!, this.kind, query);
+    res.json(ApiResponse.success(data));
+  });
+
+  getOrderPaymentQuote = catchAsync(async (req, res) => {
+    const data = await this.contract.getPaymentQuote(req.userId!, this.kind, Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  payOrderInitial = catchAsync<SupplyContractPayBodyType>(async (req, res) => {
+    const data = await this.contract.payInitial(
+      req.userId!,
+      this.kind,
+      Number(req.params.id),
+      req.body.returnPath,
+    );
+    res.json(ApiResponse.success(data));
+  });
+
+  payOrderFinal = catchAsync<SupplyContractPayBodyType>(async (req, res) => {
+    const data = await this.contract.payFinal(
+      req.userId!,
+      this.kind,
+      Number(req.params.id),
+      req.body.returnPath,
+    );
+    res.json(ApiResponse.success(data));
+  });
+
+  markOrderDelivered = catchAsync(async (req, res) => {
+    const data = await this.contract.markDelivered(req.userId!, this.kind, Number(req.params.id));
+    res.json(ApiResponse.success(data, "تحویل ثبت شد"));
+  });
+
+  getPromotionFees = catchAsync(async (_req, res) => {
+    const data = await this.promotion.getPromotionFees();
+    res.json(ApiResponse.success(data));
+  });
+
+  promoteRequest = catchAsync<SupplyPromotionTierPurchaseType>(async (req, res) => {
+    const data = await this.promotion.purchasePromotion(
+      req.userId!,
+      this.kind,
+      Number(req.params.id),
+      req.body,
+    );
+    res.json(ApiResponse.success(data, "ارتقای درخواست ثبت شد"));
+  });
+
+  purchaseBidSlots = catchAsync<SupplyBidSlotPackType>(async (req, res) => {
+    const data = await this.promotion.purchaseBidSlots(
+      req.userId!,
+      this.kind,
+      Number(req.params.id),
+      req.body,
+    );
+    res.json(ApiResponse.success(data, "ظرفیت پیشنهاد افزایش یافت"));
+  });
+
+  getRfpCredits = catchAsync(async (req, res) => {
+    const data = await this.rfpCredits.getMyQuota(req.userId!, this.kind);
+    res.json(ApiResponse.success(data));
+  });
+
+  purchaseRfpPack = catchAsync<SupplyRfpPackPurchaseType>(async (req, res) => {
+    const data = await this.rfpCredits.purchasePack(req.userId!, this.kind, req.body);
+    res.json(ApiResponse.success(data, "بسته سهمیه خریداری شد"));
+  });
+
   adminList = catchAsync(async (req, res) => {
     const query = req.validatedQuery as AdminSupplyRequestListQuerySchemaType;
     const data = await this.service.adminList(this.kind, query);
@@ -123,11 +213,17 @@ export class SupplyRequestController {
 
 export const productSupplyControllerInstance = new SupplyRequestController(
   supplyRequestServiceInstance,
+  supplyContractServiceInstance,
+  supplyPromotionServiceInstance,
+  supplyRfpCreditsServiceInstance,
   fileHelpers,
   "PRODUCT",
 );
 export const inputsSupplyControllerInstance = new SupplyRequestController(
   supplyRequestServiceInstance,
+  supplyContractServiceInstance,
+  supplyPromotionServiceInstance,
+  supplyRfpCreditsServiceInstance,
   fileHelpers,
   "INPUTS",
 );

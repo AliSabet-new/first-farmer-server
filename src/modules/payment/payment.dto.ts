@@ -45,6 +45,26 @@ export const PromotionPaymentMetadataSchema = z.object({
 
 export type PromotionPaymentMetadata = z.infer<typeof PromotionPaymentMetadataSchema>;
 
-export type PaymentMetadata = PromotionPaymentMetadata | { returnPath?: string };
+export {
+  SupplyFinalPaymentMetadataSchema,
+  SupplyInitialPaymentMetadataSchema,
+  type SupplyFinalPaymentMetadata,
+  type SupplyInitialPaymentMetadata,
+} from "@modules/supply/supply-contract.dto";
+
+export {
+  SupplyRequestPromotionMetadataSchema,
+  SupplierRfpPackMetadataSchema,
+  type SupplyRequestPromotionMetadata,
+  type SupplierRfpPackMetadata,
+} from "@modules/supply/supply-promotion.dto";
+
+export type PaymentMetadata =
+  | PromotionPaymentMetadata
+  | import("@modules/supply/supply-contract.dto").SupplyInitialPaymentMetadata
+  | import("@modules/supply/supply-contract.dto").SupplyFinalPaymentMetadata
+  | import("@modules/supply/supply-promotion.dto").SupplyRequestPromotionMetadata
+  | import("@modules/supply/supply-promotion.dto").SupplierRfpPackMetadata
+  | { returnPath?: string };
 
 export { GATEWAY_PAYMENT_PURPOSES };
