@@ -146,6 +146,7 @@ export class ConversationService {
   }
 
   async findOrCreateSupplyConversation(
+    actorUserId: number,
     buyerUserId: number,
     ownerUserId: number,
     contextType: "PRODUCT_SUPPLY" | "INPUTS_SUPPLY",
@@ -153,12 +154,15 @@ export class ConversationService {
     title: string,
   ) {
     assertNotSelf(buyerUserId, ownerUserId);
-    await this.assertActiveUser(ownerUserId);
+    if (actorUserId !== buyerUserId && actorUserId !== ownerUserId) {
+      throw new AppError(...ErrorDefinitions.Http.Forbidden);
+    }
+    await this.assertActiveUser(actorUserId === buyerUserId ? ownerUserId : buyerUserId);
 
     const existing = await this.findExistingContext(buyerUserId, ownerUserId, contextType, orderId);
     if (existing) {
-      await this.unhideMembership(existing.conversationId, buyerUserId);
-      return this.getMine(buyerUserId, existing.publicId);
+      await this.unhideMembership(existing.conversationId, actorUserId);
+      return this.getMine(actorUserId, existing.publicId);
     }
 
     const publicId = generateConversationPublicId();
@@ -171,7 +175,7 @@ export class ConversationService {
           title,
           contextType,
           contextId: orderId,
-          createdByUserId: buyerUserId,
+          createdByUserId: actorUserId,
           memberCount: 2,
         })
         .$returningId();
@@ -182,7 +186,32 @@ export class ConversationService {
       ]);
     });
 
-    return this.getMine(buyerUserId, publicId);
+    return this.getMine(actorUserId, publicId);
+  }
+
+  async findSupplyConversationPublicIds(
+    contextType: "PRODUCT_SUPPLY" | "INPUTS_SUPPLY",
+    orderIds: number[],
+  ) {
+    const map = new Map<number, string>();
+    if (orderIds.length === 0) return map;
+
+    const rows = await this.db.instance
+      .select({ contextId: conversations.contextId, publicId: conversations.publicId })
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.kind, "LISTING"),
+          eq(conversations.contextType, contextType),
+          inArray(conversations.contextId, orderIds),
+          eq(conversations.isActive, true),
+        ),
+      );
+
+    for (const row of rows) {
+      if (row.contextId != null) map.set(row.contextId, row.publicId);
+    }
+    return map;
   }
 
   async hideConversation(userId: number, publicId: string) {

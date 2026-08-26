@@ -123,6 +123,11 @@ export class SupplyRequestController {
     res.json(ApiResponse.success(data, "پیشنهاد پس گرفته شد"));
   });
 
+  startOrderConversation = catchAsync(async (req, res) => {
+    const data = await this.service.startOrderConversation(req.userId!, this.kind, Number(req.params.id));
+    res.json(ApiResponse.success(data, "گفتگو آماده است"));
+  });
+
   patchOrder = catchAsync<PatchSupplyOrderSchemaType>(async (req, res) => {
     const data = await this.service.patchOrder(req.userId!, this.kind, Number(req.params.id), req.body);
     res.json(ApiResponse.success(data));

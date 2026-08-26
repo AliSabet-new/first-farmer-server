@@ -1949,6 +1949,7 @@ export const productSupplyOrders = mysqlTable(
   "product_supply_orders",
   {
     id: bigPk(),
+    contractRef: varchar("contract_ref", { length: 24 }).notNull(),
     requestId: bigint("request_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => productSupplyRequests.id, { onDelete: "restrict", onUpdate: "cascade" }),
@@ -1985,6 +1986,7 @@ export const productSupplyOrders = mysqlTable(
   },
   (t) => [
     uniqueIndex("uk_pso_bid").on(t.bidId),
+    uniqueIndex("uk_pso_contract_ref").on(t.contractRef),
     index("ix_pso_business").on(t.businessId, t.status),
     index("ix_pso_request").on(t.requestId, t.status),
     index("ix_pso_requester").on(t.requesterUserId, t.status),
@@ -2108,6 +2110,7 @@ export const inputsSupplyOrders = mysqlTable(
   "inputs_supply_orders",
   {
     id: bigPk(),
+    contractRef: varchar("contract_ref", { length: 24 }).notNull(),
     requestId: bigint("request_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => inputsSupplyRequests.id, { onDelete: "restrict", onUpdate: "cascade" }),
@@ -2144,6 +2147,7 @@ export const inputsSupplyOrders = mysqlTable(
   },
   (t) => [
     uniqueIndex("uk_iso_bid").on(t.bidId),
+    uniqueIndex("uk_iso_contract_ref").on(t.contractRef),
     index("ix_iso_business").on(t.businessId, t.status),
     index("ix_iso_request").on(t.requestId, t.status),
     index("ix_iso_requester").on(t.requesterUserId, t.status),

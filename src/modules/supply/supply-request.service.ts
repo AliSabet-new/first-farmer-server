@@ -117,6 +117,9 @@ const toStoredPublicPath = (raw?: string | null) => {
   return toPublicStoragePath(raw)?.replace(/^\//, "") ?? raw.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
 };
 
+const buildSupplyContractRef = (kind: BusinessKind, bidId: number) =>
+  `CT-${kind === "PRODUCT" ? "PD" : "IN"}-${bidId.toString(36).toUpperCase().padStart(6, "0")}`;
+
 export class SupplyRequestService {
   constructor(private readonly db: DBService) {}
 
@@ -306,9 +309,9 @@ export class SupplyRequestService {
       eq(t.requests.approvalStatus, "APPROVED"),
       ne(t.requests.requesterUserId, userId),
       ne(t.requests.requestKind, "PRICE_INQUIRY"),
-      inArray(t.requests.status, ["OPEN", "ORDERED", "EXPIRED", "CLOSED", "CANCELLED"]),
+      // Supplier inbox is actionable RFPs only (OPEN). Expired/fulfilled stay off the list.
+      status ? eq(t.requests.status, status) : eq(t.requests.status, "OPEN"),
       or(eq(t.requests.visibility, "OPEN"), eq(t.requests.targetBusinessId, parent.id)),
-      status ? eq(t.requests.status, status) : undefined,
     );
 
     const rows = await this.db.instance
@@ -325,14 +328,22 @@ export class SupplyRequestService {
     const now = new Date();
 
     const matched = synced
+      .filter((row) => row.status === "OPEN")
       .filter((row) => isSupplierInboxMatch(row as RequestMatchRow, supplier, cityProvinceById, now))
       .sort((a, b) => compareInboxRequests(a as RequestMatchRow, b as RequestMatchRow, now));
 
-    const total = matched.length;
-    const paged = matched.slice(page * limit, page * limit + limit);
-    const withCounts = await this.withProposalCounts(kind, paged);
+    const withCounts = await this.withProposalCounts(kind, matched);
     const withFulfillment = await this.withFulfillmentQuantities(kind, withCounts);
-    const enriched = await this.enrichRequestRows(kind, withFulfillment);
+    const actionable = withFulfillment.filter((row) => {
+      const remaining = Number(row.remainingQuantity);
+      const requested = Number(row.quantity ?? 0);
+      if (requested > 0 && Number.isFinite(remaining) && remaining <= 0) return false;
+      return true;
+    });
+
+    const total = actionable.length;
+    const paged = actionable.slice(page * limit, page * limit + limit);
+    const enriched = await this.enrichRequestRows(kind, paged);
 
     const settings = await platformSettingsServiceInstance.get("supply_marketplace");
     const quota = await supplyRfpCreditsServiceInstance.getQuotaSummary(supplier.businessId, supplier.trustLevel, settings);
@@ -847,10 +858,12 @@ export class SupplyRequestService {
       const deliveryDueAt =
         bid.deliveryDays != null && bid.deliveryDays > 0 ? addDays(acceptedAt, bid.deliveryDays) : null;
       const orderStatus = mode === "ESCROW" ? ("PENDING_PAYMENT" as const) : ("ACCEPTED" as const);
+      const contractRef = buildSupplyContractRef(kind, bid.id);
 
       const [orderInserted] = await tx
         .insert(t.orders)
         .values({
+          contractRef,
           requestId,
           bidId: bid.id,
           businessId: bid.businessId,
@@ -875,6 +888,7 @@ export class SupplyRequestService {
         request,
         bid,
         orderId: orderInserted.id,
+        contractRef,
         remainingQuantity: nextRemaining,
         fulfilled,
         mode,
@@ -900,13 +914,6 @@ export class SupplyRequestService {
       .limit(1);
 
     if (owner) {
-      await conversationServiceInstance.findOrCreateSupplyConversation(
-        userId,
-        owner.ownerUserId,
-        t.conversationContext,
-        result.orderId,
-        result.request.title,
-      );
       await notificationServiceInstance.createForUser(owner.ownerUserId, {
         type: t.notifyOrder,
         title: "پیشنهاد شما پذیرفته شد",
@@ -918,16 +925,57 @@ export class SupplyRequestService {
 
     return {
       orderId: result.orderId,
+      contractRef: result.contractRef,
       requestId,
       proposalId: bidId,
       remainingQuantity: result.remainingQuantity,
       fulfilled: result.fulfilled,
       mode: result.mode,
       status: result.orderStatus,
-      conversationReady: result.mode === "CONTACT_ONLY",
+      conversationReady: false,
       paymentRequired: result.paymentRequired,
       amounts: result.amounts,
     };
+  }
+
+  async startOrderConversation(userId: number, kind: BusinessKind, orderId: number) {
+    const t = tables(kind);
+    const [order] = await this.db.instance
+      .select()
+      .from(t.orders)
+      .where(and(eq(t.orders.id, orderId), isNull(t.orders.deletedAt)))
+      .limit(1);
+    if (!order) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const parent = await businessServiceInstance.findParentByOwner(userId);
+    const isBuyer = order.requesterUserId === userId;
+    const isSupplier = parent?.id === order.businessId;
+    if (!isBuyer && !isSupplier) throw new AppError(...ErrorDefinitions.Http.Forbidden);
+
+    const [owner] = await this.db.instance
+      .select({ ownerUserId: businessProfiles.ownerUserId })
+      .from(businessProfiles)
+      .where(eq(businessProfiles.id, order.businessId))
+      .limit(1);
+    if (!owner) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const [requestRow] = await this.db.instance
+      .select({ title: t.requests.title })
+      .from(t.requests)
+      .where(eq(t.requests.id, order.requestId))
+      .limit(1);
+    const title = requestRow?.title?.trim() || order.contractRef || "قرارداد تأمین";
+
+    const conversation = await conversationServiceInstance.findOrCreateSupplyConversation(
+      userId,
+      order.requesterUserId,
+      owner.ownerUserId,
+      t.conversationContext,
+      orderId,
+      title,
+    );
+
+    return { publicId: conversation.publicId };
   }
 
   async patchOrder(userId: number, kind: BusinessKind, orderId: number, data: PatchSupplyOrderSchemaType) {
@@ -1003,7 +1051,7 @@ export class SupplyRequestService {
       .from(t.requests)
       .where(eq(t.requests.id, order.requestId))
       .limit(1);
-    const requestTitle = requestRow?.title?.trim() || `قرارداد #${orderId}`;
+    const requestTitle = requestRow?.title?.trim() || order.contractRef || `قرارداد #${orderId}`;
 
     const actedByBuyer = order.requesterUserId === userId;
     const [supplier] = await this.db.instance
@@ -1018,7 +1066,7 @@ export class SupplyRequestService {
           type: t.notifyOrder,
           title: "لغو قرارداد توسط خریدار",
           message: requestTitle,
-          actionUrl: `/profile/orders/${orderId}?role=supplier&stack=${kind}`,
+          actionUrl: `/profile/orders/${orderId}?role=supplier${kind === "INPUTS" ? "&stack=INPUTS" : ""}`,
           metadata: { requestId: order.requestId, orderId, kind, status: "CANCELLED" },
         });
       } else if (!actedByBuyer && order.requesterUserId !== userId) {
@@ -1026,7 +1074,7 @@ export class SupplyRequestService {
           type: t.notifyOrder,
           title: "لغو قرارداد توسط تأمین‌کننده",
           message: requestTitle,
-          actionUrl: `/profile/orders/${orderId}?role=buyer&stack=${kind}`,
+          actionUrl: `/profile/orders/${orderId}${kind === "INPUTS" ? "?stack=INPUTS" : ""}`,
           metadata: { requestId: order.requestId, orderId, kind, status: "CANCELLED" },
         });
       }
@@ -1036,7 +1084,7 @@ export class SupplyRequestService {
           type: t.notifyOrder,
           title: "تکمیل قرارداد",
           message: requestTitle,
-          actionUrl: `/profile/orders/${orderId}?role=supplier&stack=${kind}`,
+          actionUrl: `/profile/orders/${orderId}?role=supplier${kind === "INPUTS" ? "&stack=INPUTS" : ""}`,
           metadata: { requestId: order.requestId, orderId, kind, status: "COMPLETED" },
         });
       } else if (!actedByBuyer && order.requesterUserId !== userId) {
@@ -1044,7 +1092,7 @@ export class SupplyRequestService {
           type: t.notifyOrder,
           title: "تکمیل قرارداد",
           message: requestTitle,
-          actionUrl: `/profile/orders/${orderId}?role=buyer&stack=${kind}`,
+          actionUrl: `/profile/orders/${orderId}${kind === "INPUTS" ? "?stack=INPUTS" : ""}`,
           metadata: { requestId: order.requestId, orderId, kind, status: "COMPLETED" },
         });
       }
@@ -1072,6 +1120,7 @@ export class SupplyRequestService {
       this.db.instance
         .select({
           id: t.orders.id,
+          contractRef: t.orders.contractRef,
           requestId: t.orders.requestId,
           bidId: t.orders.bidId,
           businessId: t.orders.businessId,
@@ -1104,9 +1153,16 @@ export class SupplyRequestService {
       this.db.instance.select({ total: count() }).from(t.orders).where(where),
     ]);
 
+    const conversationByOrderId = await conversationServiceInstance.findSupplyConversationPublicIds(
+      t.conversationContext,
+      rows.map((row) => row.id),
+    );
+
     return {
       data: rows.map((row) => ({
         id: row.id,
+        contractRef: row.contractRef,
+        conversationPublicId: conversationByOrderId.get(row.id) ?? null,
         requestId: row.requestId,
         bidId: row.bidId,
         proposalId: row.bidId,

@@ -117,6 +117,11 @@ export function createSupplyKindRoutes(kind: BusinessKind) {
   router.patch("/bids/:id", validate({ params: SupplyIdParamSchema, body: UpdateSupplyBidSchema }), controller.updateBid);
   router.post("/bids/:id/withdraw", validate({ params: SupplyIdParamSchema }), controller.withdrawBid);
   router.get("/orders/mine", validate({ query: SupplyOrdersMineQuerySchema }), controller.listMyOrders);
+  router.post(
+    "/orders/:id/start-conversation",
+    validate({ params: SupplyIdParamSchema }),
+    controller.startOrderConversation,
+  );
   router.patch("/orders/:id", validate({ params: SupplyIdParamSchema, body: PatchSupplyOrderSchema }), controller.patchOrder);
   if (kind === "PRODUCT") {
     router.get("/promotion/fees", controller.getPromotionFees);
