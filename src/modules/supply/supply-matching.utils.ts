@@ -49,6 +49,11 @@ export function computeWaveOpensAt(
   return { gold, green, base };
 }
 
+export type WaveMatchOptions = {
+  /** When false (Phase 0 default), skip trust-wave delays. */
+  enabled?: boolean;
+};
+
 /** Trust wave gate for OPEN requests (DIRECT always passes). */
 export function isWaveUnlockedForTrust(
   request: Pick<
@@ -57,8 +62,11 @@ export function isWaveUnlockedForTrust(
   >,
   trustLevel: number,
   now = new Date(),
+  options: WaveMatchOptions = {},
 ): boolean {
   if (request.visibility === "DIRECT") return true;
+  // Phase 0: waves stay off until platform setting waves.enabled === true.
+  if (options.enabled !== true) return true;
 
   const gold = toDate(request.waveGoldOpensAt);
   const green = toDate(request.waveGreenOpensAt);
@@ -80,7 +88,8 @@ export function categoriesOverlap(
   const requested = normalizeCategories(requestCategories);
   if (requested.length === 0) return true;
   const supplier = normalizeCategories(supplierCategories);
-  if (supplier.length === 0) return false;
+  // Empty supplier categories = no specialty filter yet → show all (free-phase / incomplete profile).
+  if (supplier.length === 0) return true;
   return requested.some((category) => supplier.includes(category));
 }
 
@@ -105,13 +114,14 @@ export function isSupplierInboxMatch(
   supplier: SupplierMatchProfile,
   cityProvinceById: Map<number, number>,
   now = new Date(),
+  waveOptions: WaveMatchOptions = { enabled: false },
 ): boolean {
   if (request.requestKind === "PRICE_INQUIRY") return false;
   if (request.visibility === "DIRECT") {
     return request.targetBusinessId === supplier.businessId;
   }
   if (request.visibility !== "OPEN") return false;
-  if (!isWaveUnlockedForTrust(request, supplier.trustLevel, now)) return false;
+  if (!isWaveUnlockedForTrust(request, supplier.trustLevel, now, waveOptions)) return false;
 
   const provinceId = request.cityId != null ? (cityProvinceById.get(request.cityId) ?? null) : null;
   if (!coverageMatches(request.cityId, provinceId, supplier)) return false;

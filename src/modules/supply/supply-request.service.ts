@@ -17,6 +17,7 @@ import {
   productSupplierListingMedia,
   productSupplyOrders,
   productSupplyRequests,
+  provinces,
 } from "@/config";
 import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
@@ -29,11 +30,15 @@ import { notificationServiceInstance } from "@modules/notification/notification.
 import { conversationServiceInstance } from "@modules/conversation";
 import { businessServiceInstance } from "@modules/business/business.service";
 import {
-  assertBidUnit,
   assertCanBidOnRequest,
   assertNotSelfDeal,
   isRequestDeadlinePassed,
   resolveRequestDeadline,
+  shiftRequestDeadlineFromApproval,
+  supplyOrderBuyerUrl,
+  supplyOrderSupplierUrl,
+  supplyRequestBuyerUrl,
+  supplyRequestSupplierUrl,
 } from "@modules/supply/supply.utils";
 import {
   addDays,
@@ -123,7 +128,12 @@ const buildSupplyContractRef = (kind: BusinessKind, bidId: number) =>
 export class SupplyRequestService {
   constructor(private readonly db: DBService) {}
 
-  async createRequest(userId: number, kind: BusinessKind, data: CreateSupplyRequestSchemaType) {
+  async createRequest(
+    userId: number,
+    kind: BusinessKind,
+    data: CreateSupplyRequestSchemaType,
+    referenceImage?: UploadedFileDetails | null,
+  ) {
     const t = tables(kind);
     let targetBusinessId = data.targetBusinessId ?? null;
     let listingId = data.listingId ?? null;
@@ -148,6 +158,12 @@ export class SupplyRequestService {
 
     const deadlineAt = resolveRequestDeadline(data.deadlineAt ?? null);
     const isOpen = data.visibility === "OPEN";
+    const activityCategories =
+      data.activityCategories?.length
+        ? data.activityCategories
+        : data.productType?.trim()
+          ? [data.productType.trim()]
+          : [];
 
     const [inserted] = await this.db.instance
       .insert(t.requests)
@@ -160,6 +176,7 @@ export class SupplyRequestService {
         title: data.title,
         productType: data.productType ?? null,
         description: data.description ?? null,
+        referenceImagePath: toStoredPublicPath(referenceImage?.path ?? referenceImage?.url) ?? null,
         quantity: data.quantity != null ? toDecimalString(data.quantity) : null,
         unit,
         cityId: data.cityId ?? null,
@@ -168,7 +185,7 @@ export class SupplyRequestService {
         budgetPrice: data.budgetPrice != null ? toDecimalString(data.budgetPrice) : null,
         deadlineAt,
         expiresAt: deadlineAt,
-        activityCategories: data.activityCategories ?? [],
+        activityCategories,
         status: isOpen ? "PENDING_ADMIN" : "OPEN",
         approvalStatus: isOpen ? "PENDING" : "APPROVED",
         ownerUnread: !isOpen,
@@ -326,10 +343,12 @@ export class SupplyRequestService {
     const cityIds = [...new Set(synced.map((row) => row.cityId).filter((id): id is number => id != null))];
     const cityProvinceById = await this.loadCityProvinceMap(cityIds);
     const now = new Date();
+    const settings = await platformSettingsServiceInstance.get("supply_marketplace");
+    const waveOptions = { enabled: settings.waves.enabled };
 
     const matched = synced
       .filter((row) => row.status === "OPEN")
-      .filter((row) => isSupplierInboxMatch(row as RequestMatchRow, supplier, cityProvinceById, now))
+      .filter((row) => isSupplierInboxMatch(row as RequestMatchRow, supplier, cityProvinceById, now, waveOptions))
       .sort((a, b) => compareInboxRequests(a as RequestMatchRow, b as RequestMatchRow, now));
 
     const withCounts = await this.withProposalCounts(kind, matched);
@@ -345,7 +364,6 @@ export class SupplyRequestService {
     const paged = actionable.slice(page * limit, page * limit + limit);
     const enriched = await this.enrichRequestRows(kind, paged);
 
-    const settings = await platformSettingsServiceInstance.get("supply_marketplace");
     const quota = await supplyRfpCreditsServiceInstance.getQuotaSummary(supplier.businessId, supplier.trustLevel, settings);
 
     return {
@@ -394,11 +412,15 @@ export class SupplyRequestService {
       const cityProvinceById = await this.loadCityProvinceMap(
         request.cityId != null ? [request.cityId] : [],
       );
-      if (!isSupplierInboxMatch(request as RequestMatchRow, supplier, cityProvinceById)) {
+      const settings = await platformSettingsServiceInstance.get("supply_marketplace");
+      if (
+        !isSupplierInboxMatch(request as RequestMatchRow, supplier, cityProvinceById, new Date(), {
+          enabled: settings.waves.enabled,
+        })
+      ) {
         throw new AppError(...ErrorDefinitions.Http.Forbidden);
       }
 
-      const settings = await platformSettingsServiceInstance.get("supply_marketplace");
       await supplyRfpCreditsServiceInstance.assertCanViewOpenRequest(
         parent.id,
         kind,
@@ -559,9 +581,6 @@ export class SupplyRequestService {
     }
     assertNotSelfDeal(request.requesterUserId, parent.ownerUserId);
     const bidUnit = data.unit ?? request.unit ?? null;
-    if (request.requestKind !== "PRICE_INQUIRY") {
-      assertBidUnit(request.unit, bidUnit);
-    }
 
     if (request.visibility === "OPEN" && request.requestKind !== "PRICE_INQUIRY") {
       const [business] = await this.db.instance
@@ -580,7 +599,12 @@ export class SupplyRequestService {
       const cityProvinceById = await this.loadCityProvinceMap(
         request.cityId != null ? [request.cityId] : [],
       );
-      if (!isSupplierInboxMatch(request as RequestMatchRow, supplier, cityProvinceById)) {
+      const settings = await platformSettingsServiceInstance.get("supply_marketplace");
+      if (
+        !isSupplierInboxMatch(request as RequestMatchRow, supplier, cityProvinceById, new Date(), {
+          enabled: settings.waves.enabled,
+        })
+      ) {
         throw new AppError("این درخواست در محدوده فعالیت شما نیست.", 403);
       }
     }
@@ -624,6 +648,67 @@ export class SupplyRequestService {
 
     const depositAmount =
       data.depositAmount != null && data.depositAmount > 0 ? toDecimalString(data.depositAmount) : null;
+
+    const [existingPending] = await this.db.instance
+      .select()
+      .from(t.bids)
+      .where(
+        and(
+          eq(t.bids.requestId, requestId),
+          eq(t.bids.businessId, parent.id),
+          eq(t.bids.status, "PENDING"),
+          isNull(t.bids.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    // Revise the open pending bid instead of creating a duplicate.
+    if (existingPending) {
+      await this.db.instance
+        .update(t.bids)
+        .set({
+          price: toDecimalString(data.price)!,
+          unit: bidUnit,
+          message: data.message ?? null,
+          availableQty: data.availableQty != null ? toDecimalString(data.availableQty) : null,
+          deliveryDays: data.deliveryDays ?? null,
+          listingId: data.listingId ?? null,
+          depositAmount,
+        })
+        .where(eq(t.bids.id, existingPending.id));
+
+      const storedPaths = mediaPaths
+        .map((path) => toStoredPublicPath(path))
+        .filter((path): path is string => Boolean(path));
+      if (storedPaths.length > 0) {
+        await this.db.instance.delete(t.bidMedia).where(eq(t.bidMedia.bidId, existingPending.id));
+        await this.db.instance.insert(t.bidMedia).values(
+          storedPaths.map((filePath, sortOrder) => ({
+            bidId: existingPending.id,
+            filePath,
+            sortOrder,
+          })),
+        );
+      }
+
+      if (request.requestKind === "PRICE_INQUIRY") {
+        await this.db.instance
+          .update(t.requests)
+          .set({ status: "CLOSED", requesterUnread: true })
+          .where(eq(t.requests.id, requestId));
+      } else {
+        await this.db.instance
+          .update(t.requests)
+          .set({ requesterUnread: true })
+          .where(eq(t.requests.id, requestId));
+      }
+
+      const [enriched] = await this.enrichBids(
+        kind,
+        await this.db.instance.select().from(t.bids).where(eq(t.bids.id, existingPending.id)).limit(1),
+      );
+      return enriched;
+    }
 
     try {
       const [inserted] = await this.db.instance
@@ -673,7 +758,7 @@ export class SupplyRequestService {
           type: t.notifyBid,
           title: "پیشنهاد جدید",
           message: request.title,
-          actionUrl: `/profile/business`,
+          actionUrl: supplyRequestBuyerUrl(requestId, kind),
           metadata: { requestId, bidId: inserted.id, kind },
         });
       }
@@ -684,7 +769,13 @@ export class SupplyRequestService {
       );
       return enriched;
     } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "ER_DUP_ENTRY") {
+      const mysqlError =
+        error && typeof error === "object" && "cause" in error && error.cause && typeof error.cause === "object"
+          ? (error.cause as { code?: string })
+          : error && typeof error === "object"
+            ? (error as { code?: string })
+            : null;
+      if (mysqlError?.code === "ER_DUP_ENTRY") {
         throw new AppError("برای این درخواست قبلاً پیشنهاد ثبت کرده‌اید. آن را ویرایش کنید.", 409);
       }
       throw error;
@@ -733,9 +824,6 @@ export class SupplyRequestService {
             : null
           : undefined,
     });
-    if (data.unit !== undefined && request.requestKind !== "PRICE_INQUIRY") {
-      assertBidUnit(request.unit, data.unit);
-    }
     if (Object.keys(payload).length > 0) {
       await this.db.instance.update(t.bids).set(payload).where(eq(t.bids.id, bidId));
     }
@@ -918,7 +1006,7 @@ export class SupplyRequestService {
         type: t.notifyOrder,
         title: "پیشنهاد شما پذیرفته شد",
         message: result.request.title,
-        actionUrl: "/profile/business",
+        actionUrl: supplyOrderSupplierUrl(result.orderId, kind),
         metadata: { requestId, orderId: result.orderId, kind },
       });
     }
@@ -1066,7 +1154,7 @@ export class SupplyRequestService {
           type: t.notifyOrder,
           title: "لغو قرارداد توسط خریدار",
           message: requestTitle,
-          actionUrl: `/profile/orders/${orderId}?role=supplier${kind === "INPUTS" ? "&stack=INPUTS" : ""}`,
+          actionUrl: supplyOrderSupplierUrl(orderId, kind),
           metadata: { requestId: order.requestId, orderId, kind, status: "CANCELLED" },
         });
       } else if (!actedByBuyer && order.requesterUserId !== userId) {
@@ -1074,7 +1162,7 @@ export class SupplyRequestService {
           type: t.notifyOrder,
           title: "لغو قرارداد توسط تأمین‌کننده",
           message: requestTitle,
-          actionUrl: `/profile/orders/${orderId}${kind === "INPUTS" ? "?stack=INPUTS" : ""}`,
+          actionUrl: supplyOrderBuyerUrl(orderId, kind),
           metadata: { requestId: order.requestId, orderId, kind, status: "CANCELLED" },
         });
       }
@@ -1084,7 +1172,7 @@ export class SupplyRequestService {
           type: t.notifyOrder,
           title: "تکمیل قرارداد",
           message: requestTitle,
-          actionUrl: `/profile/orders/${orderId}?role=supplier${kind === "INPUTS" ? "&stack=INPUTS" : ""}`,
+          actionUrl: supplyOrderSupplierUrl(orderId, kind),
           metadata: { requestId: order.requestId, orderId, kind, status: "COMPLETED" },
         });
       } else if (!actedByBuyer && order.requesterUserId !== userId) {
@@ -1092,7 +1180,7 @@ export class SupplyRequestService {
           type: t.notifyOrder,
           title: "تکمیل قرارداد",
           message: requestTitle,
-          actionUrl: `/profile/orders/${orderId}${kind === "INPUTS" ? "?stack=INPUTS" : ""}`,
+          actionUrl: supplyOrderBuyerUrl(orderId, kind),
           metadata: { requestId: order.requestId, orderId, kind, status: "COMPLETED" },
         });
       }
@@ -1228,6 +1316,7 @@ export class SupplyRequestService {
         type: t.notifyRequest,
         title: "درخواست تامین رد شد",
         message: data.reason ?? row.title,
+        actionUrl: supplyRequestBuyerUrl(id, kind),
         metadata: { requestId: id, kind },
       });
       return { id, rejected: true };
@@ -1236,12 +1325,20 @@ export class SupplyRequestService {
     const settings = await platformSettingsServiceInstance.get("supply_marketplace");
     const approvedAt = new Date();
     const waves = computeWaveOpensAt(approvedAt, settings.waves);
+    const shiftedDeadline = shiftRequestDeadlineFromApproval({
+      createdAt: row.createdAt,
+      deadlineAt: row.deadlineAt,
+      expiresAt: row.expiresAt,
+      approvedAt,
+    });
     await this.db.instance
       .update(t.requests)
       .set({
         status: "OPEN",
         approvalStatus: "APPROVED",
         ownerUnread: true,
+        deadlineAt: shiftedDeadline,
+        expiresAt: shiftedDeadline,
         waveGoldOpensAt: waves.gold,
         waveGreenOpensAt: waves.green,
         waveBaseOpensAt: waves.base,
@@ -1428,6 +1525,7 @@ export class SupplyRequestService {
       targetBusinessId?: number | null;
       referenceImagePath?: string | null;
       title?: string;
+      cityId?: number | null;
     },
   >(kind: BusinessKind, rows: T[]) {
     if (rows.length === 0) return [];
@@ -1441,8 +1539,11 @@ export class SupplyRequestService {
         rows.map((row) => row.targetBusinessId).filter((id): id is number => id != null && id > 0),
       ),
     ];
+    const cityIds = [
+      ...new Set(rows.map((row) => row.cityId).filter((id): id is number => id != null && id > 0)),
+    ];
 
-    const [listings, mediaRows, businesses] = await Promise.all([
+    const [listings, mediaRows, businesses, cityRows] = await Promise.all([
       listingIds.length === 0
         ? Promise.resolve([] as Array<{ id: number; title: string; unit: string | null }>)
         : this.db.instance
@@ -1474,6 +1575,17 @@ export class SupplyRequestService {
             })
             .from(businessProfiles)
             .where(inArray(businessProfiles.id, businessIds)),
+      cityIds.length === 0
+        ? Promise.resolve([] as Array<{ id: number; name: string; provinceName: string | null }>)
+        : this.db.instance
+            .select({
+              id: cities.id,
+              name: cities.name,
+              provinceName: provinces.name,
+            })
+            .from(cities)
+            .leftJoin(provinces, eq(provinces.id, cities.provinceId))
+            .where(inArray(cities.id, cityIds)),
     ]);
 
     const listingById = new Map(listings.map((row) => [row.id, row]));
@@ -1484,17 +1596,21 @@ export class SupplyRequestService {
       }
     }
     const businessById = new Map(businesses.map((row) => [row.id, row]));
+    const cityById = new Map(cityRows.map((row) => [row.id, row]));
 
     return rows.map((row) => {
       const listing = row.listingId != null ? listingById.get(row.listingId) : undefined;
       const coverPath = row.listingId != null ? coverByListing.get(row.listingId) ?? null : null;
       const business =
         row.targetBusinessId != null ? businessById.get(row.targetBusinessId) : undefined;
+      const city = row.cityId != null ? cityById.get(row.cityId) : undefined;
 
       return {
         ...row,
         title: listing?.title ?? row.title,
         referenceImagePath: row.referenceImagePath ?? null,
+        cityName: city?.name ?? null,
+        provinceName: city?.provinceName ?? null,
         supplierProductId: row.listingId ?? null,
         supplierProduct: listing
           ? {
@@ -1727,8 +1843,8 @@ export class SupplyRequestService {
       type,
       title,
       message,
-      actionUrl: "/profile/business",
-      metadata: { requestId, kind },
+      actionUrl: supplyRequestSupplierUrl(requestId, kind, { tab: "requests" }),
+      metadata: { requestId, kind, businessId },
     });
   }
 
@@ -1763,13 +1879,14 @@ export class SupplyRequestService {
   ) {
     const t = tables(kind);
     const ownerIds = await this.matchedSupplierOwnerIds(kind, request);
+    const actionUrl = supplyRequestSupplierUrl(request.id, kind, { tab: "requests" });
     await Promise.all(
       ownerIds.map((ownerUserId) =>
         notificationServiceInstance.createForUser(ownerUserId, {
           type: t.notifyRequest,
           title,
           message: request.title ?? title,
-          actionUrl: "/profile/business",
+          actionUrl,
           metadata: { requestId: request.id, kind },
         }),
       ),
@@ -1780,6 +1897,8 @@ export class SupplyRequestService {
   private async matchedSupplierOwnerIds(kind: BusinessKind, request: RequestMatchRow, now = new Date()) {
     const child = kind === "PRODUCT" ? productBusinessProfiles : inputsBusinessProfiles;
     const cityProvinceById = await this.loadCityProvinceMap(request.cityId != null ? [request.cityId] : []);
+    const settings = await platformSettingsServiceInstance.get("supply_marketplace");
+    const waveOptions = { enabled: settings.waves.enabled };
     const rows = await this.db.instance
       .select({
         businessId: businessProfiles.id,
@@ -1804,7 +1923,7 @@ export class SupplyRequestService {
         coverageNationwide: row.coverageNationwide,
         coverageExport: row.coverageExport,
       };
-      if (isSupplierInboxMatch(request, supplier, cityProvinceById, now)) {
+      if (isSupplierInboxMatch(request, supplier, cityProvinceById, now, waveOptions)) {
         ownerIds.add(row.ownerUserId);
       }
     }

@@ -421,6 +421,20 @@
       "when": 1784556000000,
       "tag": "0059_supply_order_contract_ref",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "5",
+      "when": 1784557000000,
+      "tag": "0060_supply_bid_multi_per_business",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "5",
+      "when": 1784558000000,
+      "tag": "0061_supplier_cooperation_types",
+      "breakpoints": true
     }
   ]
 }

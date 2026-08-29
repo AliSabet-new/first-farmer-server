@@ -15,6 +15,7 @@ import type {
 } from "@modules/supply/supply-promotion.dto";
 import type { RequestMatchRow } from "@modules/supply/supply-matching.utils";
 import { walletServiceInstance, WalletService } from "@modules/wallet/wallet.service";
+import { supplyRequestBuyerUrl } from "@modules/supply/supply.utils";
 
 /** Phase 1 paid upgrades ship on product-supply first (same gate as escrow). */
 export const SUPPLY_PHASE1_MONEY_KINDS: readonly BusinessKind[] = SUPPLY_ESCROW_KINDS;
@@ -34,9 +35,7 @@ function hoursFromNow(hours: number) {
 }
 
 function promotionReturnPath(kind: BusinessKind, requestId: number) {
-  return kind === "PRODUCT"
-    ? `/profile/supply/product/requests/${requestId}`
-    : `/profile/supply/inputs/requests/${requestId}`;
+  return supplyRequestBuyerUrl(requestId, kind);
 }
 
 function asDate(value: Date | string | null | undefined): Date | null {

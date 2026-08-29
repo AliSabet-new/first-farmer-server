@@ -1,14 +1,78 @@
 import { AppError } from "@/core";
+import type { BusinessKind } from "@/config/schema/enums";
 
 export const DEFAULT_REQUEST_DEADLINE_DAYS = 7;
-export const MAX_REQUEST_DEADLINE_DAYS = 30;
+/** Keep in sync with client supply-request form (1–90 days). */
+export const MAX_REQUEST_DEADLINE_DAYS = 90;
+
+type SupplyNotifyTab = "requests" | "inquiries" | "contracts";
+
+const appendParams = (path: string, params: URLSearchParams) => {
+  const qs = params.toString();
+  return qs ? `${path}?${qs}` : path;
+};
+
+/** Buyer-facing request detail (my requests). */
+export function supplyRequestBuyerUrl(requestId: number, kind: BusinessKind) {
+  const params = new URLSearchParams();
+  if (kind === "INPUTS") params.set("stack", "INPUTS");
+  return appendParams(`/profile/requests/${requestId}`, params);
+}
+
+/** Supplier-facing request detail opened from business manage. */
+export function supplyRequestSupplierUrl(
+  requestId: number,
+  kind: BusinessKind,
+  opts?: { tab?: SupplyNotifyTab; inquiry?: boolean },
+) {
+  const params = new URLSearchParams({ from: "business" });
+  const tab = opts?.tab ?? "requests";
+  if (tab !== "requests") params.set("fromTab", tab);
+  if (opts?.inquiry) params.set("source", "inquiry");
+  if (kind === "INPUTS") params.set("stack", "INPUTS");
+  return appendParams(`/profile/requests/${requestId}`, params);
+}
+
+export function supplyOrderBuyerUrl(orderId: number, kind: BusinessKind) {
+  const params = new URLSearchParams();
+  if (kind === "INPUTS") params.set("stack", "INPUTS");
+  return appendParams(`/profile/orders/${orderId}`, params);
+}
+
+export function supplyOrderSupplierUrl(orderId: number, kind: BusinessKind) {
+  const params = new URLSearchParams({ role: "supplier" });
+  if (kind === "INPUTS") params.set("stack", "INPUTS");
+  return appendParams(`/profile/orders/${orderId}`, params);
+}
 
 export function resolveRequestDeadline(input?: Date | null, now = new Date()): Date {
   if (input) {
     const max = new Date(now.getTime() + MAX_REQUEST_DEADLINE_DAYS * 24 * 60 * 60 * 1000);
+    // Reject past dates; clamp far-future to max window.
+    if (input.getTime() <= now.getTime()) {
+      return new Date(now.getTime() + DEFAULT_REQUEST_DEADLINE_DAYS * 24 * 60 * 60 * 1000);
+    }
     return input.getTime() > max.getTime() ? max : input;
   }
   return new Date(now.getTime() + DEFAULT_REQUEST_DEADLINE_DAYS * 24 * 60 * 60 * 1000);
+}
+
+/** Preserve buyer-selected validity window when admin finally opens the RFP. */
+export function shiftRequestDeadlineFromApproval(input: {
+  createdAt: Date | string;
+  deadlineAt?: Date | string | null;
+  expiresAt?: Date | string | null;
+  approvedAt?: Date;
+}): Date {
+  const approvedAt = input.approvedAt ?? new Date();
+  const createdAt = new Date(input.createdAt);
+  const originalEnd = new Date(input.expiresAt ?? input.deadlineAt ?? createdAt);
+  const durationMs = Math.max(
+    DEFAULT_REQUEST_DEADLINE_DAYS * 24 * 60 * 60 * 1000,
+    originalEnd.getTime() - createdAt.getTime(),
+  );
+  const shifted = new Date(approvedAt.getTime() + durationMs);
+  return resolveRequestDeadline(shifted, approvedAt);
 }
 
 export function resolveRequestEndsAt(request: {
@@ -33,12 +97,6 @@ export function isRequestDeadlinePassed(
 export function assertNotSelfDeal(requesterUserId: number, ownerUserId: number) {
   if (requesterUserId === ownerUserId) {
     throw new AppError("امکان ارسال درخواست به کسب‌وکار خودتان وجود ندارد.", 403);
-  }
-}
-
-export function assertBidUnit(requestUnit: string | null | undefined, bidUnit?: string | null) {
-  if (bidUnit && requestUnit && bidUnit !== requestUnit) {
-    throw new AppError("واحد پیشنهاد باید با واحد درخواست یکی باشد.", 400);
   }
 }
 

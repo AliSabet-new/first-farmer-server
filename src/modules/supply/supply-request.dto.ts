@@ -23,7 +23,21 @@ export const CreateSupplyRequestSchema = z.object({
   pricePreference: z.enum(SUPPLY_PRICE_PREFERENCES).default("AWAITING_SUPPLIER"),
   budgetPrice: z.coerce.number().nonnegative().optional().nullable(),
   deadlineAt: z.coerce.date().optional(),
-  activityCategories: z.array(z.string().trim().min(1).max(64)).max(20).optional().default([]),
+  activityCategories: z
+    .preprocess((value) => {
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (!trimmed) return [];
+        try {
+          return JSON.parse(trimmed) as unknown;
+        } catch {
+          return [trimmed];
+        }
+      }
+      return value;
+    }, z.array(z.string().trim().min(1).max(64)).max(20))
+    .optional()
+    .default([]),
 }).superRefine((data, ctx) => {
   if (data.visibility === "DIRECT" && data.targetBusinessId == null && data.listingId == null) {
     ctx.addIssue({

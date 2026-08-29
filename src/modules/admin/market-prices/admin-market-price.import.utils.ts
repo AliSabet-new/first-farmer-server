@@ -70,6 +70,12 @@ export type ImportRowError = {
   message: string;
 };
 
+export type ImportSkippedRow = {
+  rowNumber: number;
+  reason: "unchanged" | "hub-filter" | "empty-row";
+  message: string;
+};
+
 const emptyCell = (value: unknown): boolean => {
   if (value == null) return true;
   if (typeof value === "string" && value.trim() === "") return true;
@@ -244,6 +250,7 @@ export type ParseSpreadsheetResult = {
   rows: ParsedImportRow[];
   errors: ImportRowError[];
   skipped: number;
+  skippedRows: ImportSkippedRow[];
 };
 
 export const parseSpreadsheetBuffer = (buffer: Buffer): ParseSpreadsheetResult => {
@@ -257,7 +264,7 @@ export const parseSpreadsheetBuffer = (buffer: Buffer): ParseSpreadsheetResult =
   const rows = mapSheetRows(sheet);
   const parsed: ParsedImportRow[] = [];
   const errors: ImportRowError[] = [];
-  let skipped = 0;
+  const skippedRows: ImportSkippedRow[] = [];
 
   rows.forEach((row, index) => {
     const rowNumber = index + 2;
@@ -269,17 +276,21 @@ export const parseSpreadsheetBuffer = (buffer: Buffer): ParseSpreadsheetResult =
     if (result.ok) {
       parsed.push(result.data);
     } else if (result.error.message === "ردیف خالی — رد شد") {
-      skipped += 1;
+      skippedRows.push({
+        rowNumber,
+        reason: "empty-row",
+        message: result.error.message,
+      });
     } else {
       errors.push(result.error);
     }
   });
 
-  if (parsed.length === 0 && errors.length === 0 && skipped === 0) {
+  if (parsed.length === 0 && errors.length === 0 && skippedRows.length === 0) {
     throw new Error("هیچ ردیف معتبری برای وارد کردن یافت نشد. حداقل و حداکثر قیمت را پر کنید.");
   }
 
-  return { rows: parsed, errors, skipped };
+  return { rows: parsed, errors, skipped: skippedRows.length, skippedRows };
 };
 
 export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => {

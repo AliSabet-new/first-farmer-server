@@ -43,7 +43,7 @@ export class SupplyRequestController {
   ) {}
 
   createRequest = catchAsync<CreateSupplyRequestSchemaType>(async (req, res) => {
-    const data = await this.service.createRequest(req.userId!, this.kind, req.body);
+    const data = await this.service.createRequest(req.userId!, this.kind, req.body, req.file ?? null);
     res.status(201).json(ApiResponse.success(data, "درخواست تامین ثبت شد"));
   });
 

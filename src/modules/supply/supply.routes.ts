@@ -99,7 +99,12 @@ export function createSupplyKindRoutes(kind: BusinessKind) {
     validate({ params: SupplyIdParamSchema }),
     controller.deletePriceInquiry,
   );
-  router.post("/requests", validate({ body: CreateSupplyRequestSchema }), controller.createRequest);
+  router.post(
+    "/requests",
+    priceInquiryImageUpload,
+    validate({ body: CreateSupplyRequestSchema }),
+    controller.createRequest,
+  );
   router.get("/requests/mine", validate({ query: SupplyMineQuerySchema }), controller.listMine);
   router.get("/requests/:id", validate({ params: SupplyIdParamSchema }), controller.getRequest);
   router.post("/requests/:id/cancel", validate({ params: SupplyIdParamSchema }), controller.cancelRequest);

@@ -32,8 +32,9 @@ function assertPhase1MoneyKind(kind: BusinessKind) {
   }
 }
 
-function packReturnPath(kind: BusinessKind) {
-  return kind === "PRODUCT" ? "/profile/business/product" : "/profile/business/inputs";
+function packReturnPath(businessId: number, kind: BusinessKind) {
+  const params = new URLSearchParams({ kind, tab: "requests" });
+  return `/profile/business/${businessId}?${params.toString()}`;
 }
 
 export class SupplyRfpCreditsService {
@@ -203,7 +204,7 @@ export class SupplyRfpCreditsService {
         pack: body.pack,
         credits,
         promotionAmount: amount,
-        returnPath: body.returnPath ?? packReturnPath(kind),
+        returnPath: body.returnPath ?? packReturnPath(parent.id, kind),
       },
     });
 

@@ -21,7 +21,9 @@ import {
 } from "@modules/business/supplier-trust.dto";
 import {
   businessApplicationMediaUpload,
+  businessProfileMediaUpload,
   hydrateBusinessApplicationBody,
+  hydrateBusinessProfileBody,
 } from "@modules/business/business-application-upload";
 import { createOwnerInboxRoutes, createOwnerListingRoutes } from "@modules/supply/supply.routes";
 import { LockCollateralBodySchema } from "@modules/supply/supply-contract.dto";
@@ -62,7 +64,13 @@ meRouter.post(
   businessControllerInstance.lockProductCollateral,
 );
 meRouter.get("/", businessControllerInstance.getMine);
-meRouter.patch("/", validate({ body: PatchMyBusinessSchema }), businessControllerInstance.patchMine);
+meRouter.patch(
+  "/",
+  businessProfileMediaUpload,
+  hydrateBusinessProfileBody,
+  validate({ body: PatchMyBusinessSchema }),
+  businessControllerInstance.patchMine,
+);
 meRouter.patch("/product", validate({ body: PatchBusinessChildSchema }), businessControllerInstance.patchProductChild);
 meRouter.patch("/inputs", validate({ body: PatchBusinessChildSchema }), businessControllerInstance.patchInputsChild);
 meRouter.get("/:id/trust", validate({ params: BusinessTrustParamSchema }), businessControllerInstance.getTrustSummary);

@@ -20,6 +20,7 @@ import type { SupplyFinalPaymentMetadata, SupplyInitialPaymentMetadata } from "@
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import type { SupplyMarketplaceSettings } from "@modules/platform-settings/platform-settings.registry";
 import { walletServiceInstance, WalletService } from "@modules/wallet/wallet.service";
+import { supplyOrderBuyerUrl } from "@modules/supply/supply.utils";
 
 type OrderTable = typeof productSupplyOrders | typeof inputsSupplyOrders;
 type RequestTable = typeof productSupplyRequests | typeof inputsSupplyRequests;
@@ -49,8 +50,7 @@ const toMoney = (value: string | number | null | undefined) => {
 
 const roundToman = (value: number) => Math.round(value);
 
-const contractReturnPath = (kind: BusinessKind, orderId: number) =>
-  kind === "PRODUCT" ? `/profile/supply/product/orders/${orderId}` : `/profile/supply/inputs/orders/${orderId}`;
+const contractReturnPath = (kind: BusinessKind, orderId: number) => supplyOrderBuyerUrl(orderId, kind);
 
 /** Escrow ships on product-supply first; inputs-supply follows after product burn-in. */
 export const SUPPLY_ESCROW_KINDS: readonly BusinessKind[] = ["PRODUCT"];

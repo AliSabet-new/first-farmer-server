@@ -1672,6 +1672,7 @@ export const productBusinessProfiles = mysqlTable(
     roles: json("roles").$type<string[]>().notNull().default([]),
     activityCategories: json("activity_categories").$type<string[]>().notNull().default([]),
     transactionTypes: json("transaction_types").$type<string[]>().notNull().default([]),
+    cooperationTypes: json("cooperation_types").$type<string[]>().notNull().default([]),
     paymentTerms: json("payment_terms").$type<string[]>().notNull().default([]),
     coverageProvinceIds: json("coverage_province_ids").$type<number[]>().notNull().default([]),
     coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
@@ -1700,6 +1701,7 @@ export const inputsBusinessProfiles = mysqlTable(
     roles: json("roles").$type<string[]>().notNull().default([]),
     activityCategories: json("activity_categories").$type<string[]>().notNull().default([]),
     transactionTypes: json("transaction_types").$type<string[]>().notNull().default([]),
+    cooperationTypes: json("cooperation_types").$type<string[]>().notNull().default([]),
     paymentTerms: json("payment_terms").$type<string[]>().notNull().default([]),
     coverageProvinceIds: json("coverage_province_ids").$type<number[]>().notNull().default([]),
     coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
@@ -1926,7 +1928,7 @@ export const productSupplyBids = mysqlTable(
     ...timestamps(),
   },
   (t) => [
-    uniqueIndex("uk_psb_request_business").on(t.requestId, t.businessId),
+    index("ix_psb_request_business").on(t.requestId, t.businessId),
     index("ix_psb_business").on(t.businessId, t.status),
   ],
 );
@@ -2087,7 +2089,7 @@ export const inputsSupplyBids = mysqlTable(
     ...timestamps(),
   },
   (t) => [
-    uniqueIndex("uk_isb_request_business").on(t.requestId, t.businessId),
+    index("ix_isb_request_business").on(t.requestId, t.businessId),
     index("ix_isb_business").on(t.businessId, t.status),
   ],
 );

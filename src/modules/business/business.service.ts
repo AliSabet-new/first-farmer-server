@@ -9,7 +9,7 @@ import {
   productBusinessProfiles,
   users,
 } from "@/config";
-import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
+import { ErrorDefinitions, patchPayload, parseStringArray, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { slugify } from "@/common/utils/slug";
@@ -18,7 +18,11 @@ import { locationServiceInstance, type ResolvedCity } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { videoServiceInstance } from "@modules/video";
 
-import { parseKindPayload, type KindPayload } from "@modules/business/business-kind.registry";
+import {
+  coerceKindPayloadRaw,
+  parseKindPayload,
+  type KindPayload,
+} from "@modules/business/business-kind.registry";
 import type {
   AdminApplicationListQuerySchemaType,
   AdminBusinessByPhoneQuerySchemaType,
@@ -51,8 +55,9 @@ function defaultAdminKindPayload(kind: BusinessKind) {
       schemaVersion: 1 as const,
       roles: ["TRADER"],
       activityCategories: ["عمده"],
-      transactionTypes: ["SELL"],
-      paymentTerms: ["CASH"],
+      transactionTypes: [] as string[],
+      cooperationTypes: ["SPOT_SALE"],
+      paymentTerms: ["FULL_AT_TRADE"],
       coverageProvinceIds: [] as number[],
       coverageNationwide: true,
       coverageExport: false,
@@ -63,8 +68,9 @@ function defaultAdminKindPayload(kind: BusinessKind) {
     schemaVersion: 1 as const,
     roles: ["DISTRIBUTOR"],
     activityCategories: ["FERTILIZER"],
-    transactionTypes: ["SELL"],
-    paymentTerms: ["CASH"],
+    transactionTypes: [] as string[],
+    cooperationTypes: ["SPOT_SALE"],
+    paymentTerms: ["FULL_AT_TRADE"],
     coverageProvinceIds: [] as number[],
     coverageNationwide: true,
     coverageExport: false,
@@ -72,7 +78,88 @@ function defaultAdminKindPayload(kind: BusinessKind) {
   };
 }
 
+type ParentRow = typeof businessProfiles.$inferSelect;
 type ChildRow = typeof productBusinessProfiles.$inferSelect;
+type ApplicationRow = typeof businessApplications.$inferSelect;
+
+/** MariaDB often returns JSON columns as strings — normalize before API responses / inserts. */
+function serializeApplication<T extends ApplicationRow>(row: T) {
+  return {
+    ...row,
+    galleryPaths: parseStringArray(row.galleryPaths),
+    kindPayload: coerceKindPayloadRaw(row.kindPayload) as T["kindPayload"],
+  };
+}
+
+function serializeChild(row: ChildRow | null) {
+  if (!row) return null;
+  const coverageProvinceIds = Array.isArray(row.coverageProvinceIds)
+    ? row.coverageProvinceIds
+    : parseStringArray(row.coverageProvinceIds)
+        .map(Number)
+        .filter((n) => Number.isFinite(n));
+  return {
+    ...row,
+    roles: parseStringArray(row.roles),
+    activityCategories: parseStringArray(row.activityCategories),
+    transactionTypes: parseStringArray(row.transactionTypes),
+    cooperationTypes: parseStringArray(row.cooperationTypes),
+    paymentTerms: parseStringArray(row.paymentTerms),
+    coverageProvinceIds,
+    interestTags: parseStringArray(row.interestTags),
+  };
+}
+
+function toStoredPublicPath(raw?: string | null): string | null {
+  if (!raw?.trim()) return null;
+  let path = raw.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+  const publicIdx = path.indexOf("public/");
+  if (publicIdx >= 0) path = path.slice(publicIdx);
+  if (!path.startsWith("public/")) path = `public/${path}`;
+  return path;
+}
+
+function toPublicUrl(raw?: string | null): string | null {
+  const stored = toStoredPublicPath(raw);
+  return stored ? `/${stored}` : null;
+}
+
+async function serializeParent(row: ParentRow, db: DbOrTx) {
+  const galleryPaths = parseStringArray(row.galleryPaths)
+    .map((path) => toStoredPublicPath(path))
+    .filter((path): path is string => Boolean(path));
+  const logoPath = toStoredPublicPath(row.logoPath);
+  const coverPath = toStoredPublicPath(row.coverPath);
+  const labels = await locationServiceInstance.getLabelsByCityIds(
+    db,
+    row.cityId != null ? [row.cityId] : [],
+  );
+  const location = row.cityId != null ? labels.get(row.cityId) : undefined;
+  const gallery = galleryPaths.map((path) => ({
+    path,
+    url: toPublicUrl(path)!,
+  }));
+  const video = await videoServiceInstance.getForEntity("BUSINESS", row.id);
+
+  return {
+    ...row,
+    addressLine: row.address ?? null,
+    logoPath,
+    coverPath,
+    logoUrl: toPublicUrl(logoPath),
+    galleryPaths,
+    videoPublicId: video?.publicId ?? null,
+    cityName: location?.cityName ?? null,
+    provinceName: location?.provinceName ?? null,
+    locationLabel: location?.label ?? null,
+    media: {
+      gallery,
+      galleryUrls: gallery.map((item) => item.url),
+      videoPublicId: video?.publicId ?? null,
+      video,
+    },
+  };
+}
 
 export class BusinessService {
   constructor(private readonly db: DBService) {}
@@ -200,7 +287,7 @@ export class BusinessService {
   }
 
   async getApplication(userId: number, id: number) {
-    return this.requireOwnedApplication(userId, id);
+    return serializeApplication(await this.requireOwnedApplication(userId, id));
   }
 
   async getMine(userId: number) {
@@ -212,7 +299,11 @@ export class BusinessService {
       this.findChild("INPUTS", parent.id),
     ]);
 
-    return { business: parent, product, inputs };
+    return {
+      business: await serializeParent(parent, this.db.instance),
+      product: serializeChild(product),
+      inputs: serializeChild(inputs),
+    };
   }
 
   async patchMine(userId: number, data: PatchMyBusinessSchemaType) {
@@ -240,13 +331,18 @@ export class BusinessService {
       latitude: data.latitude !== undefined ? toDecimalString(data.latitude) : undefined,
       longitude: data.longitude !== undefined ? toDecimalString(data.longitude) : undefined,
       address: data.address,
-      logoPath: data.logoPath,
-      coverPath: data.coverPath,
-      galleryPaths: data.galleryPaths,
+      logoPath: data.logoPath !== undefined ? toStoredPublicPath(data.logoPath) : undefined,
+      coverPath: data.coverPath !== undefined ? toStoredPublicPath(data.coverPath) : undefined,
+      galleryPaths:
+        data.galleryPaths !== undefined
+          ? data.galleryPaths
+              .map((path) => toStoredPublicPath(path))
+              .filter((path): path is string => Boolean(path))
+          : undefined,
       status: data.status,
     });
 
-      if (Object.keys(payload).length > 0) {
+    if (Object.keys(payload).length > 0) {
       await this.db.instance.update(businessProfiles).set(payload).where(eq(businessProfiles.id, parent.id));
     }
 
@@ -375,6 +471,7 @@ export class BusinessService {
       supplierRoles: child.roles ?? [],
       activityCategories: child.activityCategories ?? [],
       transactionTypes: "transactionTypes" in child ? (child.transactionTypes ?? []) : [],
+      cooperationTypes: "cooperationTypes" in child ? (child.cooperationTypes ?? []) : [],
       paymentTerms: "paymentTerms" in child ? (child.paymentTerms ?? []) : [],
       interestTags: child.interestTags ?? [],
       yearsOfExperience: child.yearsOfExperience ?? null,
@@ -393,7 +490,7 @@ export class BusinessService {
       .where(and(eq(businessApplications.id, id), isNull(businessApplications.deletedAt)))
       .limit(1);
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
-    return row;
+    return serializeApplication(row);
   }
 
   async adminListApplications(query: AdminApplicationListQuerySchemaType) {
@@ -429,7 +526,10 @@ export class BusinessService {
     ]);
 
     return {
-      data: rows.map((row) => ({ ...row.application, ownerPhone: row.ownerPhone })),
+      data: rows.map((row) => ({
+        ...serializeApplication(row.application),
+        ownerPhone: row.ownerPhone,
+      })),
       pagination: buildPagePagination(page, limit, total),
     };
   }
@@ -533,7 +633,7 @@ export class BusinessService {
       });
     }
 
-    return row;
+    return row ? serializeApplication(row) : row;
   }
 
   async suspendBusiness(adminUserId: number, businessId: number, data: AdminSuspendBusinessSchemaType) {
@@ -588,7 +688,7 @@ export class BusinessService {
             description: application.description,
             logoPath: application.logoPath,
             coverPath: application.coverPath,
-            galleryPaths: application.galleryPaths ?? [],
+            galleryPaths: parseStringArray(application.galleryPaths),
             contactPhone: application.contactPhone,
             whatsappPhone: application.whatsappPhone,
             websiteUrl: application.websiteUrl,
@@ -651,7 +751,7 @@ export class BusinessService {
       metadata: { applicationId: id, businessId: result.parent.id, kind: result.application.kind },
     });
 
-    return result.application;
+    return serializeApplication(result.application);
   }
 
   private async insertChild(
@@ -681,6 +781,7 @@ export class BusinessService {
       roles: payload.roles,
       activityCategories: payload.activityCategories,
       transactionTypes: payload.transactionTypes,
+      cooperationTypes: payload.cooperationTypes,
       paymentTerms: payload.paymentTerms,
       coverageProvinceIds: payload.coverageProvinceIds,
       coverageNationwide: payload.coverageNationwide,

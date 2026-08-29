@@ -458,18 +458,21 @@ export type UserVideoUploadSettings = z.infer<typeof UserVideoUploadSettingsSche
 
 /**
  * Supply marketplace knobs. Runtime free-phase defaults:
- * escrow off, waves delays stored for later, quotas present but unused until matching APIs enforce,
+ * escrow off, trust waves off (delays stored for when enabled), quotas present but unused until matching APIs enforce,
  * bid caps null = unlimited until mid-traction enable.
  */
 export const SupplyMarketplaceSettingsSchema = z.object({
   escrowEnabled: z.coerce.boolean().default(false),
   waves: z
     .object({
+      /** When false, all trust levels see OPEN requests immediately (Phase 0). */
+      enabled: z.coerce.boolean().default(false),
       goldDelayHours: z.coerce.number().min(0).max(168).default(0),
       greenDelayHours: z.coerce.number().min(0).max(168).default(8),
       baseDelayHours: z.coerce.number().min(0).max(168).default(24),
     })
     .default({
+      enabled: false,
       goldDelayHours: 0,
       greenDelayHours: 8,
       baseDelayHours: 24,

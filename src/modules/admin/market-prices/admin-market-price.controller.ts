@@ -198,13 +198,16 @@ export class AdminMarketPriceController {
       result.created > 0 ? `${result.created} ایجاد` : null,
       result.updated > 0 ? `${result.updated} به‌روزرسانی` : null,
     ].filter(Boolean);
+    const skippedPart = result.skipped > 0 ? `${result.skipped} بدون تغییر` : null;
 
     const message =
       result.errors.length > 0
-        ? `${parts.join("، ") || "هیچ تغییری"}؛ ${result.errors.length} ردیف با خطا مواجه شد`
+        ? `${parts.join("، ") || "هیچ تغییری"}${skippedPart ? `، ${skippedPart}` : ""}؛ ${result.errors.length} ردیف با خطا مواجه شد`
         : changed > 0
-          ? `قیمت‌ها با موفقیت ${parts.join(" و ")} شدند`
-          : "هیچ قیمتی وارد نشد";
+          ? `قیمت‌ها با موفقیت ${parts.join(" و ")} شدند${skippedPart ? ` (${skippedPart})` : ""}`
+          : result.skipped > 0
+            ? `${result.skipped} ردیف بدون تغییر بود`
+            : "هیچ قیمتی وارد نشد";
 
     res.json(ApiResponse.success(result, message));
   });

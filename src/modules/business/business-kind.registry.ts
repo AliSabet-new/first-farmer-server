@@ -5,6 +5,7 @@ import {
   INPUTS_ACTIVITY_CATEGORIES,
   INPUTS_SUPPLIER_ROLES,
   PRICE_UNITS,
+  PRODUCT_SUPPLIER_COOPERATION_TYPES,
   PRODUCT_SUPPLIER_PAYMENT_TERMS,
   PRODUCT_SUPPLIER_ROLES,
   PRODUCT_SUPPLIER_TRANSACTION_TYPES,
@@ -23,18 +24,24 @@ const coverageFields = {
   interestTags: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
 };
 
-export const ProductKindPayloadSchema = z.object({
-  schemaVersion: z.literal(1).default(1),
-  roles: z.array(z.enum(PRODUCT_SUPPLIER_ROLES)).min(1, "حداقل یک نقش انتخاب کنید").max(8),
-  activityCategories: z.array(z.string().trim().min(1)).min(1, "حداقل یک دسته انتخاب کنید"),
-  transactionTypes: z
-    .array(z.enum(PRODUCT_SUPPLIER_TRANSACTION_TYPES))
+const dealFields = {
+  /** Legacy BUY|SELL|BOTH — optional; UI replaced by cooperationTypes. */
+  transactionTypes: z.array(z.enum(PRODUCT_SUPPLIER_TRANSACTION_TYPES)).default([]),
+  cooperationTypes: z
+    .array(z.enum(PRODUCT_SUPPLIER_COOPERATION_TYPES))
     .default([])
-    .refine((values) => values.length > 0, "حداقل یک نوع معامله انتخاب کنید"),
+    .refine((values) => values.length > 0, "حداقل یک نوع همکاری انتخاب کنید"),
   paymentTerms: z
     .array(z.enum(PRODUCT_SUPPLIER_PAYMENT_TERMS))
     .default([])
     .refine((values) => values.length > 0, "حداقل یک شرط پرداخت انتخاب کنید"),
+};
+
+export const ProductKindPayloadSchema = z.object({
+  schemaVersion: z.literal(1).default(1),
+  roles: z.array(z.enum(PRODUCT_SUPPLIER_ROLES)).min(1, "حداقل یک نقش انتخاب کنید").max(8),
+  activityCategories: z.array(z.string().trim().min(1)).min(1, "حداقل یک دسته انتخاب کنید"),
+  ...dealFields,
   ...coverageFields,
 });
 
@@ -44,14 +51,7 @@ export const InputsKindPayloadSchema = z.object({
   activityCategories: z
     .array(z.enum(INPUTS_ACTIVITY_CATEGORIES))
     .min(1, "حداقل یک دسته انتخاب کنید"),
-  transactionTypes: z
-    .array(z.enum(PRODUCT_SUPPLIER_TRANSACTION_TYPES))
-    .default([])
-    .refine((values) => values.length > 0, "حداقل یک نوع معامله انتخاب کنید"),
-  paymentTerms: z
-    .array(z.enum(PRODUCT_SUPPLIER_PAYMENT_TERMS))
-    .default([])
-    .refine((values) => values.length > 0, "حداقل یک شرط پرداخت انتخاب کنید"),
+  ...dealFields,
   ...coverageFields,
 });
 
@@ -59,7 +59,24 @@ export type ProductKindPayload = z.infer<typeof ProductKindPayloadSchema>;
 export type InputsKindPayload = z.infer<typeof InputsKindPayloadSchema>;
 export type KindPayload = ProductKindPayload | InputsKindPayload;
 
+/** Multer FormData and some MySQL JSON reads leave kindPayload as a JSON string. */
+export function coerceKindPayloadRaw(raw: unknown): unknown {
+  let value = raw;
+  for (let i = 0; i < 2; i++) {
+    if (typeof value !== "string") break;
+    const trimmed = value.trim();
+    if (!trimmed) break;
+    try {
+      value = JSON.parse(trimmed);
+    } catch {
+      break;
+    }
+  }
+  return value;
+}
+
 export function parseKindPayload(kind: BusinessKind, raw: unknown): KindPayload {
-  if (kind === "PRODUCT") return ProductKindPayloadSchema.parse(raw);
-  return InputsKindPayloadSchema.parse(raw);
+  const value = coerceKindPayloadRaw(raw);
+  if (kind === "PRODUCT") return ProductKindPayloadSchema.parse(value);
+  return InputsKindPayloadSchema.parse(value);
 }

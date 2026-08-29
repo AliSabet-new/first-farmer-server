@@ -206,9 +206,48 @@ export type BusinessKind = (typeof BUSINESS_KINDS)[number];
 export const BUSINESS_APPLICATION_STATUSES = ["DRAFT", "PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
 export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
 export const BUSINESS_CHILD_STATUSES = ["ACTIVE", "INACTIVE"] as const;
-export const PRODUCT_SUPPLIER_ROLES = ["FARMER", "TRADER", "COLD_STORAGE", "PACKHOUSE", "EXPORTER", "OTHER"] as const;
-export const PRODUCT_SUPPLIER_TRANSACTION_TYPES = ["BUY", "SELL", "EXPORT", "IMPORT"] as const;
-export const PRODUCT_SUPPLIER_PAYMENT_TERMS = ["CASH", "CREDIT", "NEGOTIABLE"] as const;
+/** PRODUCT apply «نوع فعالیت» — do not change unless product owner asks. */
+export const PRODUCT_SUPPLIER_ROLES = [
+  "FARMER",
+  "TRADER",
+  "WHOLESALE",
+  "TRADING_COMPANY",
+  "DISTRIBUTOR",
+  "BROKER",
+  "EXPORTER",
+  "IMPORTER",
+  "COLD_STORAGE",
+  "SORTING",
+  "PACKHOUSE", // legacy alias of SORTING
+  "MARKET_STALL",
+  "PROCESSING_PLANT",
+  "AGRICULTURAL_COOPERATIVE",
+  "LABORATORY", // legacy
+  "OTHER",
+] as const;
+/** Legacy نوع معامله (خرید / فروش / هردو) — optional; prefer cooperationTypes. */
+export const PRODUCT_SUPPLIER_TRANSACTION_TYPES = ["BUY", "SELL", "BOTH"] as const;
+export const PRODUCT_SUPPLIER_PAYMENT_TERMS = [
+  "FULL_AT_TRADE",
+  "ADVANCE_AND_SETTLEMENT",
+  "ON_DELIVERY",
+  "DEFERRED",
+  "NEGOTIABLE",
+  // legacy
+  "CASH",
+  "CREDIT",
+] as const;
+/** نوع همکاری با خریداران */
+export const PRODUCT_SUPPLIER_COOPERATION_TYPES = [
+  "SPOT_SALE",
+  "CONTINUOUS_SUPPLY",
+  "LONG_TERM_COOPERATION",
+  "CUSTOM_SUPPLY",
+  "SUPPLY_CONTRACT",
+  // legacy
+  "SPOT_TRANSACTION",
+  "LONG_TERM_CONTRACT",
+] as const;
 export const INPUTS_SUPPLIER_ROLES = [
   "MANUFACTURER",
   "IMPORTER",

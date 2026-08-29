@@ -5,9 +5,16 @@ import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
 import { formBoolean } from "@/common/utils/form-boolean";
 import { iranPhoneSchema } from "@/common/utils/phone";
 
-import { InputsKindPayloadSchema, ProductKindPayloadSchema } from "@modules/business/business-kind.registry";
+import {
+  coerceKindPayloadRaw,
+  InputsKindPayloadSchema,
+  ProductKindPayloadSchema,
+} from "@modules/business/business-kind.registry";
 
 const optionalUrl = z.string().trim().url("آدرس نامعتبر است").max(512).optional().nullable().or(z.literal("").transform(() => null));
+
+/** Accept object or JSON string (multipart FormData). */
+const kindPayloadField = z.preprocess((value) => coerceKindPayloadRaw(value), z.unknown());
 
 export const BusinessApplicationIntroSchema = z.object({
   displayName: z.string().trim().min(3, "نام کسب‌وکار باید حداقل ۳ کاراکتر باشد").max(200),
@@ -29,7 +36,7 @@ export const BusinessApplicationIntroSchema = z.object({
 
 export const CreateBusinessApplicationSchema = BusinessApplicationIntroSchema.extend({
   kind: z.enum(BUSINESS_KINDS),
-  kindPayload: z.unknown(),
+  kindPayload: kindPayloadField,
 }).superRefine((data, ctx) => {
   const hasLatitude = data.latitude != null;
   const hasLongitude = data.longitude != null;
@@ -58,7 +65,7 @@ export type CreateBusinessApplicationSchemaType = z.infer<typeof CreateBusinessA
 export const UpdateBusinessApplicationSchema = BusinessApplicationIntroSchema.partial()
   .extend({
     kind: z.enum(BUSINESS_KINDS).optional(),
-    kindPayload: z.unknown().optional(),
+    kindPayload: kindPayloadField.optional(),
   })
   .superRefine((data, ctx) => {
     const hasLatitude = data.latitude != null;
@@ -126,7 +133,20 @@ export const PatchMyBusinessSchema = z.object({
   address: z.string().trim().max(500).optional().nullable(),
   logoPath: z.string().trim().min(1).max(512).optional().nullable(),
   coverPath: z.string().trim().min(1).max(512).optional().nullable(),
-  galleryPaths: z.array(z.string().trim().min(1).max(512)).max(12).optional(),
+  galleryPaths: z
+    .preprocess((value) => {
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (!trimmed) return [];
+        try {
+          return JSON.parse(trimmed) as unknown;
+        } catch {
+          return value;
+        }
+      }
+      return value;
+    }, z.array(z.string().trim().min(1).max(512)).max(12))
+    .optional(),
   status: z.enum(["ACTIVE", "INACTIVE"] as const).optional(),
   videoPublicId: z.string().trim().uuid().optional(),
 });
@@ -162,7 +182,7 @@ export const AdminProvisionBusinessSchema = BusinessApplicationIntroSchema.exten
   ownerFirstName: z.string().trim().max(80).optional().nullable(),
   ownerLastName: z.string().trim().max(80).optional().nullable(),
   kind: z.enum(BUSINESS_KINDS),
-  kindPayload: z.unknown(),
+  kindPayload: kindPayloadField,
   contactPhone: iranPhoneSchema.optional(),
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),

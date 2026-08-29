@@ -17,8 +17,8 @@ import {
   buildImportWorkbookBuffer,
   parseSpreadsheetBuffer,
   toDateOnlyString,
-  normalizeSnapshotDay,
   type ImportRowError,
+  type ImportSkippedRow,
   type ImportTemplateRow,
   type ParsedImportRow,
 } from "@modules/admin/market-prices/admin-market-price.import.utils";
@@ -31,21 +31,17 @@ export type ImportMarketPricesResult = {
   created: number;
   updated: number;
   skipped: number;
+  skippedRows: ImportSkippedRow[];
   errors: ImportRowError[];
 };
 
-const snapshotPricesEqual = (
-  left: {
-    minPrice: string | number | null | undefined;
-    maxPrice: string | number | null | undefined;
-    referencePrice?: string | number | null | undefined;
-  },
-  right: {
-    minPrice: string | number | null | undefined;
-    maxPrice: string | number | null | undefined;
-    referencePrice?: string | number | null | undefined;
-  },
-) => {
+type SnapshotPriceFields = {
+  minPrice: string | number | null | undefined;
+  maxPrice: string | number | null | undefined;
+  referencePrice?: string | number | null | undefined;
+};
+
+const snapshotPricesEqual = (left: SnapshotPriceFields, right: SnapshotPriceFields) => {
   const norm = (value: string | number | null | undefined) => {
     if (value == null || value === "") return null;
     const numeric = Number(value);
@@ -57,6 +53,15 @@ const snapshotPricesEqual = (
     norm(left.maxPrice) === norm(right.maxPrice) &&
     norm(left.referencePrice) === norm(right.referencePrice)
   );
+};
+
+const trackedItemKey = (hubId: number, commodityId: number, variantId: number | null | undefined) =>
+  `${hubId}:${commodityId}:${variantId ?? ""}`;
+
+const importEffectiveDate = () => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return today;
 };
 
 export class AdminMarketPriceImportService {
@@ -75,25 +80,51 @@ export class AdminMarketPriceImportService {
     options: ImportMarketPricesOptions = {},
     userId?: number,
   ): Promise<ImportMarketPricesResult> {
-    const { rows, errors: parseErrors, skipped: parseSkipped } = parseSpreadsheetBuffer(buffer);
+    const {
+      rows,
+      errors: parseErrors,
+      skipped: parseSkipped,
+      skippedRows: parseSkippedRows,
+    } = parseSpreadsheetBuffer(buffer);
     const errors: ImportRowError[] = [...parseErrors];
+    const skippedRows: ImportSkippedRow[] = [...parseSkippedRows];
     let created = 0;
     let updated = 0;
     let skipped = parseSkipped;
 
-    const { applicableRows, skipped: hubSkipped } = this.filterRowsByHub(rows, options.hubId);
-    skipped += hubSkipped;
+    const { applicableRows, skippedRows: hubSkippedRows } = this.filterRowsByHub(rows, options.hubId);
+    skippedRows.push(...hubSkippedRows);
+    skipped += hubSkippedRows.length;
 
     if (applicableRows.length === 0 && errors.length > 0) {
-      return { created: 0, updated: 0, skipped, errors };
+      return { created: 0, updated: 0, skipped, skippedRows, errors };
     }
 
+    const hubIds = [...new Set(applicableRows.map((row) => row.hubId))];
+    const trackedKeys = await this.loadTrackedItemKeys(hubIds);
+
     for (const row of applicableRows) {
+      const scopeKey = trackedItemKey(row.hubId, row.commodityId, row.variantId);
+      if (!trackedKeys.has(scopeKey)) {
+        errors.push({
+          rowNumber: row.rowNumber,
+          message: "این محصول در هاب انتخاب‌شده ردیابی نمی‌شود — شناسه هاب، محصول یا واریانت را بررسی کنید",
+        });
+        continue;
+      }
+
       try {
         const outcome = await this.upsertRow(row, userId);
         if (outcome === "created") created += 1;
         else if (outcome === "updated") updated += 1;
-        else skipped += 1;
+        else {
+          skipped += 1;
+          skippedRows.push({
+            rowNumber: row.rowNumber,
+            reason: "unchanged",
+            message: "قیمت‌ها برای امروز تغییری نکرده‌اند",
+          });
+        }
       } catch (error) {
         const message =
           error instanceof AppError
@@ -108,22 +139,33 @@ export class AdminMarketPriceImportService {
       }
     }
 
-    return { created, updated, skipped, errors };
+    return { created, updated, skipped, skippedRows, errors };
   }
 
   private filterRowsByHub(
     rows: ParsedImportRow[],
     hubId: number | undefined,
-  ): { applicableRows: ParsedImportRow[]; skipped: number } {
+  ): { applicableRows: ParsedImportRow[]; skippedRows: ImportSkippedRow[] } {
     if (hubId == null) {
-      return { applicableRows: rows, skipped: 0 };
+      return { applicableRows: rows, skippedRows: [] };
     }
 
-    const applicableRows = rows.filter((row) => row.hubId === hubId);
-    return {
-      applicableRows,
-      skipped: rows.length - applicableRows.length,
-    };
+    const applicableRows: ParsedImportRow[] = [];
+    const skippedRows: ImportSkippedRow[] = [];
+
+    for (const row of rows) {
+      if (row.hubId === hubId) {
+        applicableRows.push(row);
+      } else {
+        skippedRows.push({
+          rowNumber: row.rowNumber,
+          reason: "hub-filter",
+          message: `ردیف متعلق به هاب ${row.hubId} است و با هاب انتخاب‌شده (${hubId}) مطابقت ندارد`,
+        });
+      }
+    }
+
+    return { applicableRows, skippedRows };
   }
 
   private async upsertRow(
@@ -131,30 +173,19 @@ export class AdminMarketPriceImportService {
     userId?: number,
   ): Promise<"created" | "updated" | "skipped"> {
     const variantId = row.variantId ?? null;
-    const effectiveDateValue = toDateOnlyString(row.effectiveDate);
+    const effectiveDate = importEffectiveDate();
 
-    const latest = await this.findLatestSnapshot(row.hubId, row.commodityId, variantId);
+    const existing = await this.findExistingSnapshot(row.hubId, row.commodityId, variantId, effectiveDate);
     const incoming = {
       minPrice: row.minPrice,
       maxPrice: row.maxPrice,
       referencePrice: row.referencePrice ?? null,
     };
 
-    // Template prefills yesterday's prices onto today. Writing identical days
-    // makes changePercent always 0 — skip no-op rows so only real changes land.
-    if (latest && snapshotPricesEqual(latest, incoming)) {
-      const latestDay = normalizeSnapshotDay(latest.effectiveDate);
-      if (latestDay <= effectiveDateValue) {
-        return "skipped";
-      }
+    // Skip only when today's snapshot already has the same prices.
+    if (existing && snapshotPricesEqual(existing, incoming)) {
+      return "skipped";
     }
-
-    const existing = await this.findExistingSnapshot(
-      row.hubId,
-      row.commodityId,
-      variantId,
-      row.effectiveDate,
-    );
 
     await this.prices.upsertSnapshot(
       {
@@ -164,7 +195,7 @@ export class AdminMarketPriceImportService {
         minPrice: row.minPrice,
         maxPrice: row.maxPrice,
         referencePrice: row.referencePrice ?? null,
-        effectiveDate: row.effectiveDate,
+        effectiveDate,
         source: "IMPORT",
         note: null,
       },
@@ -172,35 +203,6 @@ export class AdminMarketPriceImportService {
     );
 
     return existing ? "updated" : "created";
-  }
-
-  private async findLatestSnapshot(
-    hubId: number,
-    commodityId: number,
-    variantId: number | null,
-  ) {
-    const [row] = await this.db.instance
-      .select({
-        id: marketPriceSnapshots.id,
-        minPrice: marketPriceSnapshots.minPrice,
-        maxPrice: marketPriceSnapshots.maxPrice,
-        referencePrice: marketPriceSnapshots.referencePrice,
-        effectiveDate: marketPriceSnapshots.effectiveDate,
-      })
-      .from(marketPriceSnapshots)
-      .where(
-        and(
-          eq(marketPriceSnapshots.hubId, hubId),
-          eq(marketPriceSnapshots.commodityId, commodityId),
-          variantId != null
-            ? eq(marketPriceSnapshots.variantId, variantId)
-            : isNull(marketPriceSnapshots.variantId),
-        ),
-      )
-      .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id))
-      .limit(1);
-
-    return row ?? null;
   }
 
   private async findExistingSnapshot(
@@ -211,7 +213,12 @@ export class AdminMarketPriceImportService {
   ) {
     const effectiveDateValue = toDateOnlyString(effectiveDate);
     const [row] = await this.db.instance
-      .select({ id: marketPriceSnapshots.id })
+      .select({
+        id: marketPriceSnapshots.id,
+        minPrice: marketPriceSnapshots.minPrice,
+        maxPrice: marketPriceSnapshots.maxPrice,
+        referencePrice: marketPriceSnapshots.referencePrice,
+      })
       .from(marketPriceSnapshots)
       .where(
         and(
@@ -224,9 +231,25 @@ export class AdminMarketPriceImportService {
           sql`DATE(${marketPriceSnapshots.effectiveDate}) = ${effectiveDateValue}`,
         ),
       )
+      .orderBy(desc(marketPriceSnapshots.id))
       .limit(1);
 
     return row ?? null;
+  }
+
+  private async loadTrackedItemKeys(hubIds: number[]) {
+    if (hubIds.length === 0) return new Set<string>();
+
+    const tracked = await this.db.instance
+      .select({
+        hubId: marketHubTrackedItems.hubId,
+        commodityId: marketHubTrackedItems.commodityId,
+        variantId: marketHubTrackedItems.variantId,
+      })
+      .from(marketHubTrackedItems)
+      .where(inArray(marketHubTrackedItems.hubId, hubIds));
+
+    return new Set(tracked.map((item) => trackedItemKey(item.hubId, item.commodityId, item.variantId)));
   }
 
   private async buildTemplateRows(hubId?: number): Promise<ImportTemplateRow[]> {
@@ -289,7 +312,7 @@ export class AdminMarketPriceImportService {
 
     const latestMap = new Map<string, (typeof latestSnapshots)[number]>();
     for (const snap of latestSnapshots) {
-      const key = `${snap.hubId}:${snap.commodityId}:${snap.variantId ?? ""}`;
+      const key = trackedItemKey(snap.hubId, snap.commodityId, snap.variantId);
       if (!latestMap.has(key)) latestMap.set(key, snap);
     }
 
@@ -299,7 +322,7 @@ export class AdminMarketPriceImportService {
 
     for (const item of tracked) {
       if (!hubIds.includes(item.hubId)) continue;
-      const key = `${item.hubId}:${item.commodityId}:${item.variantId ?? ""}`;
+      const key = trackedItemKey(item.hubId, item.commodityId, item.variantId);
       const latest = latestMap.get(key);
 
       rows.push({
