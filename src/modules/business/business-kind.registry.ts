@@ -11,6 +11,7 @@ import {
   PRODUCT_SUPPLIER_TRANSACTION_TYPES,
 } from "@/config/schema/enums";
 import type { BusinessKind } from "@/config/schema/enums";
+import { parseSupplierRoles } from "@modules/business/supplier-specialty-form";
 
 const coverageFields = {
   coverageProvinceIds: z.array(z.coerce.number().int().positive()).max(50).default([]),
@@ -39,7 +40,9 @@ const dealFields = {
 
 export const ProductKindPayloadSchema = z.object({
   schemaVersion: z.literal(1).default(1),
-  roles: z.array(z.enum(PRODUCT_SUPPLIER_ROLES)).min(1, "حداقل یک نقش انتخاب کنید").max(8),
+  roles: z
+    .preprocess((value) => parseSupplierRoles(value), z.array(z.enum(PRODUCT_SUPPLIER_ROLES)))
+    .pipe(z.array(z.enum(PRODUCT_SUPPLIER_ROLES)).min(1, "حداقل یک نقش انتخاب کنید").max(8)),
   activityCategories: z.array(z.string().trim().min(1)).min(1, "حداقل یک دسته انتخاب کنید"),
   ...dealFields,
   ...coverageFields,
@@ -47,7 +50,9 @@ export const ProductKindPayloadSchema = z.object({
 
 export const InputsKindPayloadSchema = z.object({
   schemaVersion: z.literal(1).default(1),
-  roles: z.array(z.enum(INPUTS_SUPPLIER_ROLES)).min(1, "حداقل یک نقش انتخاب کنید").max(8),
+  roles: z
+    .preprocess((value) => parseSupplierRoles(value), z.array(z.enum(INPUTS_SUPPLIER_ROLES)))
+    .pipe(z.array(z.enum(INPUTS_SUPPLIER_ROLES)).min(1, "حداقل یک نقش انتخاب کنید").max(8)),
   activityCategories: z
     .array(z.enum(INPUTS_ACTIVITY_CATEGORIES))
     .min(1, "حداقل یک دسته انتخاب کنید"),

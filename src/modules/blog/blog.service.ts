@@ -5,10 +5,11 @@ import { ErrorDefinitions } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 
-import { ARTICLE_DETAIL_SELECT, ARTICLE_LIST_SELECT } from "@modules/article/article.constants";
+import { ARTICLE_DETAIL_SELECT } from "@modules/article/article.constants";
 import { mergeArticleWhere, publishableArticleWhere } from "@modules/article/article-feed.utils";
 import { listingSearchWhere } from "@modules/listing/listing-feed.utils";
 import { BLOG_PRIORITY } from "@modules/blog/blog.constants";
+import { BLOG_LIST_SELECT, estimateArticleReadingTimeMinutes, toBlogListItem } from "@modules/blog/blog.utils";
 import { tagServiceInstance } from "@modules/tag";
 import type { BlogFeedQuerySchemaType, BlogRecommendedQuerySchemaType } from "@modules/blog/blog.dto";
 
@@ -39,7 +40,7 @@ export class BlogService {
 
     const [rows, [{ total }]] = await Promise.all([
       this.db.instance
-        .select(ARTICLE_LIST_SELECT)
+        .select(BLOG_LIST_SELECT)
         .from(articles)
         .where(where)
         .orderBy(...orderBy)
@@ -51,11 +52,12 @@ export class BlogService {
     const tagMap = await tagServiceInstance.getTagsForArticles(rows.map((row) => row.id));
 
     return {
-      data: rows.map((row) => ({
-        ...row,
-        categoryName: null,
-        tags: tagMap.get(row.id) ?? [],
-      })),
+      data: rows.map((row) =>
+        toBlogListItem(row, {
+          categoryName: null,
+          tags: tagMap.get(row.id) ?? [],
+        }),
+      ),
       pagination: buildPagePagination(page, limit, total),
     };
   }
@@ -68,7 +70,7 @@ export class BlogService {
     );
 
     const [row] = await this.db.instance
-      .select(ARTICLE_LIST_SELECT)
+      .select(BLOG_LIST_SELECT)
       .from(articles)
       .where(where)
       .orderBy(desc(articles.publishedAt), desc(articles.id))
@@ -78,11 +80,10 @@ export class BlogService {
 
     const tagMap = await tagServiceInstance.getTagsForArticles([row.id]);
 
-    return {
-      ...row,
+    return toBlogListItem(row, {
       categoryName: null,
       tags: tagMap.get(row.id) ?? [],
-    };
+    });
   }
 
   async listRecommended(query: BlogRecommendedQuerySchemaType) {
@@ -96,7 +97,7 @@ export class BlogService {
     );
 
     const rows = await this.db.instance
-      .select(ARTICLE_LIST_SELECT)
+      .select(BLOG_LIST_SELECT)
       .from(articles)
       .where(where)
       .orderBy(desc(articles.publishedAt), desc(articles.id))
@@ -106,11 +107,12 @@ export class BlogService {
 
     return rows
       .filter((row) => Boolean(row.coverImagePath?.trim()))
-      .map((row) => ({
-        ...row,
-        categoryName: null,
-        tags: tagMap.get(row.id) ?? [],
-      }));
+      .map((row) =>
+        toBlogListItem(row, {
+          categoryName: null,
+          tags: tagMap.get(row.id) ?? [],
+        }),
+      );
   }
 
   async getPostById(id: number) {
@@ -137,6 +139,7 @@ export class BlogService {
       categoryName: null,
       authorName: [authorFirstName, authorLastName].filter(Boolean).join(" ") || null,
       tags: tagMap.get(article.id) ?? [],
+      readingTimeMinutes: estimateArticleReadingTimeMinutes(article.body, article.excerpt),
     };
   }
 

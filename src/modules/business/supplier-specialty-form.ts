@@ -18,10 +18,25 @@ export type SupplierRole =
 
 const ALLOWED_ROLES = new Set<string>([...PRODUCT_SUPPLIER_ROLES, ...INPUTS_SUPPLIER_ROLES]);
 
-export const parseSupplierRoles = (value: unknown): SupplierRole[] =>
-  parseJsonArray<unknown>(value).filter(
-    (item): item is SupplierRole => typeof item === "string" && ALLOWED_ROLES.has(item),
-  );
+/** PACKHOUSE is a legacy alias of SORTING — never expose the English code. */
+const ROLE_ALIASES: Record<string, string> = {
+  PACKHOUSE: "SORTING",
+};
+
+export const normalizeSupplierRole = (role: string): string => ROLE_ALIASES[role] ?? role;
+
+export const parseSupplierRoles = (value: unknown): SupplierRole[] => {
+  const seen = new Set<string>();
+  const roles: SupplierRole[] = [];
+  for (const item of parseJsonArray<unknown>(value)) {
+    if (typeof item !== "string") continue;
+    const normalized = normalizeSupplierRole(item);
+    if (!ALLOWED_ROLES.has(normalized) || seen.has(normalized)) continue;
+    seen.add(normalized);
+    roles.push(normalized as SupplierRole);
+  }
+  return roles;
+};
 
 export type SpecialtyFieldOption = { value: string; label: string };
 
@@ -170,12 +185,6 @@ export const ROLE_SPECIALTY_FIELDS: Record<string, SpecialtyFieldDef[]> = {
     { key: "loadingCapability", label: "امکان بارگیری", type: "select", options: YES_NO },
   ],
   SORTING: [
-    { key: "sortingCapacity", label: "ظرفیت سورت", type: "text", maxLength: 120, placeholder: "مثلاً ۲۰ تن در روز" },
-    { key: "sortingLines", label: "تعداد خطوط سورت", type: "number", min: 0, max: 100 },
-    { key: "packagingServices", label: "خدمات بسته‌بندی", type: "text", maxLength: 300, placeholder: "انواع خدمات بسته‌بندی" },
-    { key: "packagingType", label: "نوع بسته‌بندی", type: "text", maxLength: 200, placeholder: "کارتن، سبد، فله…" },
-  ],
-  PACKHOUSE: [
     { key: "sortingCapacity", label: "ظرفیت سورت", type: "text", maxLength: 120, placeholder: "مثلاً ۲۰ تن در روز" },
     { key: "sortingLines", label: "تعداد خطوط سورت", type: "number", min: 0, max: 100 },
     { key: "packagingServices", label: "خدمات بسته‌بندی", type: "text", maxLength: 300, placeholder: "انواع خدمات بسته‌بندی" },
@@ -357,12 +366,6 @@ const roleSchemas: Record<string, z.ZodTypeAny> = {
     packagingServices: optionalText,
     packagingType: optionalText,
   }),
-  PACKHOUSE: z.object({
-    sortingCapacity: optionalText,
-    sortingLines: optionalNumber,
-    packagingServices: optionalText,
-    packagingType: optionalText,
-  }),
   MARKET_STALL: z.object({
     marketName: optionalText,
     stallNumber: optionalText,
@@ -408,6 +411,19 @@ export const SpecialtyProfileSchema = z.object({
 });
 export type SpecialtyProfileSchemaType = z.infer<typeof SpecialtyProfileSchema>;
 
+/** Legacy PACKHOUSE specialty rows fold into SORTING. */
+function collapseLegacySpecialtyByRole(
+  byRole: Record<string, Record<string, unknown>> | undefined,
+): Record<string, Record<string, unknown>> {
+  if (!byRole) return {};
+  const out = { ...byRole };
+  if (out.PACKHOUSE) {
+    out.SORTING = { ...out.PACKHOUSE, ...out.SORTING };
+    delete out.PACKHOUSE;
+  }
+  return out;
+}
+
 export const parseAndValidateSpecialtyProfile = (
   raw: unknown,
   supplierRoles: SupplierRole[],
@@ -421,9 +437,10 @@ export const parseAndValidateSpecialtyProfile = (
 
   const roles = supplierRoles.length > 0 ? supplierRoles : (["OTHER"] as SupplierRole[]);
   const byRole: Record<string, Record<string, unknown>> = {};
+  const collapsedByRole = collapseLegacySpecialtyByRole(base.data.byRole);
 
   for (const role of roles) {
-    const roleData = base.data.byRole?.[role] ?? {};
+    const roleData = collapsedByRole[role] ?? {};
     const schema = roleSchemas[role] ?? otherRoleSchema;
     const parsed = schema.safeParse(roleData);
     if (!parsed.success) {

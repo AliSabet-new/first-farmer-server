@@ -37,6 +37,7 @@ import type {
   UpdateBusinessApplicationSchemaType,
 } from "@modules/business/business.dto";
 import type { BusinessKind } from "@/config/schema/enums";
+import { parseSupplierRoles } from "@modules/business/supplier-specialty-form";
 import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
 import { normalizeIranPhone } from "@/common/utils/phone";
 
@@ -100,7 +101,7 @@ function serializeChild(row: ChildRow | null) {
         .filter((n) => Number.isFinite(n));
   return {
     ...row,
-    roles: parseStringArray(row.roles),
+    roles: parseSupplierRoles(row.roles),
     activityCategories: parseStringArray(row.activityCategories),
     transactionTypes: parseStringArray(row.transactionTypes),
     cooperationTypes: parseStringArray(row.cooperationTypes),
@@ -403,7 +404,7 @@ export class BusinessService {
         publishedAt: businessProfiles.publishedAt,
         trustLevel: businessProfiles.trustLevel,
         trustScore: businessProfiles.trustScore,
-        supplierRoles: child.roles,
+        supplierRoles: parseSupplierRoles(child.roles),
         activityCategories: child.activityCategories,
         yearsOfExperience: child.yearsOfExperience,
         interestTags: child.interestTags,
@@ -468,7 +469,7 @@ export class BusinessService {
       cityName: location?.cityName ?? null,
       provinceName: location?.provinceName ?? null,
       locationLabel: location?.label ?? null,
-      supplierRoles: child.roles ?? [],
+      supplierRoles: parseSupplierRoles(child.roles ?? []),
       activityCategories: child.activityCategories ?? [],
       transactionTypes: "transactionTypes" in child ? (child.transactionTypes ?? []) : [],
       cooperationTypes: "cooperationTypes" in child ? (child.cooperationTypes ?? []) : [],
@@ -778,7 +779,7 @@ export class BusinessService {
 
   private childColumnsFromPayload(payload: KindPayload) {
     return {
-      roles: payload.roles,
+      roles: parseSupplierRoles(payload.roles),
       activityCategories: payload.activityCategories,
       transactionTypes: payload.transactionTypes,
       cooperationTypes: payload.cooperationTypes,

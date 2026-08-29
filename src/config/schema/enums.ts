@@ -218,7 +218,8 @@ export const PRODUCT_SUPPLIER_ROLES = [
   "IMPORTER",
   "COLD_STORAGE",
   "SORTING",
-  "PACKHOUSE", // legacy alias of SORTING
+  /** @deprecated Legacy DB alias — normalized to SORTING; never shown in UI. */
+  "PACKHOUSE",
   "MARKET_STALL",
   "PROCESSING_PLANT",
   "AGRICULTURAL_COOPERATIVE",
