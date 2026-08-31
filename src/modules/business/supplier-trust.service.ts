@@ -15,6 +15,7 @@ import { AppError, DBService, dbServiceInstance } from "@/core";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { AdminUtils } from "@modules/admin/admin.utils";
 
+import type { BusinessKind } from "@/config/schema/enums";
 import {
   TRUST_LEVEL,
   TRUST_LEVEL_LABELS,
@@ -47,7 +48,7 @@ type VerificationKind = "SPECIALTY" | "FEATURED";
 export class SupplierTrustService {
   constructor(private readonly db: DBService) {}
 
-  async getMineSummary(userId: number, businessId: number) {
+  async getMineSummary(userId: number, businessId: number, kind?: BusinessKind) {
     const business = await this.assertOwnedBusiness(userId, businessId);
     const rows = await this.db.instance
       .select()
@@ -69,20 +70,7 @@ export class SupplierTrustService {
     const featured = latestByKind("FEATURED");
     const level = (business.trustLevel ?? TRUST_LEVEL.BASE) as TrustLevel;
 
-    const [[productChild], [inputsChild]] = await Promise.all([
-      this.db.instance
-        .select()
-        .from(productBusinessProfiles)
-        .where(eq(productBusinessProfiles.businessId, businessId))
-        .limit(1),
-      this.db.instance
-        .select()
-        .from(inputsBusinessProfiles)
-        .where(eq(inputsBusinessProfiles.businessId, businessId))
-        .limit(1),
-    ]);
-
-    const child = productChild ?? inputsChild ?? null;
+    const child = await this.resolveChild(businessId, kind);
     const supplierRoles = parseSupplierRoles(child?.roles);
     const existingProfile =
       specialty?.payload && typeof specialty.payload === "object"
@@ -127,6 +115,7 @@ export class SupplierTrustService {
     businessId: number,
     body: CreateSpecialtyTrustVerificationSchemaType,
     documents: UploadedFileDetails[] = [],
+    kind?: BusinessKind,
   ) {
     const business = await this.assertOwnedBusiness(userId, businessId);
     if (business.status !== "ACTIVE") {
@@ -143,19 +132,7 @@ export class SupplierTrustService {
       throw new AppError("حداقل یک مدرک الزامی است.", 400);
     }
 
-    const [[productChild], [inputsChild]] = await Promise.all([
-      this.db.instance
-        .select()
-        .from(productBusinessProfiles)
-        .where(eq(productBusinessProfiles.businessId, businessId))
-        .limit(1),
-      this.db.instance
-        .select()
-        .from(inputsBusinessProfiles)
-        .where(eq(inputsBusinessProfiles.businessId, businessId))
-        .limit(1),
-    ]);
-    const child = productChild ?? inputsChild ?? null;
+    const child = await this.resolveChild(businessId, kind);
     const supplierRoles = parseSupplierRoles(child?.roles);
 
     let specialtyProfile;
@@ -471,6 +448,25 @@ export class SupplierTrustService {
 
     if (!business) throw new AppError("پروفایل کسب‌وکار یافت نشد.", 404);
     return business;
+  }
+
+  private async resolveChild(businessId: number, kind?: BusinessKind) {
+    const [[productChild], [inputsChild]] = await Promise.all([
+      this.db.instance
+        .select()
+        .from(productBusinessProfiles)
+        .where(eq(productBusinessProfiles.businessId, businessId))
+        .limit(1),
+      this.db.instance
+        .select()
+        .from(inputsBusinessProfiles)
+        .where(eq(inputsBusinessProfiles.businessId, businessId))
+        .limit(1),
+    ]);
+
+    if (kind === "PRODUCT") return productChild ?? null;
+    if (kind === "INPUTS") return inputsChild ?? null;
+    return productChild ?? inputsChild ?? null;
   }
 
   private async findById(id: number, _withBusinessName = false) {

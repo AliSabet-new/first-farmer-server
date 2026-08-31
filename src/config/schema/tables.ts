@@ -1573,6 +1573,24 @@ export const businessProfiles = mysqlTable(
   ],
 );
 
+export const businessCoworkers = mysqlTable(
+  "business_coworkers",
+  {
+    id: bigPk(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    name: varchar("name", { length: 200 }).notNull(),
+    phone: varchar("phone", { length: 20 }),
+    specialty: varchar("specialty", { length: 500 }),
+    description: text("description"),
+    avatarPath: varchar("avatar_path", { length: 512 }),
+    displayOrder: smallint("display_order", { unsigned: true }).notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [index("ix_business_coworkers_business").on(t.businessId, t.displayOrder)],
+);
+
 export const supplierTrustVerifications = mysqlTable(
   "supplier_trust_verifications",
   {

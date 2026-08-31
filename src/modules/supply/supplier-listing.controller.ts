@@ -9,6 +9,7 @@ import type {
   SupplierListingMineQuerySchemaType,
   UpdateSupplierListingSchemaType,
 } from "@modules/supply/supplier-listing.dto";
+import type { CreateSupplierListingReviewSchemaType } from "@modules/supply/supplier-listing-review.dto";
 
 export class SupplierListingController {
   constructor(
@@ -29,8 +30,24 @@ export class SupplierListingController {
   });
 
   getPublic = catchAsync(async (req, res) => {
-    const data = await this.service.getPublic(this.kind, Number(req.params.id));
+    const query = req.query as { slug?: string };
+    const data = await this.service.getPublic(this.kind, Number(req.params.id), query.slug);
     res.json(ApiResponse.success(data));
+  });
+
+  listReviews = catchAsync(async (req, res) => {
+    const data = await this.service.listPublicReviews(this.kind, Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  createReview = catchAsync<CreateSupplierListingReviewSchemaType>(async (req, res) => {
+    const data = await this.service.createPublicReview(
+      req.userId!,
+      this.kind,
+      Number(req.params.id),
+      req.body,
+    );
+    res.status(201).json(ApiResponse.success(data, "نظر شما ثبت شد و پس از تأیید نمایش داده می‌شود"));
   });
 
   create = catchAsync<CreateSupplierListingSchemaType>(async (req, res) => {

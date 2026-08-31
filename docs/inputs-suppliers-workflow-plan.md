@@ -1,7 +1,8 @@
 # Inputs Suppliers — Complete Workflow Plan
 
 > **Status:** Design / planning document (expanded)  
-> **Scope:** End-to-end lifecycle for **INPUTS** (نهاده و تجهیزات) suppliers — onboarding, trust, catalog, marketplace requests, bids, contracts, monetization, ops, and QA  
+> **Scope:** End-to-end lifecycle for **INPUTS** (نهاده — مصرفی) suppliers — onboarding, trust, catalog, marketplace requests, bids, orders (سفارش), monetization, ops, and QA  
+> **Excludes:** Machinery, tools, and spare parts → see **`docs/equipment-suppliers-workflow-plan.md`** (third `EQUIPMENT` stack)  
 > **Mirror of:** Product supplier workflow (`docs/supply-marketplace-contract-plan.md`, `docs/supply-marketplace-progress.md`)  
 > **Rollout:** INPUTS shares the same architecture as PRODUCT today; **money features** (escrow, RFP packs, Quick/Pin) ship in **Phase 2b** after product burn-in  
 > **Codebase baseline:** Mirrored stacks — `inputs_business_profiles`, `inputs_supply_*`, `/inputs-supply`, `/inputs/{slug}`  
@@ -50,7 +51,9 @@
 
 ## 1. Vision
 
-Give **inputs & equipment suppliers** (کود، بذر، سم، آبیاری، گلخانه، ماشین‌آلات، ابزار، قطعات) the **same trustworthy marketplace** as agricultural product suppliers:
+Give **inputs suppliers** (کود، بذر، سم، آبیاری، گلخانه — **مصرفی**) the **same trustworthy marketplace** as agricultural product suppliers:
+
+> **تجهیزات** (ماشین‌آلات، ابزار، قطعات، اجاره و خدمات) are covered in a **separate EQUIPMENT stack** — see `docs/equipment-suppliers-workflow-plan.md`.
 
 - Discoverable public profile + catalog
 - Receive **matched OPEN RFPs** and **DIRECT** requests
@@ -71,28 +74,28 @@ Give **inputs & equipment suppliers** (کود، بذر، سم، آبیاری، �
 
 ## 2. How this relates to product suppliers
 
-| Topic | PRODUCT | INPUTS |
-|-------|---------|--------|
-| Business kind | `PRODUCT` | `INPUTS` |
-| Child profile table | `product_business_profiles` | `inputs_business_profiles` |
-| Supply API prefix | `/product-supply` | `/inputs-supply` |
-| Public directory | `/suppliers`, `/suppliers/{slug}` | `/inputs`, `/inputs/{slug}` |
-| Apply URL | `/suppliers/apply?kind=PRODUCT` | `/suppliers/apply?kind=INPUTS` |
-| Manage URL | `/profile/business/{id}?kind=PRODUCT&tab=…` | `/profile/business/{id}?kind=INPUTS&tab=…` |
-| Matching / inbox / bids | ✅ `createSupplyKindRoutes("INPUTS")` | ✅ Same |
-| Phase 1 money | ✅ `/product-supply` | ❌ `SUPPLY_PHASE1_MONEY_KINDS` |
-| Phase 2 escrow | ✅ `SUPPLY_ESCROW_KINDS = ["PRODUCT"]` | ❌ Forced `CONTACT_ONLY` |
-| Collateral lock | `POST /me/business/product/collateral/lock` | Planned: `…/inputs/collateral/lock` |
-| Default listing unit | TON | KG |
-| Activity taxonomy | 6 produce categories + category tree | 8 fixed enums |
-| Buyer request category | Optional free-text `productType` | **Required** `activityCategory` enum |
+| Topic | PRODUCT | INPUTS | EQUIPMENT |
+|-------|---------|--------|-----------|
+| Business kind | `PRODUCT` | `INPUTS` | `EQUIPMENT` (planned) |
+| Child profile table | `product_business_profiles` | `inputs_business_profiles` | `equipment_business_profiles` |
+| Supply API prefix | `/product-supply` | `/inputs-supply` | `/equipment-supply` |
+| Public directory | `/suppliers`, `/suppliers/{slug}` | `/inputs`, `/inputs/{slug}` | `/equipment`, `/equipment/{slug}` |
+| Apply URL | `/suppliers/apply?kind=PRODUCT` | `/suppliers/apply?kind=INPUTS` | `/suppliers/apply?kind=EQUIPMENT` |
+| Manage URL | `/profile/business/{id}?kind=PRODUCT&tab=…` | `/profile/business/{id}?kind=INPUTS&tab=…` | `…?kind=EQUIPMENT&tab=…` |
+| Matching / inbox / bids | ✅ | ✅ `createSupplyKindRoutes("INPUTS")` | Planned |
+| Phase 1 money | ✅ `/product-supply` | ❌ `SUPPLY_PHASE1_MONEY_KINDS` | ❌ |
+| Phase 2 escrow | ✅ `SUPPLY_ESCROW_KINDS = ["PRODUCT"]` | ❌ Phase 2b | ❌ Phase 2c |
+| Collateral lock | `POST /me/business/product/collateral/lock` | Planned: `…/inputs/collateral/lock` | Planned: `…/equipment/collateral/lock` |
+| Default listing unit | TON | KG | UNIT |
+| Activity taxonomy | 6 produce categories + category tree | **5 consumable enums** (target) | 10+ equipment enums |
+| Buyer request category | Optional free-text `productType` | **Required** `activityCategory` enum | **Required** + `fulfillmentMode` |
 
 **Shared services:** `supply-request.service.ts`, `supply-matching.utils.ts`, `supply-contract.service.ts`, `supply-promotion.service.ts`, wallet, `platform_settings.supply_marketplace`.
 
 **Reference docs:**
 - `docs/supply-marketplace-contract-plan.md`
 - `docs/supply-marketplace-progress.md`
-- `docs/BUSINESS-PLATFORM-TECHNICAL-PLAN.md`
+- `docs/equipment-suppliers-workflow-plan.md` — machinery, tools, spare parts, service/rental
 
 ---
 
@@ -136,7 +139,8 @@ Buyer operations
 users
   └── business_profiles (parent — shared name, location, media, trustLevel)
         ├── product_business_profiles   (kind=PRODUCT child)
-        └── inputs_business_profiles    (kind=INPUTS child)
+        ├── inputs_business_profiles    (kind=INPUTS child — consumables)
+        └── equipment_business_profiles (kind=EQUIPMENT child — planned)
 
 inputs_business_profiles
   └── inputs_supplier_listings (+ inputs_supplier_listing_media)
@@ -593,8 +597,8 @@ PATCH /inputs-supply/orders/:id  { status: COMPLETED | CANCELLED, cancelReason? 
 
 | Step | id | INPUTS-specific |
 |------|-----|-----------------|
-| 1 | intro | Title: «ثبت‌نام تأمین‌کننده نهاده و تجهیزات» |
-| 2 | activity | INPUTS roles + 8 categories; `interestTags` = brands/products |
+| 1 | intro | Title: «ثبت‌نام تأمین‌کننده نهاده» |
+| 2 | activity | INPUTS roles + **5 consumable categories**; `interestTags` = brands/products |
 | 3 | contacts | Same |
 | 4 | media | Same; video channel `products` (not `general`) |
 | 5 | review | Same terms checkbox |
@@ -1317,16 +1321,21 @@ Operational guidance for forms, catalog, and future کارشناس checklists.
 **Specs:** structureType, coverType, dimensions  
 **High ticket:** escrow valuable in 2b
 
-### MACHINERY (ماشین‌آلات)
+### MACHINERY / TOOLS / SPARE_PARTS — moved to EQUIPMENT
 
-**Specs:** model, year, hours  
-**itemCondition:** NEW or USED critical  
-**Request:** spare parts compatibility
+These categories are **no longer in INPUTS scope**. See `docs/equipment-suppliers-workflow-plan.md` §19 for playbooks.
 
-### TOOLS / SPARE_PARTS
+**Target `INPUTS_ACTIVITY_CATEGORIES` (consumables only):**
 
-**Specs:** partNumber, oemCompatible  
-**USED common** for machinery parts
+| Code | Label (FA) |
+|------|------------|
+| FERTILIZER | کود |
+| SEED | بذر |
+| CROP_PROTECTION | سم و کود زیستی |
+| IRRIGATION | آبیاری (مصرفی — لوله، قطره‌چکان، …) |
+| GREENHOUSE | گلخانه (مصرفی — پوشش، بست، …) |
+
+> **Note:** Code today still includes `MACHINERY`, `TOOLS`, `SPARE_PARTS` in `enums.ts` — remove at EQUIPMENT stack launch (migration §17 in equipment plan).
 
 ---
 

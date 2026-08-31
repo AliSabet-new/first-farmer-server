@@ -31,6 +31,7 @@ import {
   walletTransactions,
   payments,
   businessProfiles,
+  businessCoworkers,
   productBusinessProfiles,
   inputsBusinessProfiles,
   productSupplierListings,
@@ -152,6 +153,14 @@ export const businessProfilesRelations = relations(businessProfiles, ({ one, man
   productListings: many(productSupplierListings),
   inputsListings: many(inputsSupplierListings),
   trustVerifications: many(supplierTrustVerifications),
+  coworkers: many(businessCoworkers),
+}));
+
+export const businessCoworkersRelations = relations(businessCoworkers, ({ one }) => ({
+  business: one(businessProfiles, {
+    fields: [businessCoworkers.businessId],
+    references: [businessProfiles.id],
+  }),
 }));
 
 export const supplierTrustVerificationsRelations = relations(supplierTrustVerifications, ({ one }) => ({

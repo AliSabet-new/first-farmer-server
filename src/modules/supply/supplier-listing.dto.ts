@@ -99,6 +99,11 @@ export const SupplierListingIdParamSchema = z.object({
   id: z.coerce.number().int().positive(),
 });
 
+export const PublicSupplierListingQuerySchema = z.object({
+  slug: z.string().trim().min(1).max(220).optional(),
+});
+export type PublicSupplierListingQuerySchemaType = z.infer<typeof PublicSupplierListingQuerySchema>;
+
 export const SupplierListingMineQuerySchema = PaginationQuerySchema.extend({
   status: z.enum(STATUSES).optional(),
 });

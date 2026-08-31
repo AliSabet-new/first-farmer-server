@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNull, like, or, sql } from "drizzle-orm";
 
 import {
   auditLogs,
@@ -85,9 +85,21 @@ type ApplicationRow = typeof businessApplications.$inferSelect;
 
 /** MariaDB often returns JSON columns as strings — normalize before API responses / inserts. */
 function serializeApplication<T extends ApplicationRow>(row: T) {
+  const galleryPaths = parseStringArray(row.galleryPaths)
+    .map((path) => toStoredPublicPath(path))
+    .filter((path): path is string => Boolean(path));
+  const logoPath = toStoredPublicPath(row.logoPath);
+  const coverPath = toStoredPublicPath(row.coverPath);
   return {
     ...row,
-    galleryPaths: parseStringArray(row.galleryPaths),
+    logoPath,
+    coverPath,
+    logoUrl: toPublicUrl(logoPath),
+    galleryPaths,
+    media: {
+      gallery: galleryPaths.map((path) => ({ path, url: toPublicUrl(path)! })),
+      galleryUrls: galleryPaths.map((path) => toPublicUrl(path)!),
+    },
     kindPayload: coerceKindPayloadRaw(row.kindPayload) as T["kindPayload"],
   };
 }
@@ -125,6 +137,22 @@ function toPublicUrl(raw?: string | null): string | null {
   return stored ? `/${stored}` : null;
 }
 
+function mergeParentContactPatch(
+  parent: ParentRow,
+  application: Pick<
+    ApplicationRow,
+    "contactPhone" | "whatsappPhone" | "websiteUrl" | "instagramUrl" | "telegramUrl"
+  >,
+) {
+  return patchPayload({
+    contactPhone: parent.contactPhone ? undefined : application.contactPhone,
+    whatsappPhone: parent.whatsappPhone ? undefined : application.whatsappPhone,
+    websiteUrl: parent.websiteUrl ? undefined : application.websiteUrl,
+    instagramUrl: parent.instagramUrl ? undefined : application.instagramUrl,
+    telegramUrl: parent.telegramUrl ? undefined : application.telegramUrl,
+  });
+}
+
 async function serializeParent(row: ParentRow, db: DbOrTx) {
   const galleryPaths = parseStringArray(row.galleryPaths)
     .map((path) => toStoredPublicPath(path))
@@ -145,6 +173,11 @@ async function serializeParent(row: ParentRow, db: DbOrTx) {
   return {
     ...row,
     addressLine: row.address ?? null,
+    contactPhone: row.contactPhone ?? null,
+    whatsappPhone: row.whatsappPhone ?? null,
+    websiteUrl: row.websiteUrl ?? null,
+    instagramUrl: row.instagramUrl ?? null,
+    telegramUrl: row.telegramUrl ?? null,
     logoPath,
     coverPath,
     logoUrl: toPublicUrl(logoPath),
@@ -369,6 +402,18 @@ export class BusinessService {
       const parsed = parseKindPayload(kind, data.kindPayload);
       Object.assign(payload, this.childColumnsFromPayload(parsed));
     }
+    if (data.coverageProvinceIds !== undefined) {
+      payload.coverageProvinceIds = data.coverageProvinceIds;
+    }
+    if (data.coverageNationwide !== undefined) {
+      payload.coverageNationwide = data.coverageNationwide;
+    }
+    if (data.coverageExport !== undefined) {
+      payload.coverageExport = data.coverageExport;
+    }
+    if (data.coverageNotes !== undefined) {
+      payload.coverageNotes = data.coverageNotes?.trim() || null;
+    }
 
     if (Object.keys(payload).length > 0) {
       await this.db.instance.update(table).set(payload).where(eq(table.businessId, parent.id));
@@ -378,8 +423,45 @@ export class BusinessService {
   }
 
   async listPublic(kind: BusinessKind, query: PublicSupplierQuerySchemaType) {
-    const { page, limit, cityId, provinceId, search } = query;
+    const { page, limit, cityId, provinceId, search, role, verifiedOnly, hasProductsOnly, sort } = query;
     const child = kind === "PRODUCT" ? productBusinessProfiles : inputsBusinessProfiles;
+    const listingsTable = kind === "PRODUCT" ? "product_supplier_listings" : "inputs_supplier_listings";
+    const needle = search?.trim();
+    const roleFilterRaw = role?.trim().toUpperCase();
+    // One business can hold multiple roles — match membership, not exact array equality.
+    // SORTING also matches legacy PACKHOUSE values still stored in DB.
+    const roleCandidates = roleFilterRaw
+      ? roleFilterRaw === "SORTING"
+        ? (["SORTING", "PACKHOUSE"] as const)
+        : ([roleFilterRaw] as const)
+      : null;
+
+    const hasProductsExists = sql`EXISTS (
+      SELECT 1 FROM ${sql.raw(listingsTable)} AS listing
+      WHERE listing.business_id = ${businessProfiles.id}
+        AND listing.status = 'ACTIVE'
+        AND listing.deleted_at IS NULL
+    )`;
+
+    const listingCountExpr = sql<number>`(
+      SELECT COUNT(*) FROM ${sql.raw(listingsTable)} AS listing
+      WHERE listing.business_id = ${businessProfiles.id}
+        AND listing.status = 'ACTIVE'
+        AND listing.deleted_at IS NULL
+    )`;
+
+    const roleWhere = roleCandidates
+      ? or(
+          ...roleCandidates.map(
+            (code) =>
+              sql`(
+                JSON_CONTAINS(COALESCE(${child.roles}, JSON_ARRAY()), CAST(${JSON.stringify(code)} AS JSON))
+                OR JSON_SEARCH(COALESCE(${child.roles}, JSON_ARRAY()), 'one', ${code}, NULL, '$[*]') IS NOT NULL
+                OR CAST(${child.roles} AS CHAR) LIKE ${`%"${code}"%`}
+              )`,
+          ),
+        )
+      : undefined;
 
     const where = and(
       eq(businessProfiles.status, "ACTIVE"),
@@ -387,10 +469,24 @@ export class BusinessService {
       eq(child.status, "ACTIVE"),
       cityId ? eq(businessProfiles.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
-      search
-        ? or(like(child.name, `%${search}%`), like(businessProfiles.name, `%${search}%`))
+      verifiedOnly ? gte(businessProfiles.trustLevel, 2) : undefined,
+      roleWhere,
+      hasProductsOnly ? hasProductsExists : undefined,
+      needle
+        ? or(like(child.name, `%${needle}%`), like(businessProfiles.name, `%${needle}%`))
         : undefined,
     );
+
+    const orderBy =
+      sort === "rating"
+        ? [desc(businessProfiles.trustLevel), desc(businessProfiles.trustScore), desc(businessProfiles.id)]
+        : sort === "products"
+          ? [desc(listingCountExpr), desc(businessProfiles.id)]
+          : sort === "experience"
+            ? [desc(child.yearsOfExperience), desc(businessProfiles.id)]
+            : sort === "newest"
+              ? [desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
+              : [desc(businessProfiles.publishedAt), desc(businessProfiles.id)];
 
     const base = this.db.instance
       .select({
@@ -404,7 +500,7 @@ export class BusinessService {
         publishedAt: businessProfiles.publishedAt,
         trustLevel: businessProfiles.trustLevel,
         trustScore: businessProfiles.trustScore,
-        supplierRoles: parseSupplierRoles(child.roles),
+        roles: child.roles,
         activityCategories: child.activityCategories,
         yearsOfExperience: child.yearsOfExperience,
         interestTags: child.interestTags,
@@ -414,12 +510,12 @@ export class BusinessService {
       .leftJoin(cities, eq(businessProfiles.cityId, cities.id));
 
     const [rows, [{ total }]] = await Promise.all([
-      base.where(where).orderBy(desc(businessProfiles.publishedAt), desc(businessProfiles.id)).limit(limit).offset(page * limit),
+      base.where(where).orderBy(...orderBy).limit(limit).offset(page * limit),
       this.db.instance
-      .select({ total: count() })
-      .from(businessProfiles)
+        .select({ total: count() })
+        .from(businessProfiles)
         .innerJoin(child, eq(child.businessId, businessProfiles.id))
-      .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
+        .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
         .where(where),
     ]);
 
@@ -432,7 +528,20 @@ export class BusinessService {
       data: rows.map((row) => {
         const location = row.cityId != null ? labels.get(row.cityId) : undefined;
         return {
-          ...row,
+          id: row.id,
+          name: row.name,
+          slug: row.slug,
+          description: row.description,
+          logoPath: row.logoPath,
+          coverPath: row.coverPath,
+          cityId: row.cityId,
+          publishedAt: row.publishedAt,
+          trustLevel: row.trustLevel,
+          trustScore: row.trustScore,
+          activityCategories: parseStringArray(row.activityCategories),
+          yearsOfExperience: row.yearsOfExperience,
+          interestTags: parseStringArray(row.interestTags),
+          supplierRoles: parseSupplierRoles(row.roles),
           kind,
           cityName: location?.cityName ?? null,
           provinceName: location?.provinceName ?? null,
@@ -454,33 +563,26 @@ export class BusinessService {
     const child = await this.findChild(kind, parent.id);
     if (!child || child.status !== "ACTIVE") throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
-    const labels = await locationServiceInstance.getLabelsByCityIds(
-      this.db.instance,
-      parent.cityId != null ? [parent.cityId] : [],
-    );
-    const location = parent.cityId != null ? labels.get(parent.cityId) : undefined;
+    const serialized = await serializeParent(parent, this.db.instance);
 
     return {
-      ...parent,
+      ...serialized,
       kind,
       name: child.name || parent.name,
       displayName: child.name || parent.name,
       description: child.description ?? parent.description,
-      cityName: location?.cityName ?? null,
-      provinceName: location?.provinceName ?? null,
-      locationLabel: location?.label ?? null,
       supplierRoles: parseSupplierRoles(child.roles ?? []),
-      activityCategories: child.activityCategories ?? [],
-      transactionTypes: "transactionTypes" in child ? (child.transactionTypes ?? []) : [],
-      cooperationTypes: "cooperationTypes" in child ? (child.cooperationTypes ?? []) : [],
-      paymentTerms: "paymentTerms" in child ? (child.paymentTerms ?? []) : [],
-      interestTags: child.interestTags ?? [],
+      activityCategories: parseStringArray(child.activityCategories),
+      transactionTypes: "transactionTypes" in child ? parseStringArray(child.transactionTypes) : [],
+      cooperationTypes: "cooperationTypes" in child ? parseStringArray(child.cooperationTypes) : [],
+      paymentTerms: "paymentTerms" in child ? parseStringArray(child.paymentTerms) : [],
+      interestTags: parseStringArray(child.interestTags),
       yearsOfExperience: child.yearsOfExperience ?? null,
       coverageNationwide: child.coverageNationwide,
       coverageExport: child.coverageExport,
       coverageNotes: child.coverageNotes,
-      product: kind === "PRODUCT" ? child : null,
-      inputs: kind === "INPUTS" ? child : null,
+      product: kind === "PRODUCT" ? serializeChild(child) : null,
+      inputs: kind === "INPUTS" ? serializeChild(child) : null,
     };
   }
 
@@ -687,9 +789,11 @@ export class BusinessService {
             name: application.displayName,
             slug,
             description: application.description,
-            logoPath: application.logoPath,
-            coverPath: application.coverPath,
-            galleryPaths: parseStringArray(application.galleryPaths),
+            logoPath: toStoredPublicPath(application.logoPath),
+            coverPath: toStoredPublicPath(application.coverPath),
+            galleryPaths: parseStringArray(application.galleryPaths)
+              .map((path) => toStoredPublicPath(path))
+              .filter((path): path is string => Boolean(path)),
             contactPhone: application.contactPhone,
             whatsappPhone: application.whatsappPhone,
             websiteUrl: application.websiteUrl,
@@ -706,6 +810,26 @@ export class BusinessService {
           .$returningId();
         const [created] = await tx.select().from(businessProfiles).where(eq(businessProfiles.id, inserted.id)).limit(1);
         parent = created!;
+      } else {
+        // Second stack (e.g. INPUTS after PRODUCT): merge media from this application onto shared parent.
+        const appGallery = parseStringArray(application.galleryPaths)
+          .map((path) => toStoredPublicPath(path))
+          .filter((path): path is string => Boolean(path));
+        const existingGallery = parseStringArray(parent.galleryPaths)
+          .map((path) => toStoredPublicPath(path))
+          .filter((path): path is string => Boolean(path));
+        const mergedGallery = Array.from(new Set([...existingGallery, ...appGallery])).slice(0, 12);
+        const parentPatch = patchPayload({
+          ...mergeParentContactPatch(parent, application),
+          logoPath: parent.logoPath ? undefined : toStoredPublicPath(application.logoPath),
+          coverPath: parent.coverPath ? undefined : toStoredPublicPath(application.coverPath),
+          galleryPaths: mergedGallery.length > 0 ? mergedGallery : undefined,
+        });
+        if (Object.keys(parentPatch).length > 0) {
+          await tx.update(businessProfiles).set(parentPatch).where(eq(businessProfiles.id, parent.id));
+          const [refreshed] = await tx.select().from(businessProfiles).where(eq(businessProfiles.id, parent.id)).limit(1);
+          if (refreshed) parent = refreshed;
+        }
       }
 
       const existingChild = await this.findChild(application.kind, parent.id, tx);

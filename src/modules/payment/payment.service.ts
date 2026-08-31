@@ -339,7 +339,7 @@ export class PaymentService {
           return "COMPLETED" as const;
         } catch (error) {
           const message =
-            error instanceof AppError ? error.message : "فعال‌سازی قرارداد پس از پرداخت ناموفق بود.";
+            error instanceof AppError ? error.message : "فعال‌سازی سفارش پس از پرداخت ناموفق بود.";
           await tx
             .update(payments)
             .set({
@@ -364,7 +364,7 @@ export class PaymentService {
           return "COMPLETED" as const;
         } catch (error) {
           const message =
-            error instanceof AppError ? error.message : "پرداخت نهایی قرارداد پس از درگاه ناموفق بود.";
+            error instanceof AppError ? error.message : "پرداخت نهایی سفارش پس از درگاه ناموفق بود.";
           await tx
             .update(payments)
             .set({

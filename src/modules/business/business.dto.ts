@@ -11,7 +11,32 @@ import {
   ProductKindPayloadSchema,
 } from "@modules/business/business-kind.registry";
 
-const optionalUrl = z.string().trim().url("آدرس نامعتبر است").max(512).optional().nullable().or(z.literal("").transform(() => null));
+const emptyToNull = z.literal("").transform(() => null);
+
+const optionalWebsiteLink = z
+  .string()
+  .trim()
+  .max(512)
+  .optional()
+  .nullable()
+  .or(emptyToNull)
+  .refine(
+    (value) =>
+      !value ||
+      /^https?:\/\//i.test(value) ||
+      /^[\w@./-]+\.[\w.-]+/i.test(value) ||
+      /^[\w.-]+$/i.test(value),
+    "آدرس وب‌سایت نامعتبر است",
+  );
+
+/** Handles (@user), usernames, or full URLs — not strict URL validation. */
+const optionalSocialLink = z
+  .string()
+  .trim()
+  .max(512)
+  .optional()
+  .nullable()
+  .or(emptyToNull);
 
 /** Accept object or JSON string (multipart FormData). */
 const kindPayloadField = z.preprocess((value) => coerceKindPayloadRaw(value), z.unknown());
@@ -21,9 +46,9 @@ export const BusinessApplicationIntroSchema = z.object({
   description: z.string().trim().max(4000).optional().nullable(),
   contactPhone: iranPhoneSchema,
   whatsappPhone: iranPhoneSchema.optional().nullable(),
-  websiteUrl: optionalUrl,
-  instagramUrl: optionalUrl,
-  telegramUrl: optionalUrl,
+  websiteUrl: optionalWebsiteLink,
+  instagramUrl: optionalSocialLink,
+  telegramUrl: optionalSocialLink,
   cityId: z.coerce.number({ error: "انتخاب شهر الزامی است" }).int().positive(),
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
@@ -112,6 +137,10 @@ export const PublicSupplierQuerySchema = PaginationQuerySchema.extend({
   cityId: z.coerce.number().int().positive().optional(),
   provinceId: z.coerce.number().int().positive().optional(),
   search: z.string().trim().max(100).optional(),
+  role: z.string().trim().max(64).optional(),
+  verifiedOnly: formBoolean.optional(),
+  hasProductsOnly: formBoolean.optional(),
+  sort: z.enum(["default", "newest", "rating", "products", "experience"]).optional(),
 });
 export type PublicSupplierQuerySchemaType = z.infer<typeof PublicSupplierQuerySchema>;
 
@@ -124,9 +153,9 @@ export const PatchMyBusinessSchema = z.object({
   description: z.string().trim().max(4000).optional().nullable(),
   contactPhone: iranPhoneSchema.optional(),
   whatsappPhone: iranPhoneSchema.optional().nullable(),
-  websiteUrl: optionalUrl,
-  instagramUrl: optionalUrl,
-  telegramUrl: optionalUrl,
+  websiteUrl: optionalWebsiteLink,
+  instagramUrl: optionalSocialLink,
+  telegramUrl: optionalSocialLink,
   cityId: z.coerce.number().int().positive().optional(),
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
@@ -157,6 +186,10 @@ export const PatchBusinessChildSchema = z.object({
   name: z.string().trim().min(2).max(200).optional(),
   description: z.string().trim().max(4000).optional().nullable(),
   kindPayload: z.unknown().optional(),
+  coverageProvinceIds: z.array(z.coerce.number().int().positive()).max(40).optional(),
+  coverageNationwide: z.boolean().optional(),
+  coverageExport: z.boolean().optional(),
+  coverageNotes: z.string().trim().max(2000).optional().nullable(),
 });
 export type PatchBusinessChildSchemaType = z.infer<typeof PatchBusinessChildSchema>;
 

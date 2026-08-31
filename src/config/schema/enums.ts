@@ -6,7 +6,12 @@ export const APPROVAL_STATUSES = ["APPROVED", "PENDING", "REJECTED"] as const;
 export const CATEGORY_DOMAINS = ["CLASSIFIED", "OWNER_PRODUCT", "EVENT"] as const;
 
 export const LISTING_TYPES = ["SALE", "SELL", "RENTAL", "WANTED", "SERVICE"] as const;
-export const LISTING_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT"] as const;
+export const LISTING_ENTITY_TYPES = [
+  "CLASSIFIED",
+  "OWNER_PRODUCT",
+  "PRODUCT_SUPPLIER_LISTING",
+  "INPUTS_SUPPLIER_LISTING",
+] as const;
 export const PROMOTABLE_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT"] as const;
 export type PromotableEntityType = (typeof PROMOTABLE_ENTITY_TYPES)[number];
 export const LISTING_PROMOTION_TIERS = [0, 1, 2, 3, 4] as const;
@@ -256,12 +261,18 @@ export const INPUTS_SUPPLIER_ROLES = [
   "WHOLESALER",
   "RETAILER",
   "AGENT",
+  "COOPERATIVE",
   "OTHER",
 ] as const;
 export const INPUTS_ACTIVITY_CATEGORIES = [
+  "CROP_PROTECTION",
   "FERTILIZER",
   "SEED",
-  "CROP_PROTECTION",
+  "SEEDLING",
+  "SUBSTRATE",
+  "GROWTH_REGULATOR",
+  "SPECIALTY",
+  /** @deprecated Kept for existing rows — not offered in apply UI */
   "IRRIGATION",
   "GREENHOUSE",
   "MACHINERY",

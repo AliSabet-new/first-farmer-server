@@ -34,6 +34,7 @@ import { videoRoutes } from "@modules/video";
 import { tagRoutes } from "@modules/tag";
 import {
   businessApplicationRoutes,
+  businessCoworkerRoutes,
   inputsPublicRoutes,
   myBusinessRoutes,
   supplierRoutes,
@@ -114,6 +115,7 @@ rootRouter.use("/conversations", conversationRoutes);
 
 // ─── Business platform (parent + PRODUCT / INPUTS catalogs & supply) ────────
 rootRouter.use("/business-applications", businessApplicationRoutes);
+rootRouter.use("/businesses", businessCoworkerRoutes);
 rootRouter.use("/me/business", myBusinessRoutes);
 rootRouter.use("/suppliers", supplierRoutes);
 rootRouter.use("/inputs", inputsPublicRoutes);

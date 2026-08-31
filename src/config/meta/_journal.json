@@ -435,6 +435,41 @@
       "when": 1784558000000,
       "tag": "0061_supplier_cooperation_types",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "5",
+      "when": 1784559000000,
+      "tag": "0062_business_coworkers",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "5",
+      "when": 1784560000000,
+      "tag": "0063_business_profile_contact_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "5",
+      "when": 1784561000000,
+      "tag": "0064_fix_telegram_contact_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "5",
+      "when": 1784562000000,
+      "tag": "0065_inputs_activity_farming_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "5",
+      "when": 1784563000000,
+      "tag": "0066_supplier_listing_review_entity",
+      "breakpoints": true
     }
   ]
 }

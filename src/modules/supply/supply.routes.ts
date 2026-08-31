@@ -23,7 +23,12 @@ import {
   SupplierListingMineQuerySchema,
   UpdateInputsListingSchema,
   UpdateProductListingSchema,
+  PublicSupplierListingQuerySchema,
 } from "@modules/supply/supplier-listing.dto";
+import {
+  CreateSupplierListingReviewSchema,
+  SupplierListingReviewParamsSchema,
+} from "@modules/supply/supplier-listing-review.dto";
 import {
   AcceptSupplyBidSchema,
   AdminSupplyRequestListQuerySchema,
@@ -84,7 +89,12 @@ export function createSupplyKindRoutes(kind: BusinessKind) {
   const controller = supplyController(kind);
   const listings = listingController(kind);
 
-  router.get("/listings/:id", validate({ params: SupplierListingIdParamSchema }), listings.getPublic);
+  router.get("/listings/:id", validate({ params: SupplierListingIdParamSchema, query: PublicSupplierListingQuerySchema }), listings.getPublic);
+  router.get(
+    "/listings/:id/reviews",
+    validate({ params: SupplierListingReviewParamsSchema }),
+    listings.listReviews,
+  );
 
   router.use(authMiddlewareInstance.authenticate);
   router.get("/price-inquiries/unread-count", controller.priceInquiryUnreadCount);
@@ -93,6 +103,11 @@ export function createSupplyKindRoutes(kind: BusinessKind) {
     priceInquiryImageUpload,
     validate({ body: CreatePriceInquirySchema }),
     controller.createPriceInquiry,
+  );
+  router.post(
+    "/listings/:id/reviews",
+    validate({ params: SupplierListingReviewParamsSchema, body: CreateSupplierListingReviewSchema }),
+    listings.createReview,
   );
   router.delete(
     "/price-inquiries/:id",

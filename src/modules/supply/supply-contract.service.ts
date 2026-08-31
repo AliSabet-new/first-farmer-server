@@ -140,9 +140,9 @@ export class SupplyContractService {
   async payInitial(userId: number, kind: BusinessKind, orderId: number, returnPath?: string) {
     assertEscrowKind(kind);
     const order = await this.requireBuyerOrder(userId, kind, orderId);
-    if (order.mode !== "ESCROW") throw new AppError("این قرارداد حالت پرداخت امن ندارد.", 409);
+    if (order.mode !== "ESCROW") throw new AppError("این سفارش حالت پرداخت امن ندارد.", 409);
     if (order.status !== "PENDING_PAYMENT") {
-      throw new AppError("این قرارداد در وضعیت پرداخت اولیه نیست.", 409);
+      throw new AppError("این سفارش در وضعیت پرداخت اولیه نیست.", 409);
     }
 
     const settings = await platformSettingsServiceInstance.get("supply_marketplace");
@@ -207,9 +207,9 @@ export class SupplyContractService {
   async payFinal(userId: number, kind: BusinessKind, orderId: number, returnPath?: string) {
     assertEscrowKind(kind);
     const order = await this.requireBuyerOrder(userId, kind, orderId);
-    if (order.mode !== "ESCROW") throw new AppError("این قرارداد حالت پرداخت امن ندارد.", 409);
+    if (order.mode !== "ESCROW") throw new AppError("این سفارش حالت پرداخت امن ندارد.", 409);
     if (order.status !== "AWAITING_FINAL_PAYMENT") {
-      throw new AppError("این قرارداد در وضعیت پرداخت نهایی نیست.", 409);
+      throw new AppError("این سفارش در وضعیت پرداخت نهایی نیست.", 409);
     }
 
     const finalAmount = roundToman(toMoney(order.finalDueAmount));
@@ -253,9 +253,9 @@ export class SupplyContractService {
     assertEscrowKind(kind);
     const t = contractTables(kind);
     const order = await this.requireSupplierOrder(userId, kind, orderId);
-    if (order.mode !== "ESCROW") throw new AppError("این قرارداد حالت پرداخت امن ندارد.", 409);
+    if (order.mode !== "ESCROW") throw new AppError("این سفارش حالت پرداخت امن ندارد.", 409);
     if (order.status !== "ACTIVE" && order.status !== "AWAITING_DELIVERY") {
-      throw new AppError("این قرارداد قابل ثبت تحویل نیست.", 409);
+      throw new AppError("این سفارش قابل ثبت تحویل نیست.", 409);
     }
 
     const now = new Date();
@@ -307,7 +307,7 @@ export class SupplyContractService {
       reason: "SUPPLIER_COLLATERAL",
       referenceType: "BUSINESS_PROFILE",
       referenceId: parent.id,
-      description: "وثیقه تأمین‌کننده برای قراردادهای پرداخت امن",
+      description: "وثیقه تأمین‌کننده برای سفارش‌های پرداخت امن",
     });
 
     const nextHeld = currentHeld + targetAmount;
@@ -342,11 +342,11 @@ export class SupplyContractService {
     const run = async (db: DbOrTx) => {
       const order = await this.requireBuyerOrder(userId, kind, orderId, db);
       if (order.status !== "PENDING_PAYMENT") {
-        throw new AppError("این قرارداد در وضعیت پرداخت اولیه نیست.", 409);
+        throw new AppError("این سفارش در وضعیت پرداخت اولیه نیست.", 409);
       }
 
       if (acceptFee > 0) {
-        await this.wallet.purchase(userId, acceptFee, "کارمزد پذیرش قرارداد تأمین", db, {
+        await this.wallet.purchase(userId, acceptFee, "کارمزد پذیرش سفارش تأمین", db, {
           allowCredit: true,
           referenceType: t.referenceType,
           referenceId: orderId,
@@ -361,7 +361,7 @@ export class SupplyContractService {
           reason: "CONTRACT_DEPOSIT",
           referenceType: t.referenceType,
           referenceId: orderId,
-          description: "بیعانه قرارداد تأمین",
+          description: "بیعانه سفارش تأمین",
           tx: db,
         });
         holdId = holdResult.hold.id;
@@ -403,7 +403,7 @@ export class SupplyContractService {
     const run = async (db: DbOrTx) => {
       const order = await this.requireBuyerOrder(userId, kind, orderId, db);
       if (order.status !== "AWAITING_FINAL_PAYMENT") {
-        throw new AppError("این قرارداد در وضعیت پرداخت نهایی نیست.", 409);
+        throw new AppError("این سفارش در وضعیت پرداخت نهایی نیست.", 409);
       }
 
       if (finalAmount > 0) {
@@ -412,7 +412,7 @@ export class SupplyContractService {
           reason: "CONTRACT_FINAL",
           referenceType: t.referenceType,
           referenceId: orderId,
-          description: "پرداخت نهایی قرارداد تأمین",
+          description: "پرداخت نهایی سفارش تأمین",
           tx: db,
         });
       }
@@ -478,7 +478,7 @@ export class SupplyContractService {
       .from(t.orders)
       .where(and(eq(t.orders.id, orderId), eq(t.orders.requesterUserId, userId), isNull(t.orders.deletedAt)))
       .limit(1);
-    if (!order) throw new AppError("قرارداد یافت نشد.", 404);
+    if (!order) throw new AppError("سفارش یافت نشد.", 404);
     return order;
   }
 
@@ -494,7 +494,7 @@ export class SupplyContractService {
         and(eq(t.orders.id, orderId), eq(t.orders.businessId, parent.id), isNull(t.orders.deletedAt)),
       )
       .limit(1);
-    if (!order) throw new AppError("قرارداد یافت نشد.", 404);
+    if (!order) throw new AppError("سفارش یافت نشد.", 404);
     return order;
   }
 

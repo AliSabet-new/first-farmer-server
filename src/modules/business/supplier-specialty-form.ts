@@ -114,6 +114,7 @@ export const ROLE_SPECIALTY_LABELS: Record<string, string> = {
   WHOLESALER: "عمده‌فروش",
   RETAILER: "خرده‌فروش",
   AGENT: "نماینده",
+  COOPERATIVE: "تعاونی کشاورزی",
   OTHER: "سایر",
 };
 
@@ -221,6 +222,7 @@ export const ROLE_SPECIALTY_FIELDS: Record<string, SpecialtyFieldDef[]> = {
   WHOLESALER: INPUTS_ROLE_FIELDS,
   RETAILER: INPUTS_ROLE_FIELDS,
   AGENT: INPUTS_ROLE_FIELDS,
+  COOPERATIVE: INPUTS_ROLE_FIELDS,
   OTHER: [
     { key: "activityDescription", label: "شرح فعالیت", type: "textarea", maxLength: 2000, placeholder: "نوع فعالیت خود را توضیح دهید" },
     { key: "specialNotes", label: "توضیحات تکمیلی", type: "textarea", maxLength: 1500, placeholder: "نکات مهم برای خریداران" },
@@ -397,6 +399,7 @@ const roleSchemas: Record<string, z.ZodTypeAny> = {
   WHOLESALER: inputsRoleSchema,
   RETAILER: inputsRoleSchema,
   AGENT: inputsRoleSchema,
+  COOPERATIVE: inputsRoleSchema,
   OTHER: otherRoleSchema,
 };
 

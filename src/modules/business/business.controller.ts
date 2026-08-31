@@ -3,6 +3,7 @@ import { ApiResponse, catchAsync } from "@/core";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { businessServiceInstance, BusinessService } from "@modules/business/business.service";
+import { businessCoworkerServiceInstance } from "@modules/business/business-coworker.service";
 import { supplierListingServiceInstance } from "@modules/supply/supplier-listing.service";
 import { supplyContractServiceInstance } from "@modules/supply/supply-contract.service";
 import type { LockCollateralBodyType } from "@modules/supply/supply-contract.dto";
@@ -83,7 +84,12 @@ export class BusinessController {
   });
 
   getTrustSummary = catchAsync(async (req, res) => {
-    const data = await this.trustService.getMineSummary(req.userId!, Number(req.params.id));
+    const query = req.query as { kind?: "PRODUCT" | "INPUTS" };
+    const data = await this.trustService.getMineSummary(
+      req.userId!,
+      Number(req.params.id),
+      query.kind,
+    );
     res.json(ApiResponse.success(data));
   });
 
@@ -103,6 +109,7 @@ export class BusinessController {
         ? (JSON.parse(raw.documentKinds) as string[])
         : ((raw.documentKinds as string[]) ?? undefined);
 
+    const query = req.query as { kind?: "PRODUCT" | "INPUTS" };
     const data = await this.trustService.createSpecialty(
       req.userId!,
       Number(req.params.id),
@@ -121,6 +128,7 @@ export class BusinessController {
         note: typeof raw.note === "string" ? raw.note : undefined,
       } satisfies CreateSpecialtyTrustVerificationSchemaType,
       docs,
+      query.kind,
     );
     res.status(201).json(ApiResponse.success(data, "درخواست تأیید مدارک ثبت شد"));
   });
@@ -152,11 +160,7 @@ export class BusinessController {
           ...data,
           data: data.data.map((row) => ({
             ...row,
-            products: (previews.get(row.id) ?? []).map((item) => ({
-              ...item,
-              kind: "SUPPLIER_CATALOG" as const,
-              priceOnRequest: item.priceOnRequest,
-            })),
+            products: previews.get(row.id) ?? [],
             productsCount: counts.get(row.id) ?? 0,
           })),
         },
@@ -178,11 +182,7 @@ export class BusinessController {
           ...data,
           data: data.data.map((row) => ({
             ...row,
-            products: (previews.get(row.id) ?? []).map((item) => ({
-              ...item,
-              kind: "SUPPLIER_CATALOG" as const,
-              priceOnRequest: item.priceOnRequest,
-            })),
+            products: previews.get(row.id) ?? [],
             productsCount: counts.get(row.id) ?? 0,
           })),
         },
@@ -193,8 +193,11 @@ export class BusinessController {
 
   getSupplier = catchAsync(async (req, res) => {
     const data = await this.service.getPublicBySlug("PRODUCT", String(req.params.slug));
-    const listings = await supplierListingServiceInstance.listPublic("PRODUCT", data.id);
-    res.json(ApiResponse.success({ ...data, listings }));
+    const [listings, coworkers] = await Promise.all([
+      supplierListingServiceInstance.listPublic("PRODUCT", data.id),
+      businessCoworkerServiceInstance.listPublic(data.id),
+    ]);
+    res.json(ApiResponse.success({ ...data, listings, coworkers }));
   });
 
   getInputsBusiness = catchAsync(async (req, res) => {

@@ -1,10 +1,13 @@
 import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import {
+  businessProfiles,
   inputsSupplierListingMedia,
   inputsSupplierListings,
+  listingReviews,
   productSupplierListingMedia,
   productSupplierListings,
+  users,
 } from "@/config";
 import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
@@ -12,6 +15,7 @@ import type { BusinessKind } from "@/config/schema/enums";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 
 import { businessServiceInstance } from "@modules/business/business.service";
+import { locationServiceInstance } from "@modules/location";
 import { pickInputsListingSpecs, type InputsActivityCategory } from "@modules/supply/listing-specs";
 import type {
   CreateInputsListingSchemaType,
@@ -22,14 +26,34 @@ import type {
   UpdateProductListingSchemaType,
   UpdateSupplierListingSchemaType,
 } from "@modules/supply/supplier-listing.dto";
+import type { CreateSupplierListingReviewSchemaType } from "@modules/supply/supplier-listing-review.dto";
 
 type ListingTable = typeof productSupplierListings | typeof inputsSupplierListings;
 type MediaTable = typeof productSupplierListingMedia | typeof inputsSupplierListingMedia;
+type PackedListingRow = Awaited<ReturnType<SupplierListingService["packList"]>>[number];
+
+function toStoredPublicPath(raw?: string | null): string | null {
+  if (!raw?.trim()) return null;
+  let path = raw.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+  const publicIdx = path.indexOf("public/");
+  if (publicIdx >= 0) path = path.slice(publicIdx);
+  if (!path.startsWith("public/")) path = `public/${path}`;
+  return path;
+}
+
+function toPublicUrl(raw?: string | null): string | null {
+  const stored = toStoredPublicPath(raw);
+  return stored ? `/${stored}` : null;
+}
 
 function stack(kind: BusinessKind): { listings: ListingTable; media: MediaTable } {
   return kind === "PRODUCT"
     ? { listings: productSupplierListings, media: productSupplierListingMedia }
     : { listings: inputsSupplierListings, media: inputsSupplierListingMedia };
+}
+
+function reviewEntityType(kind: BusinessKind) {
+  return kind === "PRODUCT" ? ("PRODUCT_SUPPLIER_LISTING" as const) : ("INPUTS_SUPPLIER_LISTING" as const);
 }
 
 function commerceColumns(
@@ -77,26 +101,26 @@ export class SupplierListingService {
   async listPublic(kind: BusinessKind, businessId: number) {
     const { listings } = stack(kind);
     const rows = await this.db.instance
-      .select()
+      .select(this.listingCardColumns(listings))
       .from(listings)
       .where(and(eq(listings.businessId, businessId), eq(listings.status, "ACTIVE"), isNull(listings.deletedAt)))
       .orderBy(desc(listings.publishedAt), desc(listings.id));
-    return this.packList(kind, rows);
+    return this.packListCards(kind, rows);
   }
 
   async listPublicPreviews(kind: BusinessKind, businessIds: number[], perBusiness = 3) {
     const empty = {
-      previews: new Map<number, Awaited<ReturnType<SupplierListingService["packList"]>>>(),
+      previews: new Map<number, Awaited<ReturnType<SupplierListingService["packListCards"]>>>(),
       counts: new Map<number, number>(),
     };
     if (businessIds.length === 0) return empty;
     const { listings } = stack(kind);
     const rows = await this.db.instance
-      .select()
+      .select(this.listingCardColumns(listings))
       .from(listings)
       .where(and(inArray(listings.businessId, businessIds), eq(listings.status, "ACTIVE"), isNull(listings.deletedAt)))
       .orderBy(desc(listings.publishedAt), desc(listings.id));
-    const packed = await this.packList(kind, rows);
+    const packed = await this.packListCards(kind, rows);
     const grouped = new Map<number, typeof packed>();
     for (const item of packed) {
       const list = grouped.get(item.businessId) ?? [];
@@ -113,7 +137,7 @@ export class SupplierListingService {
     return { previews, counts };
   }
 
-  async getPublic(kind: BusinessKind, id: number) {
+  async getPublic(kind: BusinessKind, id: number, slug?: string) {
     const { listings } = stack(kind);
     const [row] = await this.db.instance
       .select()
@@ -121,9 +145,188 @@ export class SupplierListingService {
       .where(and(eq(listings.id, id), eq(listings.status, "ACTIVE"), isNull(listings.deletedAt)))
       .limit(1);
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const [parent] = await this.db.instance
+      .select()
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.id, row.businessId),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!parent) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    if (slug?.trim() && parent.slug !== slug.trim()) {
+      throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    }
+
     await businessServiceInstance.requireActiveChild(kind, row.businessId);
-    const packed = await this.packList(kind, [row]);
-    return packed[0];
+    const child = await businessServiceInstance.findChild(kind, row.businessId);
+    const labels = await locationServiceInstance.getLabelsByCityIds(
+      this.db.instance,
+      parent.cityId != null ? [parent.cityId] : [],
+    );
+    const location = parent.cityId != null ? labels.get(parent.cityId) : undefined;
+    const [packed] = await this.packList(kind, [row]);
+    const listing = this.serializePublicListing(packed);
+
+    return {
+      ...listing,
+      business: {
+        id: parent.id,
+        slug: parent.slug,
+        name: child?.name?.trim() || parent.name,
+        logoUrl: toPublicUrl(parent.logoPath),
+        cityName: location?.cityName ?? null,
+        provinceName: location?.provinceName ?? null,
+        ownerUserId: parent.ownerUserId,
+      },
+      stackKind: kind,
+    };
+  }
+
+  async listPublicReviews(kind: BusinessKind, listingId: number) {
+    await this.getPublic(kind, listingId);
+    const entityType = reviewEntityType(kind);
+
+    const rows = await this.db.instance
+      .select({
+        id: listingReviews.id,
+        score: listingReviews.score,
+        body: listingReviews.body,
+        replyToId: listingReviews.replyToId,
+        createdAt: listingReviews.createdAt,
+        userId: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        phone: users.phone,
+      })
+      .from(listingReviews)
+      .innerJoin(users, eq(users.id, listingReviews.userId))
+      .where(
+        and(
+          eq(listingReviews.entityType, entityType),
+          eq(listingReviews.entityId, listingId),
+          eq(listingReviews.approvalStatus, "APPROVED"),
+          isNull(listingReviews.deletedAt),
+          isNull(users.deletedAt),
+        ),
+      )
+      .orderBy(desc(listingReviews.createdAt));
+
+    const reviews = rows.map((row) => ({
+      id: row.id,
+      score: row.score,
+      body: row.body,
+      replyToId: row.replyToId,
+      createdAt: row.createdAt,
+      user: {
+        id: row.userId,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        phone: row.phone,
+      },
+    }));
+
+    const scored = reviews.filter((review) => review.score != null && review.score > 0);
+    const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } as Record<number, number>;
+    for (const review of scored) {
+      const star = review.score as number;
+      if (star >= 1 && star <= 5) distribution[star] += 1;
+    }
+
+    const averageScore =
+      scored.length > 0
+        ? Math.round((scored.reduce((sum, review) => sum + (review.score ?? 0), 0) / scored.length) * 10) / 10
+        : null;
+
+    return {
+      reviews,
+      summary: {
+        total: reviews.filter((review) => review.replyToId == null).length,
+        averageScore,
+        distribution,
+      },
+    };
+  }
+
+  async createPublicReview(
+    userId: number,
+    kind: BusinessKind,
+    listingId: number,
+    data: CreateSupplierListingReviewSchemaType,
+  ) {
+    await this.getPublic(kind, listingId);
+    const entityType = reviewEntityType(kind);
+
+    if (data.replyToId) {
+      const [parent] = await this.db.instance
+        .select({ id: listingReviews.id })
+        .from(listingReviews)
+        .where(
+          and(
+            eq(listingReviews.id, data.replyToId),
+            eq(listingReviews.entityType, entityType),
+            eq(listingReviews.entityId, listingId),
+            eq(listingReviews.approvalStatus, "APPROVED"),
+            isNull(listingReviews.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!parent) throw new AppError("نظر والد یافت نشد.", 404);
+    }
+
+    const reviewBody = data.body?.trim() || (data.score ? "امتیاز بدون توضیحات" : "");
+
+    const [inserted] = await this.db.instance
+      .insert(listingReviews)
+      .values({
+        entityType,
+        entityId: listingId,
+        userId,
+        score: data.score ?? null,
+        body: reviewBody,
+        replyToId: data.replyToId ?? null,
+        approvalStatus: "PENDING",
+      })
+      .$returningId();
+
+    const [row] = await this.db.instance
+      .select({
+        id: listingReviews.id,
+        score: listingReviews.score,
+        body: listingReviews.body,
+        replyToId: listingReviews.replyToId,
+        approvalStatus: listingReviews.approvalStatus,
+        createdAt: listingReviews.createdAt,
+        userId: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        phone: users.phone,
+      })
+      .from(listingReviews)
+      .innerJoin(users, eq(users.id, listingReviews.userId))
+      .where(eq(listingReviews.id, inserted.id))
+      .limit(1);
+
+    if (!row) throw new AppError(...ErrorDefinitions.Http.Internal);
+
+    return {
+      id: row.id,
+      score: row.score,
+      body: row.body,
+      replyToId: row.replyToId,
+      approvalStatus: row.approvalStatus,
+      createdAt: row.createdAt,
+      user: {
+        id: row.userId,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        phone: row.phone,
+      },
+    };
   }
 
   async create(userId: number, kind: BusinessKind, data: CreateSupplierListingSchemaType, mediaPaths: string[]) {
@@ -307,6 +510,106 @@ export class SupplierListingService {
         .insert(media)
         .values(newPaths.map((filePath, index) => ({ listingId, filePath, sortOrder: start + index, mediaKind: "IMAGE" as const })));
     }
+  }
+
+  private listingCardColumns(listings: ListingTable) {
+    return {
+      id: listings.id,
+      businessId: listings.businessId,
+      title: listings.title,
+      basePrice: listings.basePrice,
+      priceUnit: listings.priceUnit,
+      unit: listings.unit,
+      minOrderQty: listings.minOrderQty,
+      minOrderUnit: listings.minOrderUnit,
+    };
+  }
+
+  private async loadCoverPaths(kind: BusinessKind, listingIds: number[]) {
+    const coverByListingId = new Map<number, string>();
+    if (listingIds.length === 0) return coverByListingId;
+
+    const { media } = stack(kind);
+    const mediaRows = await this.db.instance
+      .select({
+        listingId: media.listingId,
+        filePath: media.filePath,
+      })
+      .from(media)
+      .where(and(inArray(media.listingId, listingIds), isNull(media.deletedAt)))
+      .orderBy(asc(media.sortOrder), asc(media.id));
+
+    for (const row of mediaRows) {
+      if (!coverByListingId.has(row.listingId)) {
+        coverByListingId.set(row.listingId, row.filePath);
+      }
+    }
+
+    return coverByListingId;
+  }
+
+  private async packListCards(
+    kind: BusinessKind,
+    rows: Array<{
+      id: number;
+      businessId: number;
+      title: string;
+      basePrice: string | null;
+      priceUnit: string | null;
+      unit: string;
+      minOrderQty: string | null;
+      minOrderUnit: string | null;
+    }>,
+  ) {
+    const coverByListingId = await this.loadCoverPaths(
+      kind,
+      rows.map((row) => row.id),
+    );
+
+    return rows.map((row) => ({
+      id: row.id,
+      businessId: row.businessId,
+      title: row.title.trim(),
+      basePrice: row.basePrice,
+      priceUnit: row.priceUnit,
+      unit: row.unit,
+      minOrderQty: row.minOrderQty,
+      minOrderUnit: row.minOrderUnit,
+      coverImage: toPublicUrl(coverByListingId.get(row.id) ?? null),
+      kind: "SUPPLIER_CATALOG" as const,
+      priceOnRequest: row.basePrice == null,
+    }));
+  }
+
+  private serializePublicListing(row: PackedListingRow) {
+    const media = (row.media ?? []).map((item) => {
+      const path = toStoredPublicPath(item.filePath);
+      return {
+        id: item.id,
+        path,
+        url: toPublicUrl(item.filePath),
+        mediaKind: item.mediaKind,
+        sortOrder: item.sortOrder,
+      };
+    });
+    const images = media
+      .filter((item) => item.mediaKind === "IMAGE" && item.url)
+      .map((item) => ({ id: item.id, url: item.url!, path: item.path }));
+    const videoMedia = media.find((item) => item.mediaKind === "VIDEO" && item.url);
+
+    return {
+      ...row,
+      coverImage: toPublicUrl(row.coverImage),
+      media,
+      images,
+      video: videoMedia
+        ? {
+            url: videoMedia.url,
+            path: videoMedia.path,
+            mediaKind: "VIDEO" as const,
+          }
+        : null,
+    };
   }
 
   private async packList(kind: BusinessKind, rows: Array<{ id: number }>) {

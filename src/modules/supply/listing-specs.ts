@@ -1,9 +1,13 @@
 import type { InputsActivityCategory } from "@/config/schema/enums";
 
 export const INPUTS_LISTING_SPEC_KEYS: Record<InputsActivityCategory, readonly string[]> = {
+  CROP_PROTECTION: ["activeIngredient", "formulation", "usageNotes"],
   FERTILIZER: ["npk", "type"],
   SEED: ["crop", "variety", "seedClass"],
-  CROP_PROTECTION: ["activeIngredient", "formulation", "usageNotes"],
+  SEEDLING: ["crop", "variety"],
+  SUBSTRATE: ["type", "spec"],
+  GROWTH_REGULATOR: ["type", "usageNotes"],
+  SPECIALTY: ["type", "spec"],
   IRRIGATION: ["systemType", "spec"],
   GREENHOUSE: ["structureType", "coverType", "size"],
   MACHINERY: ["model", "year", "hours"],

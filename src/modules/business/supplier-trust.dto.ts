@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
 import {
+  BUSINESS_KINDS,
   SUPPLIER_TRUST_LEVELS,
   SUPPLIER_TRUST_VERIFICATION_KINDS,
   SUPPLIER_TRUST_VERIFICATION_STATUSES,
@@ -120,3 +121,8 @@ export const BusinessTrustParamSchema = z.object({
   id: positiveInt("شناسه کسب‌وکار نامعتبر است"),
 });
 export type BusinessTrustParamSchemaType = z.infer<typeof BusinessTrustParamSchema>;
+
+export const BusinessTrustQuerySchema = z.object({
+  kind: z.enum(BUSINESS_KINDS).optional(),
+});
+export type BusinessTrustQuerySchemaType = z.infer<typeof BusinessTrustQuerySchema>;

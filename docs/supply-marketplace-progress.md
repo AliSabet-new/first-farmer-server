@@ -74,11 +74,13 @@ Built to match current marketplace / listing-upgrade patterns (RTL `max-w-md`, c
 | Accept → قرارداد              | Redirect to `/profile/orders/[id]` if payment needed                                        |
 | Contract pay / deliver        | `/profile/orders/[id]?role=buyer\|supplier`                                                 |
 | Types + API hooks             | `use-marketplace.api.ts`, `businesses/types.ts`                                             |
-| Labels                        | Order statuses expanded; «سفارش» → «قرارداد» in key copy                                    |
+| Labels                        | User-facing marketplace copy uses «سفارش» (not قرارداد) for supply orders |
 
 ### 2.5 Docs
 
-- `docs/supply-marketplace-contract-plan.md` updated: product-first rollout, Phase 1/2a checkboxes, Phase 2b for inputs
+- `docs/supply-marketplace-contract-plan.md` — master product + shared escrow model
+- `docs/inputs-suppliers-workflow-plan.md` — INPUTS (consumables) stack
+- `docs/equipment-suppliers-workflow-plan.md` — EQUIPMENT stack (planned third kind)
 
 ---
 
@@ -148,7 +150,16 @@ UI: actions live on `/profile/orders/[id]` only (not list cards).
 4. **Phase 2b Inputs**  
    Mirror product money APIs after product burn-in.
 
-5. **Client polish**  
+5. **Phase 2b Inputs**  
+   Mirror product money APIs after product burn-in.
+
+6. **Phase 0 EQUIPMENT**  
+   Third `BusinessKind`, split machinery/tools/parts from INPUTS — see `docs/equipment-suppliers-workflow-plan.md`.
+
+7. **Phase 2c Equipment money**  
+   High-ticket escrow after INPUTS burn-in.
+
+8. **Client polish**  
    Orders list, empty states, any copy/QA from staging.
 
 ---
@@ -176,3 +187,15 @@ Phase 2
 ## 7. One-line status
 
 > **Phase 1 + Phase 2a (product) are implemented on server and wired in client with existing UI; flags stay off; Phase 3 + orders list + inputs money + staging SEP are the remaining path to production escrow.**
+
+---
+
+## 8. Three-stack roadmap
+
+| Stack | Kind | Scope | Plan doc | Money phase |
+|-------|------|-------|----------|-------------|
+| Product suppliers | `PRODUCT` | Agricultural produce | `supply-marketplace-contract-plan.md` | 2a (implemented, gated) |
+| Inputs suppliers | `INPUTS` | Consumables (کود، بذر، سم، …) | `inputs-suppliers-workflow-plan.md` | 2b |
+| Equipment suppliers | `EQUIPMENT` | Machinery, tools, parts, rental, service | `equipment-suppliers-workflow-plan.md` | 2c |
+
+All three share: parent `business_profiles`, supply request/bid/order pattern, trust levels, conversations on accept, Phase 0 contact-only default.

@@ -16,6 +16,7 @@ import {
 } from "@modules/business/business.dto";
 import {
   BusinessTrustParamSchema,
+  BusinessTrustQuerySchema,
   CreateFeaturedTrustRequestSchema,
   CreateSpecialtyTrustVerificationSchema,
 } from "@modules/business/supplier-trust.dto";
@@ -73,7 +74,11 @@ meRouter.patch(
 );
 meRouter.patch("/product", validate({ body: PatchBusinessChildSchema }), businessControllerInstance.patchProductChild);
 meRouter.patch("/inputs", validate({ body: PatchBusinessChildSchema }), businessControllerInstance.patchInputsChild);
-meRouter.get("/:id/trust", validate({ params: BusinessTrustParamSchema }), businessControllerInstance.getTrustSummary);
+meRouter.get(
+  "/:id/trust",
+  validate({ params: BusinessTrustParamSchema, query: BusinessTrustQuerySchema }),
+  businessControllerInstance.getTrustSummary,
+);
 meRouter.get(
   "/:id/trust-verification",
   validate({ params: BusinessTrustParamSchema }),
@@ -81,7 +86,7 @@ meRouter.get(
 );
 meRouter.post(
   "/:id/specialty-verification",
-  validate({ params: BusinessTrustParamSchema }),
+  validate({ params: BusinessTrustParamSchema, query: BusinessTrustQuerySchema }),
   supplierTrustUpload,
   validate({ body: CreateSpecialtyTrustVerificationSchema }),
   businessControllerInstance.createSpecialtyVerification,

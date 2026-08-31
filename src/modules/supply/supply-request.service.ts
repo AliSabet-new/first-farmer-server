@@ -1052,7 +1052,7 @@ export class SupplyRequestService {
       .from(t.requests)
       .where(eq(t.requests.id, order.requestId))
       .limit(1);
-    const title = requestRow?.title?.trim() || order.contractRef || "قرارداد تأمین";
+    const title = requestRow?.title?.trim() || order.contractRef || "سفارش تأمین";
 
     const conversation = await conversationServiceInstance.findOrCreateSupplyConversation(
       userId,
@@ -1088,7 +1088,7 @@ export class SupplyRequestService {
     if (data.status === "CANCELLED") {
       if (mode === "CONTACT_ONLY") {
         if (!contactOpen) {
-          throw new AppError("این قرارداد قابل لغو نیست.", 409);
+          throw new AppError("این سفارش قابل لغو نیست.", 409);
         }
       } else {
         // Escrow: self-serve cancel only before any money moves (Phase 3 for forfeits).
@@ -1100,7 +1100,7 @@ export class SupplyRequestService {
         }
         if (held > 0 || paid > 0) {
           throw new AppError(
-            "برای این قرارداد وجهی ثبت شده؛ لغو از این مسیر ممکن نیست.",
+            "برای این سفارش وجهی ثبت شده؛ لغو از این مسیر ممکن نیست.",
             409,
           );
         }
@@ -1117,10 +1117,10 @@ export class SupplyRequestService {
     } else {
       // COMPLETED — contact-only soft complete only (escrow settles in Phase 3).
       if (mode !== "CONTACT_ONLY") {
-        throw new AppError("اتمام قرارداد پرداخت امن از این مسیر ممکن نیست.", 409);
+        throw new AppError("اتمام سفارش پرداخت امن از این مسیر ممکن نیست.", 409);
       }
       if (!contactOpen) {
-        throw new AppError("این قرارداد قابل تکمیل نیست.", 409);
+        throw new AppError("این سفارش قابل تکمیل نیست.", 409);
       }
 
       await this.db.instance
@@ -1139,7 +1139,7 @@ export class SupplyRequestService {
       .from(t.requests)
       .where(eq(t.requests.id, order.requestId))
       .limit(1);
-    const requestTitle = requestRow?.title?.trim() || order.contractRef || `قرارداد #${orderId}`;
+    const requestTitle = requestRow?.title?.trim() || order.contractRef || `سفارش #${orderId}`;
 
     const actedByBuyer = order.requesterUserId === userId;
     const [supplier] = await this.db.instance
@@ -1152,7 +1152,7 @@ export class SupplyRequestService {
       if (actedByBuyer && supplier?.ownerUserId && supplier.ownerUserId !== userId) {
         await notificationServiceInstance.createForUser(supplier.ownerUserId, {
           type: t.notifyOrder,
-          title: "لغو قرارداد توسط خریدار",
+          title: "لغو سفارش توسط خریدار",
           message: requestTitle,
           actionUrl: supplyOrderSupplierUrl(orderId, kind),
           metadata: { requestId: order.requestId, orderId, kind, status: "CANCELLED" },
@@ -1160,7 +1160,7 @@ export class SupplyRequestService {
       } else if (!actedByBuyer && order.requesterUserId !== userId) {
         await notificationServiceInstance.createForUser(order.requesterUserId, {
           type: t.notifyOrder,
-          title: "لغو قرارداد توسط تأمین‌کننده",
+          title: "لغو سفارش توسط تأمین‌کننده",
           message: requestTitle,
           actionUrl: supplyOrderBuyerUrl(orderId, kind),
           metadata: { requestId: order.requestId, orderId, kind, status: "CANCELLED" },
@@ -1170,7 +1170,7 @@ export class SupplyRequestService {
       if (actedByBuyer && supplier?.ownerUserId && supplier.ownerUserId !== userId) {
         await notificationServiceInstance.createForUser(supplier.ownerUserId, {
           type: t.notifyOrder,
-          title: "تکمیل قرارداد",
+          title: "تکمیل سفارش",
           message: requestTitle,
           actionUrl: supplyOrderSupplierUrl(orderId, kind),
           metadata: { requestId: order.requestId, orderId, kind, status: "COMPLETED" },
@@ -1178,7 +1178,7 @@ export class SupplyRequestService {
       } else if (!actedByBuyer && order.requesterUserId !== userId) {
         await notificationServiceInstance.createForUser(order.requesterUserId, {
           type: t.notifyOrder,
-          title: "تکمیل قرارداد",
+          title: "تکمیل سفارش",
           message: requestTitle,
           actionUrl: supplyOrderBuyerUrl(orderId, kind),
           metadata: { requestId: order.requestId, orderId, kind, status: "COMPLETED" },
