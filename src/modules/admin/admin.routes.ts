@@ -22,6 +22,7 @@ import { adminBusinessApplicationRoutes, adminBusinessRoutes } from "@modules/ad
 import { adminProductSupplyRoutes } from "@modules/product-supply/product-supply.routes";
 import { adminInputsSupplyRoutes } from "@modules/inputs-supply/inputs-supply.routes";
 import { adminSupplierTrustRoutes } from "@modules/admin/supplier-trust";
+import { adminCrmRoutes } from "@modules/admin/crm";
 
 const router = Router();
 
@@ -29,6 +30,7 @@ router.use(authMiddlewareInstance.authenticate, authMiddlewareInstance.authoriza
 
 router.use("/notifications", adminNotificationRoutes);
 router.use("/users", adminUserRoutes);
+router.use("/crm", adminCrmRoutes);
 router.use("/classified-listings", adminClassifiedListingRoutes);
 router.use("/owner-products", adminOwnerProductRoutes);
 router.use("/events", adminEventRoutes);
