@@ -38,6 +38,10 @@ import type {
 } from "@modules/business/business.dto";
 import type { BusinessKind } from "@/config/schema/enums";
 import { parseSupplierRoles } from "@modules/business/supplier-specialty-form";
+import {
+  resolveSupplierRoleFilterCandidates,
+  supplierRoleMembershipWhere,
+} from "@modules/business/supplier-role-filter.utils";
 import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
 import { normalizeIranPhone } from "@/common/utils/phone";
 
@@ -427,14 +431,7 @@ export class BusinessService {
     const child = kind === "PRODUCT" ? productBusinessProfiles : inputsBusinessProfiles;
     const listingsTable = kind === "PRODUCT" ? "product_supplier_listings" : "inputs_supplier_listings";
     const needle = search?.trim();
-    const roleFilterRaw = role?.trim().toUpperCase();
-    // One business can hold multiple roles — match membership, not exact array equality.
-    // SORTING also matches legacy PACKHOUSE values still stored in DB.
-    const roleCandidates = roleFilterRaw
-      ? roleFilterRaw === "SORTING"
-        ? (["SORTING", "PACKHOUSE"] as const)
-        : ([roleFilterRaw] as const)
-      : null;
+    const roleCandidates = resolveSupplierRoleFilterCandidates(kind, role);
 
     const hasProductsExists = sql`EXISTS (
       SELECT 1 FROM ${sql.raw(listingsTable)} AS listing
@@ -450,18 +447,7 @@ export class BusinessService {
         AND listing.deleted_at IS NULL
     )`;
 
-    const roleWhere = roleCandidates
-      ? or(
-          ...roleCandidates.map(
-            (code) =>
-              sql`(
-                JSON_CONTAINS(COALESCE(${child.roles}, JSON_ARRAY()), CAST(${JSON.stringify(code)} AS JSON))
-                OR JSON_SEARCH(COALESCE(${child.roles}, JSON_ARRAY()), 'one', ${code}, NULL, '$[*]') IS NOT NULL
-                OR CAST(${child.roles} AS CHAR) LIKE ${`%"${code}"%`}
-              )`,
-          ),
-        )
-      : undefined;
+    const roleWhere = roleCandidates ? supplierRoleMembershipWhere(child.roles, roleCandidates) : undefined;
 
     const where = and(
       eq(businessProfiles.status, "ACTIVE"),
