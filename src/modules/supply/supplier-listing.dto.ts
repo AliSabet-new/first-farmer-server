@@ -62,6 +62,7 @@ export const CreateProductListingSchema = z.object({
   moistureNotes: optionalText(2000),
   seasonalityNotes: optionalText(2000),
   packagingNotes: optionalText(2000),
+  videoPublicId: z.string().trim().uuid().optional(),
 });
 export type CreateProductListingSchemaType = z.infer<typeof CreateProductListingSchema>;
 
@@ -74,6 +75,7 @@ export const CreateInputsListingSchema = z.object({
   itemCondition: z.preprocess(emptyToNull, z.enum(INPUTS_ITEM_CONDITIONS).nullable().optional()),
   packSize: optionalText(80),
   specs: jsonRecord,
+  videoPublicId: z.string().trim().uuid().optional(),
 });
 export type CreateInputsListingSchemaType = z.infer<typeof CreateInputsListingSchema>;
 
@@ -83,12 +85,20 @@ export type CreateSupplierListingSchemaType = CreateProductListingSchemaType | C
 export const UpdateProductListingSchema = CreateProductListingSchema.partial().extend({
   keptMediaIds: keptMediaIdsField,
   status: z.enum(STATUSES).optional(),
+  clearVideo: z.preprocess(
+    (value) => value === true || value === "true" || value === "1",
+    z.boolean().optional(),
+  ),
 });
 export type UpdateProductListingSchemaType = z.infer<typeof UpdateProductListingSchema>;
 
 export const UpdateInputsListingSchema = CreateInputsListingSchema.partial().extend({
   keptMediaIds: keptMediaIdsField,
   status: z.enum(STATUSES).optional(),
+  clearVideo: z.preprocess(
+    (value) => value === true || value === "true" || value === "1",
+    z.boolean().optional(),
+  ),
 });
 export type UpdateInputsListingSchemaType = z.infer<typeof UpdateInputsListingSchema>;
 

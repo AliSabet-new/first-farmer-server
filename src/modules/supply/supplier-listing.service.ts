@@ -13,6 +13,7 @@ import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { BusinessKind } from "@/config/schema/enums";
 import { AppError, DBService, dbServiceInstance } from "@/core";
+import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { businessServiceInstance } from "@modules/business/business.service";
 import { locationServiceInstance } from "@modules/location";
@@ -27,6 +28,7 @@ import type {
   UpdateSupplierListingSchemaType,
 } from "@modules/supply/supplier-listing.dto";
 import type { CreateSupplierListingReviewSchemaType } from "@modules/supply/supplier-listing-review.dto";
+import { videoServiceInstance } from "@modules/video/video.service";
 
 type ListingTable = typeof productSupplierListings | typeof inputsSupplierListings;
 type MediaTable = typeof productSupplierListingMedia | typeof inputsSupplierListingMedia;
@@ -44,6 +46,15 @@ function toStoredPublicPath(raw?: string | null): string | null {
 function toPublicUrl(raw?: string | null): string | null {
   const stored = toStoredPublicPath(raw);
   return stored ? `/${stored}` : null;
+}
+
+function toFsPath(raw?: string | null): string | null {
+  const stored = toStoredPublicPath(raw);
+  return stored ? `./${stored}` : null;
+}
+
+function videoEntityType(kind: BusinessKind): "PRODUCT_SUPPLIER_LISTING" | "INPUTS_SUPPLIER_LISTING" {
+  return kind === "PRODUCT" ? "PRODUCT_SUPPLIER_LISTING" : "INPUTS_SUPPLIER_LISTING";
 }
 
 function stack(kind: BusinessKind): { listings: ListingTable; media: MediaTable } {
@@ -171,9 +182,15 @@ export class SupplierListingService {
     const location = parent.cityId != null ? labels.get(parent.cityId) : undefined;
     const [packed] = await this.packList(kind, [row]);
     const listing = this.serializePublicListing(packed);
+    const [ratingByListingId, vodVideo] = await Promise.all([
+      this.loadListingRatingAverages(kind, [row.id]),
+      videoServiceInstance.getForEntity(videoEntityType(kind), row.id),
+    ]);
 
     return {
       ...listing,
+      video: vodVideo ?? listing.video,
+      averageScore: ratingByListingId.get(row.id) ?? null,
       business: {
         id: parent.id,
         slug: parent.slug,
@@ -329,6 +346,44 @@ export class SupplierListingService {
     };
   }
 
+  private async loadListingRatingAverages(kind: BusinessKind, listingIds: number[]) {
+    const averages = new Map<number, number>();
+    if (listingIds.length === 0) return averages;
+
+    const entityType = reviewEntityType(kind);
+    const rows = await this.db.instance
+      .select({
+        listingId: listingReviews.entityId,
+        score: listingReviews.score,
+      })
+      .from(listingReviews)
+      .where(
+        and(
+          eq(listingReviews.entityType, entityType),
+          inArray(listingReviews.entityId, listingIds),
+          eq(listingReviews.approvalStatus, "APPROVED"),
+          isNull(listingReviews.deletedAt),
+          isNull(listingReviews.replyToId),
+        ),
+      );
+
+    const scoresByListing = new Map<number, number[]>();
+    for (const row of rows) {
+      if (row.score == null || row.score <= 0) continue;
+      const scores = scoresByListing.get(row.listingId) ?? [];
+      scores.push(row.score);
+      scoresByListing.set(row.listingId, scores);
+    }
+
+    for (const [listingId, scores] of scoresByListing) {
+      const averageScore =
+        Math.round((scores.reduce((sum, score) => sum + score, 0) / scores.length) * 10) / 10;
+      averages.set(listingId, averageScore);
+    }
+
+    return averages;
+  }
+
   async create(userId: number, kind: BusinessKind, data: CreateSupplierListingSchemaType, mediaPaths: string[]) {
     const parent = await this.requireOwnedBusiness(userId);
     await businessServiceInstance.requireActiveChild(kind, parent.id);
@@ -341,6 +396,13 @@ export class SupplierListingService {
         : await this.insertInputs(parent.id, data as CreateInputsListingSchemaType, commerce);
 
     await this.replaceMedia(kind, insertedId, mediaPaths);
+    await videoServiceInstance.linkToEntity(
+      this.db.instance,
+      userId,
+      data.videoPublicId,
+      videoEntityType(kind),
+      insertedId,
+    );
     return this.getMine(userId, kind, insertedId);
   }
 
@@ -369,20 +431,38 @@ export class SupplierListingService {
     if (data.keptMediaIds !== undefined || mediaPaths !== undefined) {
       await this.mergeMedia(kind, existing.id, data.keptMediaIds ?? [], mediaPaths ?? []);
     }
+    if (data.clearVideo) {
+      await videoServiceInstance.unlinkFromEntity(
+        this.db.instance,
+        videoEntityType(kind),
+        existing.id,
+      );
+    } else if (data.videoPublicId !== undefined) {
+      await videoServiceInstance.linkToEntity(
+        this.db.instance,
+        userId,
+        data.videoPublicId,
+        videoEntityType(kind),
+        existing.id,
+      );
+    }
     return this.getMine(userId, kind, id);
   }
 
   async remove(userId: number, kind: BusinessKind, id: number) {
     const existing = await this.requireOwnedListing(userId, kind, id);
     const { listings } = stack(kind);
+    await this.purgeListingMedia(kind, existing.id);
     await this.db.instance.update(listings).set({ deletedAt: new Date(), status: "INACTIVE" }).where(eq(listings.id, existing.id));
+    void videoServiceInstance.deleteByEntity(videoEntityType(kind), existing.id);
     return { id, deleted: true };
   }
 
   async getMine(userId: number, kind: BusinessKind, id: number) {
     const row = await this.requireOwnedListing(userId, kind, id);
     const packed = await this.packList(kind, [row]);
-    return packed[0];
+    const video = await videoServiceInstance.getForEntity(videoEntityType(kind), id);
+    return { ...packed[0], video };
   }
 
   private async insertProduct(
@@ -486,6 +566,31 @@ export class SupplierListingService {
     };
   }
 
+  private async purgeListingMedia(kind: BusinessKind, listingId: number) {
+    const { media } = stack(kind);
+    const rows = await this.db.instance
+      .select({ id: media.id, filePath: media.filePath })
+      .from(media)
+      .where(and(eq(media.listingId, listingId), isNull(media.deletedAt)));
+
+    for (const row of rows) {
+      const fsPath = toFsPath(row.filePath);
+      if (!fsPath) continue;
+      try {
+        uploadMiddleware.deleteFile(fsPath);
+      } catch {
+        // best-effort — listing removal must not fail because of disk cleanup
+      }
+    }
+
+    if (rows.length > 0) {
+      await this.db.instance
+        .update(media)
+        .set({ deletedAt: new Date() })
+        .where(and(eq(media.listingId, listingId), isNull(media.deletedAt)));
+    }
+  }
+
   private async replaceMedia(kind: BusinessKind, listingId: number, paths: string[]) {
     const { media } = stack(kind);
     await this.db.instance.update(media).set({ deletedAt: new Date() }).where(eq(media.listingId, listingId));
@@ -565,6 +670,10 @@ export class SupplierListingService {
       kind,
       rows.map((row) => row.id),
     );
+    const ratingByListingId = await this.loadListingRatingAverages(
+      kind,
+      rows.map((row) => row.id),
+    );
 
     return rows.map((row) => ({
       id: row.id,
@@ -576,6 +685,7 @@ export class SupplierListingService {
       minOrderQty: row.minOrderQty,
       minOrderUnit: row.minOrderUnit,
       coverImage: toPublicUrl(coverByListingId.get(row.id) ?? null),
+      averageScore: ratingByListingId.get(row.id) ?? null,
       kind: "SUPPLIER_CATALOG" as const,
       priceOnRequest: row.basePrice == null,
     }));

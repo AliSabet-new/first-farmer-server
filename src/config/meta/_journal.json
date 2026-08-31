@@ -470,6 +470,20 @@
       "when": 1784563000000,
       "tag": "0066_supplier_listing_review_entity",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "5",
+      "when": 1784564000000,
+      "tag": "0067_supplier_listing_video_entity",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "5",
+      "when": 1784565000000,
+      "tag": "0068_price_unit_liter",
+      "breakpoints": true
     }
   ]
 }

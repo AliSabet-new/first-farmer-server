@@ -147,7 +147,7 @@ export type GatewayFulfillmentStatus = (typeof GATEWAY_FULFILLMENT_STATUSES)[num
 export const DEVICE_PLATFORMS = ["android", "ios", "web"] as const;
 export const AUDIT_LOG_CATEGORIES = ["AUTH", "LISTING", "MESSAGE", "ADMIN", "SYSTEM"] as const;
 
-export const PRICE_UNITS = ["KG", "TON", "UNIT", "BOX", "BUNCH", "BASKET", "CARTON"] as const;
+export const PRICE_UNITS = ["KG", "TON", "LITER", "UNIT", "BOX", "BUNCH", "BASKET", "CARTON"] as const;
 export const MARKET_PRICE_SOURCES = ["MANUAL", "IMPORT", "SYSTEM"] as const;
 
 export const SEARCH_EVENT_RESOURCES = [
@@ -204,7 +204,14 @@ export const USER_LEGACY_SOURCES = ["MAIN"] as const;
 
 // ─── Videos (Arvan Cloud VOD) ────────────────────────────────────────────────
 export const VIDEO_STATUSES = ["pending_upload", "uploading", "converting", "ready", "failed"] as const;
-export const VIDEO_ENTITY_TYPES = ["NONE", "CLASSIFIED", "OWNER_PRODUCT", "BUSINESS"] as const;
+export const VIDEO_ENTITY_TYPES = [
+  "NONE",
+  "CLASSIFIED",
+  "OWNER_PRODUCT",
+  "BUSINESS",
+  "PRODUCT_SUPPLIER_LISTING",
+  "INPUTS_SUPPLIER_LISTING",
+] as const;
 
 export const BUSINESS_KINDS = ["PRODUCT", "INPUTS"] as const;
 export type BusinessKind = (typeof BUSINESS_KINDS)[number];
