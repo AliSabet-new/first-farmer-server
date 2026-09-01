@@ -77,6 +77,7 @@ export const SupplyIdParamSchema = z.object({
 
 export const SupplyMineQuerySchema = PaginationQuerySchema.extend({
   status: z.enum(SUPPLY_REQUEST_STATUSES).optional(),
+  requestKind: z.enum(["RFP", "PRICE_INQUIRY"]).optional(),
 });
 export type SupplyMineQuerySchemaType = z.infer<typeof SupplyMineQuerySchema>;
 

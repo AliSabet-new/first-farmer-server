@@ -294,7 +294,12 @@ export class AdminMarketPriceImportService {
       .from(marketHubTrackedItems)
       .innerJoin(priceCommodities, eq(priceCommodities.id, marketHubTrackedItems.commodityId))
       .where(inArray(marketHubTrackedItems.hubId, hubIds))
-      .orderBy(asc(marketHubTrackedItems.displayOrder), asc(marketHubTrackedItems.id));
+      .orderBy(
+        asc(marketHubTrackedItems.hubId),
+        asc(marketHubTrackedItems.commodityId),
+        asc(marketHubTrackedItems.variantId),
+        asc(marketHubTrackedItems.id),
+      );
 
     const latestSnapshots = await this.db.instance
       .select({

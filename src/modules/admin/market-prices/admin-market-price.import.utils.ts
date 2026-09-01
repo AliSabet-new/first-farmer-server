@@ -76,6 +76,17 @@ export type ImportSkippedRow = {
   message: string;
 };
 
+/** Stable template row order: hub → commodity id → variant id. */
+export const sortImportTemplateRows = (rows: ImportTemplateRow[]): ImportTemplateRow[] =>
+  [...rows].sort((left, right) => {
+    if (left.hubId !== right.hubId) return left.hubId - right.hubId;
+    if (left.commodityId !== right.commodityId) return left.commodityId - right.commodityId;
+
+    const leftVariant = left.variantId === "" ? 0 : Number(left.variantId);
+    const rightVariant = right.variantId === "" ? 0 : Number(right.variantId);
+    return leftVariant - rightVariant;
+  });
+
 const emptyCell = (value: unknown): boolean => {
   if (value == null) return true;
   if (typeof value === "string" && value.trim() === "") return true;
@@ -294,6 +305,7 @@ export const parseSpreadsheetBuffer = (buffer: Buffer): ParseSpreadsheetResult =
 };
 
 export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => {
+  const sortedRows = sortImportTemplateRows(rows);
   const header = [
     "hubId",
     "hubName",
@@ -308,7 +320,7 @@ export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => 
 
   const data = [
     header,
-    ...rows.map((row) => [
+    ...sortedRows.map((row) => [
       row.hubId,
       row.hubName,
       row.commodityId,
@@ -325,12 +337,12 @@ export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => 
   const sheet = XLSX.utils.aoa_to_sheet(data);
 
   // Force effectiveDate column (I) as text.
-  for (let index = 1; index <= rows.length; index += 1) {
+  for (let index = 1; index <= sortedRows.length; index += 1) {
     const cell = sheet[`I${index + 1}`];
     if (cell) {
       cell.t = "s";
       cell.z = "@";
-      cell.v = String(rows[index - 1]?.effectiveDate ?? "");
+      cell.v = String(sortedRows[index - 1]?.effectiveDate ?? "");
     }
   }
 

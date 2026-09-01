@@ -293,6 +293,10 @@ export class SupplyRequestService {
   }
 
   async listInbox(userId: number, kind: BusinessKind, query: SupplyMineQuerySchemaType) {
+    if (query.requestKind === "PRICE_INQUIRY") {
+      return this.listOwnerPriceInquiries(userId, kind, query);
+    }
+
     const parent = await businessServiceInstance.findParentByOwner(userId);
     if (!parent) throw new AppError("کسب‌وکاری ثبت نشده است.", 404);
     const child = await businessServiceInstance.findChild(kind, parent.id);
@@ -370,6 +374,49 @@ export class SupplyRequestService {
       data: enriched.map((row) => ({ ...row, supplierUnread: row.ownerUnread })),
       pagination: buildPagePagination(page, limit, total),
       quota,
+    };
+  }
+
+  async listOwnerPriceInquiries(userId: number, kind: BusinessKind, query: SupplyMineQuerySchemaType) {
+    const parent = await businessServiceInstance.findParentByOwner(userId);
+    if (!parent) throw new AppError("کسب‌وکاری ثبت نشده است.", 404);
+    const child = await businessServiceInstance.findChild(kind, parent.id);
+    if (!child || child.status !== "ACTIVE") {
+      throw new AppError(
+        kind === "PRODUCT" ? "این کسب‌وکار تامین‌کننده محصول فعال نیست." : "این کسب‌وکار تامین‌کننده نهاده فعال نیست.",
+        403,
+      );
+    }
+
+    const t = tables(kind);
+    const { page, limit, status } = query;
+    const where = and(
+      eq(t.requests.requestKind, "PRICE_INQUIRY"),
+      eq(t.requests.targetBusinessId, parent.id),
+      ne(t.requests.requesterUserId, userId),
+      isNull(t.requests.deletedAt),
+      isNull(t.requests.ownerDeletedAt),
+      status ? eq(t.requests.status, status) : undefined,
+    );
+
+    const [rows, [{ total }]] = await Promise.all([
+      this.db.instance
+        .select()
+        .from(t.requests)
+        .where(where)
+        .orderBy(desc(t.requests.createdAt))
+        .limit(limit)
+        .offset(page * limit),
+      this.db.instance.select({ total: count() }).from(t.requests).where(where),
+    ]);
+
+    const syncedInquiries = await this.syncAnsweredPriceInquiries(kind, rows);
+    const withCounts = await this.withProposalCounts(kind, syncedInquiries);
+    const enriched = await this.enrichRequestRows(kind, withCounts);
+
+    return {
+      data: enriched.map((row) => ({ ...row, supplierUnread: row.ownerUnread })),
+      pagination: buildPagePagination(page, limit, total),
     };
   }
 
@@ -496,7 +543,7 @@ export class SupplyRequestService {
     return { id, cancelled: true };
   }
 
-  /** Hide a price inquiry only for the current party (buyer or supplier). */
+  /** Hide a price inquiry for the current party. Unanswered requester deletes remove it from the supplier inbox too. */
   async deletePriceInquiry(userId: number, kind: BusinessKind, id: number) {
     const t = tables(kind);
     const [row] = await this.db.instance
@@ -520,31 +567,52 @@ export class SupplyRequestService {
       if (row.requesterDeletedAt) {
         throw new AppError(...ErrorDefinitions.Resource.NotFound);
       }
-      const bothSidesGone = row.ownerDeletedAt != null;
-      await this.db.instance
-        .update(t.requests)
-        .set({
-          requesterDeletedAt: now,
-          requesterUnread: false,
-          ...(bothSidesGone ? { deletedAt: now } : {}),
-        })
-        .where(eq(t.requests.id, id));
-    } else {
-      if (row.ownerDeletedAt) {
-        throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+      const [{ bidCount }] = await this.db.instance
+        .select({ bidCount: count() })
+        .from(t.bids)
+        .where(and(eq(t.bids.requestId, id), isNull(t.bids.deletedAt)));
+      const hasSupplierReply = Number(bidCount ?? 0) > 0;
+
+      if (hasSupplierReply) {
+        await this.db.instance
+          .update(t.requests)
+          .set({
+            requesterDeletedAt: now,
+            requesterUnread: false,
+          })
+          .where(eq(t.requests.id, id));
+      } else {
+        await this.db.instance
+          .update(t.requests)
+          .set({
+            requesterDeletedAt: now,
+            ownerDeletedAt: now,
+            deletedAt: now,
+            requesterUnread: false,
+            ownerUnread: false,
+            status: "CANCELLED",
+          })
+          .where(eq(t.requests.id, id));
       }
-      const bothSidesGone = row.requesterDeletedAt != null;
-      await this.db.instance
-        .update(t.requests)
-        .set({
-          ownerDeletedAt: now,
-          ownerUnread: false,
-          ...(bothSidesGone ? { deletedAt: now } : {}),
-        })
-        .where(eq(t.requests.id, id));
+
+      return { id, deleted: true, removedForSupplier: !hasSupplierReply };
     }
 
-    return { id, deleted: true };
+    if (row.ownerDeletedAt) {
+      throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    }
+    const bothSidesGone = row.requesterDeletedAt != null;
+    await this.db.instance
+      .update(t.requests)
+      .set({
+        ownerDeletedAt: now,
+        ownerUnread: false,
+        ...(bothSidesGone ? { deletedAt: now } : {}),
+      })
+      .where(eq(t.requests.id, id));
+
+    return { id, deleted: true, removedForSupplier: false };
   }
 
   async createBid(
