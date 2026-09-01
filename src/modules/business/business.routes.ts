@@ -67,13 +67,23 @@ meRouter.post(
 meRouter.get("/", businessControllerInstance.getMine);
 meRouter.patch(
   "/",
-  businessProfileMediaUpload,
-  hydrateBusinessProfileBody,
   validate({ body: PatchMyBusinessSchema }),
   businessControllerInstance.patchMine,
 );
-meRouter.patch("/product", validate({ body: PatchBusinessChildSchema }), businessControllerInstance.patchProductChild);
-meRouter.patch("/inputs", validate({ body: PatchBusinessChildSchema }), businessControllerInstance.patchInputsChild);
+meRouter.patch(
+  "/product",
+  businessProfileMediaUpload,
+  hydrateBusinessProfileBody,
+  validate({ body: PatchBusinessChildSchema }),
+  businessControllerInstance.patchProductChild,
+);
+meRouter.patch(
+  "/inputs",
+  businessProfileMediaUpload,
+  hydrateBusinessProfileBody,
+  validate({ body: PatchBusinessChildSchema }),
+  businessControllerInstance.patchInputsChild,
+);
 meRouter.get(
   "/:id/trust",
   validate({ params: BusinessTrustParamSchema, query: BusinessTrustQuerySchema }),

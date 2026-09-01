@@ -59,10 +59,25 @@ export const BusinessApplicationIntroSchema = z.object({
   videoPublicId: z.string().trim().uuid().optional(),
 });
 
-export const CreateBusinessApplicationSchema = BusinessApplicationIntroSchema.extend({
-  kind: z.enum(BUSINESS_KINDS),
-  kindPayload: kindPayloadField,
-}).superRefine((data, ctx) => {
+/** Drop orphan latitude/longitude before validation (multipart often sends one without the other). */
+const stripOrphanGeo = (input: unknown) => {
+  if (!input || typeof input !== "object") return input;
+  const data = { ...(input as Record<string, unknown>) };
+  const hasLat = data.latitude != null && data.latitude !== "";
+  const hasLng = data.longitude != null && data.longitude !== "";
+  if (hasLat !== hasLng) {
+    delete data.latitude;
+    delete data.longitude;
+  }
+  return data;
+};
+
+export const CreateBusinessApplicationSchema = z.preprocess(
+  stripOrphanGeo,
+  BusinessApplicationIntroSchema.extend({
+    kind: z.enum(BUSINESS_KINDS),
+    kindPayload: kindPayloadField,
+  }).superRefine((data, ctx) => {
   const hasLatitude = data.latitude != null;
   const hasLongitude = data.longitude != null;
   if (hasLatitude !== hasLongitude) {
@@ -84,10 +99,13 @@ export const CreateBusinessApplicationSchema = BusinessApplicationIntroSchema.ex
       message: parsed.error.issues[0]?.message ?? "اطلاعات فعالیت نامعتبر است.",
     });
   }
-});
+  }),
+);
 export type CreateBusinessApplicationSchemaType = z.infer<typeof CreateBusinessApplicationSchema>;
 
-export const UpdateBusinessApplicationSchema = BusinessApplicationIntroSchema.partial()
+export const UpdateBusinessApplicationSchema = z.preprocess(
+  stripOrphanGeo,
+  BusinessApplicationIntroSchema.partial()
   .extend({
     kind: z.enum(BUSINESS_KINDS).optional(),
     kindPayload: kindPayloadField.optional(),
@@ -115,7 +133,8 @@ export const UpdateBusinessApplicationSchema = BusinessApplicationIntroSchema.pa
         message: parsed.error.issues[0]?.message ?? "اطلاعات فعالیت نامعتبر است.",
       });
     }
-  });
+  }),
+);
 export type UpdateBusinessApplicationSchemaType = z.infer<typeof UpdateBusinessApplicationSchema>;
 
 export const SubmitBusinessApplicationSchema = z.object({
@@ -149,8 +168,6 @@ export const BusinessSlugParamSchema = z.object({
 });
 
 export const PatchMyBusinessSchema = z.object({
-  name: z.string().trim().min(3).max(200).optional(),
-  description: z.string().trim().max(4000).optional().nullable(),
   contactPhone: iranPhoneSchema.optional(),
   whatsappPhone: iranPhoneSchema.optional().nullable(),
   websiteUrl: optionalWebsiteLink,
@@ -160,6 +177,19 @@ export const PatchMyBusinessSchema = z.object({
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
   address: z.string().trim().max(500).optional().nullable(),
+  status: z.enum(["ACTIVE", "INACTIVE"] as const).optional(),
+});
+export type PatchMyBusinessSchemaType = z.infer<typeof PatchMyBusinessSchema>;
+
+export const PatchBusinessChildSchema = z.object({
+  status: z.enum(BUSINESS_CHILD_STATUSES).optional(),
+  name: z.string().trim().min(2).max(200).optional(),
+  description: z.string().trim().max(4000).optional().nullable(),
+  kindPayload: z.unknown().optional(),
+  coverageProvinceIds: z.array(z.coerce.number().int().positive()).max(40).optional(),
+  coverageNationwide: z.boolean().optional(),
+  coverageExport: z.boolean().optional(),
+  coverageNotes: z.string().trim().max(2000).optional().nullable(),
   logoPath: z.string().trim().min(1).max(512).optional().nullable(),
   coverPath: z.string().trim().min(1).max(512).optional().nullable(),
   galleryPaths: z
@@ -176,20 +206,13 @@ export const PatchMyBusinessSchema = z.object({
       return value;
     }, z.array(z.string().trim().min(1).max(512)).max(12))
     .optional(),
-  status: z.enum(["ACTIVE", "INACTIVE"] as const).optional(),
-  videoPublicId: z.string().trim().uuid().optional(),
-});
-export type PatchMyBusinessSchemaType = z.infer<typeof PatchMyBusinessSchema>;
-
-export const PatchBusinessChildSchema = z.object({
-  status: z.enum(BUSINESS_CHILD_STATUSES).optional(),
-  name: z.string().trim().min(2).max(200).optional(),
-  description: z.string().trim().max(4000).optional().nullable(),
-  kindPayload: z.unknown().optional(),
-  coverageProvinceIds: z.array(z.coerce.number().int().positive()).max(40).optional(),
-  coverageNationwide: z.boolean().optional(),
-  coverageExport: z.boolean().optional(),
-  coverageNotes: z.string().trim().max(2000).optional().nullable(),
+  videoPublicId: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .or(emptyToNull)
+    .refine((value) => !value || z.string().uuid().safeParse(value).success, "شناسه ویدیو نامعتبر است"),
 });
 export type PatchBusinessChildSchemaType = z.infer<typeof PatchBusinessChildSchema>;
 

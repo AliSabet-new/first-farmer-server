@@ -30,7 +30,7 @@ export const businessProfileMediaUpload = uploadMiddleware.fields(
   { format: "webp", quality: 82, resize: IMAGE_SIZES.LARGE },
 );
 
-const JSON_KEYS = ["kindPayload", "galleryPaths"] as const;
+const JSON_KEYS = ["kindPayload", "galleryPaths", "coverageProvinceIds"] as const;
 const EMPTY_TO_NULL_KEYS = [
   "whatsappPhone",
   "websiteUrl",

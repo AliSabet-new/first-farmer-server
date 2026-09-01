@@ -392,6 +392,22 @@ export class VideoService {
     return toPublicVideo(reconciled);
   }
 
+  /** Resolve a profile/listing video by public id without requiring entity linkage. */
+  async getOptionalByPublicId(publicId?: string | null): Promise<PublicVideo | null> {
+    const trimmed = publicId?.trim();
+    if (!trimmed) return null;
+
+    const [row] = await this.db.instance
+      .select()
+      .from(videos)
+      .where(and(eq(videos.publicId, trimmed), isNull(videos.deletedAt)))
+      .limit(1);
+
+    if (!row) return null;
+    const reconciled = await this.ensurePlaybackUrls(await this.reconcile(row));
+    return toPublicVideo(reconciled);
+  }
+
   /** Batch lookup: latest video per entity id (for list cards). */
   async getForEntities(entityType: Exclude<VideoEntityType, "NONE">, entityIds: number[]): Promise<Map<number, PublicVideo>> {
     const uniqueIds = [...new Set(entityIds.filter((id) => id > 0))];

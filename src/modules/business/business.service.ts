@@ -16,13 +16,13 @@ import { slugify } from "@/common/utils/slug";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance, type ResolvedCity } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
-import { videoServiceInstance } from "@modules/video";
 
 import {
-  coerceKindPayloadRaw,
-  parseKindPayload,
-  type KindPayload,
-} from "@modules/business/business-kind.registry";
+  childMediaColumnsFromApplication,
+  serializeChildMedia,
+  toPublicUrl,
+  toStoredPublicPath,
+} from "@modules/business/business-child-media.utils";
 import type {
   AdminApplicationListQuerySchemaType,
   AdminBusinessByPhoneQuerySchemaType,
@@ -37,6 +37,11 @@ import type {
   UpdateBusinessApplicationSchemaType,
 } from "@modules/business/business.dto";
 import type { BusinessKind } from "@/config/schema/enums";
+import {
+  coerceKindPayloadRaw,
+  parseKindPayload,
+  type KindPayload,
+} from "@modules/business/business-kind.registry";
 import { parseSupplierRoles } from "@modules/business/supplier-specialty-form";
 import {
   resolveSupplierRoleFilterCandidates,
@@ -108,8 +113,7 @@ function serializeApplication<T extends ApplicationRow>(row: T) {
   };
 }
 
-function serializeChild(row: ChildRow | null) {
-  if (!row) return null;
+function serializeChildBase(row: ChildRow) {
   const coverageProvinceIds = Array.isArray(row.coverageProvinceIds)
     ? row.coverageProvinceIds
     : parseStringArray(row.coverageProvinceIds)
@@ -127,18 +131,13 @@ function serializeChild(row: ChildRow | null) {
   };
 }
 
-function toStoredPublicPath(raw?: string | null): string | null {
-  if (!raw?.trim()) return null;
-  let path = raw.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
-  const publicIdx = path.indexOf("public/");
-  if (publicIdx >= 0) path = path.slice(publicIdx);
-  if (!path.startsWith("public/")) path = `public/${path}`;
-  return path;
-}
-
-function toPublicUrl(raw?: string | null): string | null {
-  const stored = toStoredPublicPath(raw);
-  return stored ? `/${stored}` : null;
+async function serializeChild(row: ChildRow | null) {
+  if (!row) return null;
+  const media = await serializeChildMedia(row);
+  return {
+    ...serializeChildBase(row),
+    ...media,
+  };
 }
 
 function mergeParentContactPatch(
@@ -157,45 +156,37 @@ function mergeParentContactPatch(
   });
 }
 
-async function serializeParent(row: ParentRow, db: DbOrTx) {
-  const galleryPaths = parseStringArray(row.galleryPaths)
-    .map((path) => toStoredPublicPath(path))
-    .filter((path): path is string => Boolean(path));
-  const logoPath = toStoredPublicPath(row.logoPath);
-  const coverPath = toStoredPublicPath(row.coverPath);
+async function serializeBusinessShell(row: ParentRow, db: DbOrTx) {
   const labels = await locationServiceInstance.getLabelsByCityIds(
     db,
     row.cityId != null ? [row.cityId] : [],
   );
   const location = row.cityId != null ? labels.get(row.cityId) : undefined;
-  const gallery = galleryPaths.map((path) => ({
-    path,
-    url: toPublicUrl(path)!,
-  }));
-  const video = await videoServiceInstance.getForEntity("BUSINESS", row.id);
 
   return {
-    ...row,
-    addressLine: row.address ?? null,
+    id: row.id,
+    ownerUserId: row.ownerUserId,
+    slug: row.slug,
+    status: row.status,
     contactPhone: row.contactPhone ?? null,
     whatsappPhone: row.whatsappPhone ?? null,
     websiteUrl: row.websiteUrl ?? null,
     instagramUrl: row.instagramUrl ?? null,
     telegramUrl: row.telegramUrl ?? null,
-    logoPath,
-    coverPath,
-    logoUrl: toPublicUrl(logoPath),
-    galleryPaths,
-    videoPublicId: video?.publicId ?? null,
+    provinceId: row.provinceId,
+    cityId: row.cityId,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    address: row.address ?? null,
+    addressLine: row.address ?? null,
     cityName: location?.cityName ?? null,
     provinceName: location?.provinceName ?? null,
     locationLabel: location?.label ?? null,
-    media: {
-      gallery,
-      galleryUrls: gallery.map((item) => item.url),
-      videoPublicId: video?.publicId ?? null,
-      video,
-    },
+    trustLevel: row.trustLevel,
+    trustScore: row.trustScore,
+    publishedAt: row.publishedAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }
 
@@ -338,9 +329,9 @@ export class BusinessService {
     ]);
 
     return {
-      business: await serializeParent(parent, this.db.instance),
-      product: serializeChild(product),
-      inputs: serializeChild(inputs),
+      business: await serializeBusinessShell(parent, this.db.instance),
+      product: await serializeChild(product),
+      inputs: await serializeChild(inputs),
     };
   }
 
@@ -357,8 +348,6 @@ export class BusinessService {
     }
 
     const payload = patchPayload({
-      name: data.name,
-      description: data.description,
       contactPhone: data.contactPhone,
       whatsappPhone: data.whatsappPhone,
       websiteUrl: data.websiteUrl,
@@ -369,23 +358,11 @@ export class BusinessService {
       latitude: data.latitude !== undefined ? toDecimalString(data.latitude) : undefined,
       longitude: data.longitude !== undefined ? toDecimalString(data.longitude) : undefined,
       address: data.address,
-      logoPath: data.logoPath !== undefined ? toStoredPublicPath(data.logoPath) : undefined,
-      coverPath: data.coverPath !== undefined ? toStoredPublicPath(data.coverPath) : undefined,
-      galleryPaths:
-        data.galleryPaths !== undefined
-          ? data.galleryPaths
-              .map((path) => toStoredPublicPath(path))
-              .filter((path): path is string => Boolean(path))
-          : undefined,
       status: data.status,
     });
 
     if (Object.keys(payload).length > 0) {
       await this.db.instance.update(businessProfiles).set(payload).where(eq(businessProfiles.id, parent.id));
-    }
-
-    if (data.videoPublicId) {
-      await videoServiceInstance.linkToEntity(this.db.instance, userId, data.videoPublicId, "BUSINESS", parent.id);
     }
 
     return this.getMine(userId);
@@ -417,6 +394,20 @@ export class BusinessService {
     }
     if (data.coverageNotes !== undefined) {
       payload.coverageNotes = data.coverageNotes?.trim() || null;
+    }
+    if (data.logoPath !== undefined) {
+      payload.logoPath = toStoredPublicPath(data.logoPath);
+    }
+    if (data.coverPath !== undefined) {
+      payload.coverPath = toStoredPublicPath(data.coverPath);
+    }
+    if (data.galleryPaths !== undefined) {
+      payload.galleryPaths = data.galleryPaths
+        .map((path) => toStoredPublicPath(path))
+        .filter((path): path is string => Boolean(path));
+    }
+    if (data.videoPublicId !== undefined) {
+      payload.videoPublicId = data.videoPublicId || null;
     }
 
     if (Object.keys(payload).length > 0) {
@@ -459,7 +450,7 @@ export class BusinessService {
       roleWhere,
       hasProductsOnly ? hasProductsExists : undefined,
       needle
-        ? or(like(child.name, `%${needle}%`), like(businessProfiles.name, `%${needle}%`))
+        ? like(child.name, `%${needle}%`)
         : undefined,
     );
 
@@ -479,9 +470,9 @@ export class BusinessService {
         id: businessProfiles.id,
         name: child.name,
         slug: businessProfiles.slug,
-        description: sql<string | null>`COALESCE(${child.description}, ${businessProfiles.description})`,
-        logoPath: businessProfiles.logoPath,
-        coverPath: businessProfiles.coverPath,
+        description: child.description,
+        logoPath: child.logoPath,
+        coverPath: child.coverPath,
         cityId: businessProfiles.cityId,
         publishedAt: businessProfiles.publishedAt,
         trustLevel: businessProfiles.trustLevel,
@@ -513,13 +504,16 @@ export class BusinessService {
     return {
       data: rows.map((row) => {
         const location = row.cityId != null ? labels.get(row.cityId) : undefined;
+        const logoPath = toStoredPublicPath(row.logoPath);
+        const coverPath = toStoredPublicPath(row.coverPath);
         return {
           id: row.id,
           name: row.name,
           slug: row.slug,
           description: row.description,
-          logoPath: row.logoPath,
-          coverPath: row.coverPath,
+          logoPath,
+          coverPath,
+          logoUrl: toPublicUrl(logoPath),
           cityId: row.cityId,
           publishedAt: row.publishedAt,
           trustLevel: row.trustLevel,
@@ -549,14 +543,16 @@ export class BusinessService {
     const child = await this.findChild(kind, parent.id);
     if (!child || child.status !== "ACTIVE") throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
-    const serialized = await serializeParent(parent, this.db.instance);
+    const shell = await serializeBusinessShell(parent, this.db.instance);
+    const childMedia = await serializeChildMedia(child);
 
     return {
-      ...serialized,
+      ...shell,
+      ...childMedia,
       kind,
-      name: child.name || parent.name,
-      displayName: child.name || parent.name,
-      description: child.description ?? parent.description,
+      name: child.name,
+      displayName: child.name,
+      description: child.description ?? null,
       supplierRoles: parseSupplierRoles(child.roles ?? []),
       activityCategories: parseStringArray(child.activityCategories),
       transactionTypes: "transactionTypes" in child ? parseStringArray(child.transactionTypes) : [],
@@ -567,8 +563,8 @@ export class BusinessService {
       coverageNationwide: child.coverageNationwide,
       coverageExport: child.coverageExport,
       coverageNotes: child.coverageNotes,
-      product: kind === "PRODUCT" ? serializeChild(child) : null,
-      inputs: kind === "INPUTS" ? serializeChild(child) : null,
+      product: kind === "PRODUCT" ? await serializeChild(child) : null,
+      inputs: kind === "INPUTS" ? await serializeChild(child) : null,
     };
   }
 
@@ -774,12 +770,10 @@ export class BusinessService {
             ownerUserId: application.userId,
             name: application.displayName,
             slug,
-            description: application.description,
-            logoPath: toStoredPublicPath(application.logoPath),
-            coverPath: toStoredPublicPath(application.coverPath),
-            galleryPaths: parseStringArray(application.galleryPaths)
-              .map((path) => toStoredPublicPath(path))
-              .filter((path): path is string => Boolean(path)),
+            description: null,
+            logoPath: null,
+            coverPath: null,
+            galleryPaths: [],
             contactPhone: application.contactPhone,
             whatsappPhone: application.whatsappPhone,
             websiteUrl: application.websiteUrl,
@@ -797,20 +791,7 @@ export class BusinessService {
         const [created] = await tx.select().from(businessProfiles).where(eq(businessProfiles.id, inserted.id)).limit(1);
         parent = created!;
       } else {
-        // Second stack (e.g. INPUTS after PRODUCT): merge media from this application onto shared parent.
-        const appGallery = parseStringArray(application.galleryPaths)
-          .map((path) => toStoredPublicPath(path))
-          .filter((path): path is string => Boolean(path));
-        const existingGallery = parseStringArray(parent.galleryPaths)
-          .map((path) => toStoredPublicPath(path))
-          .filter((path): path is string => Boolean(path));
-        const mergedGallery = Array.from(new Set([...existingGallery, ...appGallery])).slice(0, 12);
-        const parentPatch = patchPayload({
-          ...mergeParentContactPatch(parent, application),
-          logoPath: parent.logoPath ? undefined : toStoredPublicPath(application.logoPath),
-          coverPath: parent.coverPath ? undefined : toStoredPublicPath(application.coverPath),
-          galleryPaths: mergedGallery.length > 0 ? mergedGallery : undefined,
-        });
+        const parentPatch = patchPayload(mergeParentContactPatch(parent, application));
         if (Object.keys(parentPatch).length > 0) {
           await tx.update(businessProfiles).set(parentPatch).where(eq(businessProfiles.id, parent.id));
           const [refreshed] = await tx.select().from(businessProfiles).where(eq(businessProfiles.id, parent.id)).limit(1);
@@ -824,6 +805,7 @@ export class BusinessService {
       await this.insertChild(tx, application.kind, parent.id, kindPayload, {
         name: application.displayName,
         description: application.description,
+        ...childMediaColumnsFromApplication(application),
       });
 
       const stamp = await tx
@@ -839,10 +821,6 @@ export class BusinessService {
 
       if (mysqlAffectedRows(stamp) === 0) {
         throw new AppError("این درخواست در انتظار بررسی نیست.", 409);
-      }
-
-      if (application.videoPublicId) {
-        await videoServiceInstance.linkToEntity(tx, application.userId, application.videoPublicId, "BUSINESS", parent.id);
       }
 
       return { application, parent };
@@ -870,7 +848,14 @@ export class BusinessService {
     kind: BusinessKind,
     businessId: number,
     payload: KindPayload,
-    identity: { name: string; description?: string | null },
+    identity: {
+      name: string;
+      description?: string | null;
+      logoPath?: string | null;
+      coverPath?: string | null;
+      galleryPaths?: string[];
+      videoPublicId?: string | null;
+    },
   ) {
     const columns = this.childColumnsFromPayload(payload);
     const values = {
@@ -878,6 +863,10 @@ export class BusinessService {
       status: "ACTIVE" as const,
       name: identity.name.trim(),
       description: identity.description?.trim() || null,
+      logoPath: identity.logoPath ?? null,
+      coverPath: identity.coverPath ?? null,
+      galleryPaths: identity.galleryPaths ?? [],
+      videoPublicId: identity.videoPublicId ?? null,
       ...columns,
     };
     if (kind === "PRODUCT") {
