@@ -30,12 +30,13 @@ export const resolveSupplierRoleFilterCandidates = (
   return [normalized];
 };
 
-const jsonArrayLiteral = (codes: readonly string[]) =>
-  `'${JSON.stringify([...codes]).replace(/'/g, "''")}'`;
+const jsonStringLiteral = (code: string) => `"${code.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
 /**
  * Match suppliers whose `roles` JSON array contains any of `codes`.
  * Suppliers may hold multiple roles; this is membership semantics, not exact-array equality.
+ *
+ * Avoids JSON_OVERLAPS (MySQL 8.0.17+ only; not available on MariaDB).
  */
 export const supplierRoleMembershipWhere = (
   rolesColumn: AnyColumn,
@@ -44,10 +45,9 @@ export const supplierRoleMembershipWhere = (
   const uniqueCodes = [...new Set(codes.map((code) => code.trim().toUpperCase()).filter(Boolean))];
   if (uniqueCodes.length === 0) return undefined;
 
-  const overlapJson = sql.raw(jsonArrayLiteral(uniqueCodes));
   const containsClauses = uniqueCodes.map(
     (code) =>
-      sql`JSON_CONTAINS(COALESCE(${rolesColumn}, JSON_ARRAY()), ${sql.raw(`'"${code.replace(/'/g, "''")}"'`)})`,
+      sql`JSON_CONTAINS(COALESCE(${rolesColumn}, JSON_ARRAY()), ${sql.raw(`'${jsonStringLiteral(code)}'`)})`,
   );
   const searchClauses = uniqueCodes.map(
     (code) => sql`JSON_SEARCH(COALESCE(${rolesColumn}, JSON_ARRAY()), 'one', ${code}) IS NOT NULL`,
@@ -58,8 +58,7 @@ export const supplierRoleMembershipWhere = (
   const scalarClauses = uniqueCodes.map((code) => sql`JSON_UNQUOTE(${rolesColumn}) = ${code}`);
 
   return sql`(
-    JSON_OVERLAPS(COALESCE(${rolesColumn}, JSON_ARRAY()), CAST(${overlapJson} AS JSON))
-    OR ${sql.join(containsClauses, sql` OR `)}
+    ${sql.join(containsClauses, sql` OR `)}
     OR ${sql.join(searchClauses, sql` OR `)}
     OR ${sql.join(likeClauses, sql` OR `)}
     OR ${sql.join(scalarClauses, sql` OR `)}
