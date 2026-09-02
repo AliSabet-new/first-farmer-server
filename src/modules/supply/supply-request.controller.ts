@@ -5,14 +5,8 @@ import type { BusinessKind } from "@/config/schema/enums";
 
 import { supplyRequestServiceInstance, SupplyRequestService } from "@modules/supply/supply-request.service";
 import { supplyContractServiceInstance, SupplyContractService } from "@modules/supply/supply-contract.service";
-import {
-  supplyPromotionServiceInstance,
-  SupplyPromotionService,
-} from "@modules/supply/supply-promotion.service";
-import {
-  supplyRfpCreditsServiceInstance,
-  SupplyRfpCreditsService,
-} from "@modules/supply/supply-rfp-credits.service";
+import { supplyPromotionServiceInstance, SupplyPromotionService } from "@modules/supply/supply-promotion.service";
+import { supplyRfpCreditsServiceInstance, SupplyRfpCreditsService } from "@modules/supply/supply-rfp-credits.service";
 import type {
   AcceptSupplyBidSchemaType,
   AdminSupplyRequestListQuerySchemaType,
@@ -48,12 +42,7 @@ export class SupplyRequestController {
   });
 
   createPriceInquiry = catchAsync<CreatePriceInquirySchemaType>(async (req, res) => {
-    const data = await this.service.createPriceInquiry(
-      req.userId!,
-      this.kind,
-      req.body,
-      req.file ?? null,
-    );
+    const data = await this.service.createPriceInquiry(req.userId!, this.kind, req.body, req.file ?? null);
     res.status(201).json(ApiResponse.success(data, "استعلام قیمت ارسال شد"));
   });
 
@@ -82,29 +71,17 @@ export class SupplyRequestController {
   cancelRequest = catchAsync(async (req, res) => {
     const data = await this.service.cancelRequest(req.userId!, this.kind, Number(req.params.id));
     const deleted = Boolean((data as { deleted?: boolean }).deleted);
-    res.json(
-      ApiResponse.success(data, deleted ? "استعلام حذف شد" : "درخواست لغو شد"),
-    );
+    res.json(ApiResponse.success(data, deleted ? "استعلام حذف شد" : "درخواست لغو شد"));
   });
 
   deletePriceInquiry = catchAsync(async (req, res) => {
-    const data = await this.service.deletePriceInquiry(
-      req.userId!,
-      this.kind,
-      Number(req.params.id),
-    );
+    const data = await this.service.deletePriceInquiry(req.userId!, this.kind, Number(req.params.id));
     res.json(ApiResponse.success(data, "استعلام حذف شد"));
   });
 
   createBid = catchAsync<CreateSupplyBidSchemaType>(async (req, res) => {
     const media = this.files.getFilesByField(req, "media").map((f) => f.path);
-    const data = await this.service.createBid(
-      req.userId!,
-      this.kind,
-      Number(req.params.id),
-      req.body,
-      media,
-    );
+    const data = await this.service.createBid(req.userId!, this.kind, Number(req.params.id), req.body, media);
     res.status(201).json(ApiResponse.success(data, "پیشنهاد ثبت شد"));
   });
 
@@ -145,22 +122,12 @@ export class SupplyRequestController {
   });
 
   payOrderInitial = catchAsync<SupplyContractPayBodyType>(async (req, res) => {
-    const data = await this.contract.payInitial(
-      req.userId!,
-      this.kind,
-      Number(req.params.id),
-      req.body.returnPath,
-    );
+    const data = await this.contract.payInitial(req.userId!, this.kind, Number(req.params.id), req.body.returnPath);
     res.json(ApiResponse.success(data));
   });
 
   payOrderFinal = catchAsync<SupplyContractPayBodyType>(async (req, res) => {
-    const data = await this.contract.payFinal(
-      req.userId!,
-      this.kind,
-      Number(req.params.id),
-      req.body.returnPath,
-    );
+    const data = await this.contract.payFinal(req.userId!, this.kind, Number(req.params.id), req.body.returnPath);
     res.json(ApiResponse.success(data));
   });
 
@@ -175,22 +142,12 @@ export class SupplyRequestController {
   });
 
   promoteRequest = catchAsync<SupplyPromotionTierPurchaseType>(async (req, res) => {
-    const data = await this.promotion.purchasePromotion(
-      req.userId!,
-      this.kind,
-      Number(req.params.id),
-      req.body,
-    );
+    const data = await this.promotion.purchasePromotion(req.userId!, this.kind, Number(req.params.id), req.body);
     res.json(ApiResponse.success(data, "ارتقای درخواست ثبت شد"));
   });
 
   purchaseBidSlots = catchAsync<SupplyBidSlotPackType>(async (req, res) => {
-    const data = await this.promotion.purchaseBidSlots(
-      req.userId!,
-      this.kind,
-      Number(req.params.id),
-      req.body,
-    );
+    const data = await this.promotion.purchaseBidSlots(req.userId!, this.kind, Number(req.params.id), req.body);
     res.json(ApiResponse.success(data, "ظرفیت پیشنهاد افزایش یافت"));
   });
 
