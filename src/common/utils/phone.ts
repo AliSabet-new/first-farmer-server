@@ -38,6 +38,13 @@ export function resolveListingContactPhone(
   return null;
 }
 
+/** Last 4 digits for public review author labels (no full phone / name). */
+export function publicReviewPhoneTail(phone: string | null | undefined): string | null {
+  const digits = toLatinDigits(String(phone ?? "")).replace(/\D/g, "");
+  if (digits.length < 4) return null;
+  return digits.slice(-4);
+}
+
 export const iranPhoneSchema = z
   .string({ error: "شماره تلفن اجباری است" })
   .trim()

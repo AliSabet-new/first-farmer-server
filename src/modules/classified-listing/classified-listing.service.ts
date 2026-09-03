@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, sql 
 
 import { categories, classifiedListings, classifiedListingMedia, listingReviews, users } from "@/config";
 import { assertFound, ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
-import { resolveListingContactPhone } from "@/common/utils/phone";
+import { resolveListingContactPhone, publicReviewPhoneTail } from "@/common/utils/phone";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -319,9 +319,9 @@ export class ClassifiedListingService {
       createdAt: row.createdAt,
       user: {
         id: row.userId,
-        firstName: row.firstName,
-        lastName: row.lastName,
-        phone: row.phone,
+        firstName: null,
+        lastName: null,
+        phone: publicReviewPhoneTail(row.phone),
       },
     }));
 
@@ -409,9 +409,9 @@ export class ClassifiedListingService {
       createdAt: row.createdAt,
       user: {
         id: row.userId,
-        firstName: row.firstName,
-        lastName: row.lastName,
-        phone: row.phone,
+        firstName: null,
+        lastName: null,
+        phone: publicReviewPhoneTail(row.phone),
       },
     };
   }

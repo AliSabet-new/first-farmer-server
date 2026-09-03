@@ -13,6 +13,7 @@ import {
 } from "@/config";
 import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
+import { publicReviewPhoneTail } from "@/common/utils/phone";
 import type { BusinessKind, EquipmentActivityCategory, InputsActivityCategory } from "@/config/schema/enums";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
@@ -253,9 +254,9 @@ export class SupplierListingService {
       createdAt: row.createdAt,
       user: {
         id: row.userId,
-        firstName: row.firstName,
-        lastName: row.lastName,
-        phone: row.phone,
+        firstName: null,
+        lastName: null,
+        phone: publicReviewPhoneTail(row.phone),
       },
     }));
 
@@ -351,9 +352,9 @@ export class SupplierListingService {
       createdAt: row.createdAt,
       user: {
         id: row.userId,
-        firstName: row.firstName,
-        lastName: row.lastName,
-        phone: row.phone,
+        firstName: null,
+        lastName: null,
+        phone: publicReviewPhoneTail(row.phone),
       },
     };
   }
