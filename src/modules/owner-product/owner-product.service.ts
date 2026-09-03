@@ -643,7 +643,6 @@ export class OwnerProductService {
             : undefined,
         approvalStatus: "PENDING" as const,
         approvalRejectReason: null,
-        publishedAt: null,
       });
 
       if (Object.keys(payload).length > 0) {

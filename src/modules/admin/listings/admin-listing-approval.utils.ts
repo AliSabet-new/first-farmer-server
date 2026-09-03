@@ -34,7 +34,8 @@ export function resolveApprovalStatusPatch(
  * That used to skip auto-stamp (`=== undefined` only) and wipe the column, so
  * approved listings never passed `listingVisibilityWhere` (NULL >= date is false).
  *
- * - Approving without an explicit date → stamp `now` when missing
+ * - First approve (no prior publishedAt) without an explicit date → stamp `now`
+ * - Re-approve after edit → keep existing publishedAt (do not bump feed rank / expiry)
  * - Empty/null from the form when a date already exists → leave untouched
  * - Explicit Date → use as-is (supports scheduled publish)
  */
@@ -51,9 +52,9 @@ export function resolvePublishedAtOnApprove(input: {
 
   const approving = approvalStatus === "APPROVED";
   const missingBefore = !before?.publishedAt;
-  const firstApprove = before?.approvalStatus !== "APPROVED";
 
-  if (approving && (publishedAt === undefined || publishedAt === null) && (missingBefore || firstApprove)) {
+  // Only auto-stamp on true first publish — not on every PENDING → APPROVED cycle.
+  if (approving && (publishedAt === undefined || publishedAt === null) && missingBefore) {
     return new Date();
   }
 
