@@ -491,6 +491,34 @@
       "when": 1784566000000,
       "tag": "0069_business_child_media",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "5",
+      "when": 1784567000000,
+      "tag": "0070_equipment_business_platform",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "5",
+      "when": 1784568000000,
+      "tag": "0071_equipment_supply_enums",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "5",
+      "when": 1784569000000,
+      "tag": "0072_equipment_suppliers_search_resource",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "5",
+      "when": 1784570000000,
+      "tag": "0073_product_inputs_suppliers_search_resource",
+      "breakpoints": true
     }
   ]
 }

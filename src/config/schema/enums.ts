@@ -11,6 +11,7 @@ export const LISTING_ENTITY_TYPES = [
   "OWNER_PRODUCT",
   "PRODUCT_SUPPLIER_LISTING",
   "INPUTS_SUPPLIER_LISTING",
+  "EQUIPMENT_SUPPLIER_LISTING",
 ] as const;
 export const PROMOTABLE_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT"] as const;
 export type PromotableEntityType = (typeof PROMOTABLE_ENTITY_TYPES)[number];
@@ -51,7 +52,14 @@ export const MEDIA_KINDS = ["IMAGE", "VIDEO", "AUDIO", "DOCUMENT"] as const;
 export const EQUIPMENT_TYPE_KINDS = ["TRACTOR", "DRONE", "SPRAYER", "COMBINE", "HARVESTER", "LOADER", "OTHER"] as const;
 
 export const CONVERSATION_KINDS = ["DIRECT", "GROUP", "LISTING", "SUPPORT", "BROADCAST"] as const;
-export const CONVERSATION_CONTEXT_TYPES = ["NONE", "CLASSIFIED", "OWNER_PRODUCT", "PRODUCT_SUPPLY", "INPUTS_SUPPLY"] as const;
+export const CONVERSATION_CONTEXT_TYPES = [
+  "NONE",
+  "CLASSIFIED",
+  "OWNER_PRODUCT",
+  "PRODUCT_SUPPLY",
+  "INPUTS_SUPPLY",
+  "EQUIPMENT_SUPPLY",
+] as const;
 export const CONVERSATION_MEMBER_ROLES = ["OWNER", "ADMIN", "MEMBER"] as const;
 export const CONVERSATION_MESSAGE_KINDS = ["TEXT", "SYSTEM", "ATTACHMENT", "LISTING_CARD"] as const;
 export const CONVERSATION_NOTIFICATION_LEVELS = ["ALL", "MENTIONS", "NONE"] as const;
@@ -73,6 +81,7 @@ export const REPORT_ENTITY_TYPES = [
   "BUSINESS",
   "PRODUCT_SUPPLY_REQUEST",
   "INPUTS_SUPPLY_REQUEST",
+  "EQUIPMENT_SUPPLY_REQUEST",
 ] as const;
 
 export const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "WAITING_USER", "RESOLVED", "CLOSED"] as const;
@@ -98,6 +107,9 @@ export const NOTIFICATION_TYPES = [
   "INPUTS_SUPPLY_REQUEST",
   "INPUTS_SUPPLY_BID",
   "INPUTS_SUPPLY_ORDER",
+  "EQUIPMENT_SUPPLY_REQUEST",
+  "EQUIPMENT_SUPPLY_BID",
+  "EQUIPMENT_SUPPLY_ORDER",
 ] as const;
 export const NOTIFICATION_STATUSES = ["UNREAD", "READ"] as const;
 
@@ -159,6 +171,9 @@ export const SEARCH_EVENT_RESOURCES = [
   "market_prices",
   "suppliers",
   "inputs",
+  "product_suppliers",
+  "inputs_suppliers",
+  "equipment_suppliers",
 ] as const;
 
 export type SearchEventResource = (typeof SEARCH_EVENT_RESOURCES)[number];
@@ -211,9 +226,10 @@ export const VIDEO_ENTITY_TYPES = [
   "BUSINESS",
   "PRODUCT_SUPPLIER_LISTING",
   "INPUTS_SUPPLIER_LISTING",
+  "EQUIPMENT_SUPPLIER_LISTING",
 ] as const;
 
-export const BUSINESS_KINDS = ["PRODUCT", "INPUTS"] as const;
+export const BUSINESS_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT"] as const;
 export type BusinessKind = (typeof BUSINESS_KINDS)[number];
 export const BUSINESS_APPLICATION_STATUSES = ["DRAFT", "PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
 export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
@@ -289,6 +305,45 @@ export const INPUTS_ACTIVITY_CATEGORIES = [
 export const INPUTS_ORIGIN_TYPES = ["DOMESTIC", "IMPORT"] as const;
 export const INPUTS_ITEM_CONDITIONS = ["NEW", "USED"] as const;
 export type InputsActivityCategory = (typeof INPUTS_ACTIVITY_CATEGORIES)[number];
+/** Agricultural hardware suppliers (تجهیزات کشاورزی) — parallel to INPUTS catalog stack. */
+export const EQUIPMENT_SUPPLIER_ROLES = [
+  "MANUFACTURER",
+  "IMPORTER",
+  "DISTRIBUTOR",
+  "WHOLESALER",
+  "RETAILER",
+  "AGENT",
+  "COOPERATIVE",
+  "INSTALLER",
+  "RENTAL_PROVIDER",
+  "MAINTENANCE",
+  "OTHER",
+] as const;
+export type EquipmentSupplierRole = (typeof EQUIPMENT_SUPPLIER_ROLES)[number];
+export const EQUIPMENT_ACTIVITY_CATEGORIES = [
+  "PLASTIC_PIPES",
+  "IRRIGATION_PUMPS",
+  "VALVES_FITTINGS",
+  "DRIP_SPRINKLER",
+  "IRRIGATION_CONTROL",
+  "TRACTOR",
+  "TRACTOR_IMPLEMENTS",
+  "SPRAYER",
+  "HARVESTER",
+  "PROCESSING_LINE",
+  "GREENHOUSE_STRUCTURE",
+  "GREENHOUSE_EQUIPMENT",
+  "NET_SHADE",
+  "HAND_TOOLS",
+  "SPARE_PARTS",
+  "TIRES_TRACKS",
+  "STORAGE_SILO",
+  "SPECIALTY",
+] as const;
+export type EquipmentActivityCategory = (typeof EQUIPMENT_ACTIVITY_CATEGORIES)[number];
+/** New equipment only — no used / second-hand listings in v1. */
+export const EQUIPMENT_ITEM_CONDITIONS = ["NEW"] as const;
+export type EquipmentItemCondition = (typeof EQUIPMENT_ITEM_CONDITIONS)[number];
 export const CAPACITY_PERIODS = ["DAY", "WEEK", "MONTH", "YEAR"] as const;
 export const SUPPLY_VISIBILITIES = ["OPEN", "DIRECT"] as const;
 export const SUPPLY_REQUEST_KINDS = ["RFP", "PRICE_INQUIRY"] as const;
@@ -315,13 +370,7 @@ export const SUPPLY_PROMOTION_TIERS = ["NORMAL", "QUICK", "PINNED"] as const;
 export type SupplyPromotionTier = (typeof SUPPLY_PROMOTION_TIERS)[number];
 export const SUPPLY_PENALTY_BENEFICIARIES = ["BUYER", "PLATFORM", "SPLIT"] as const;
 export type SupplyPenaltyBeneficiary = (typeof SUPPLY_PENALTY_BENEFICIARIES)[number];
-export const SUPPLY_RFP_CREDIT_REASONS = [
-  "PACK_PURCHASE",
-  "FREE_QUOTA",
-  "VIEW_CONSUME",
-  "ADMIN",
-  "REFUND",
-] as const;
+export const SUPPLY_RFP_CREDIT_REASONS = ["PACK_PURCHASE", "FREE_QUOTA", "VIEW_CONSUME", "ADMIN", "REFUND"] as const;
 export type SupplyRfpCreditReason = (typeof SUPPLY_RFP_CREDIT_REASONS)[number];
 export const SUPPLY_DELIVERY_MODES = ["FLEXIBLE", "URGENT", "WITHIN_WEEK", "WITHIN_MONTH", "EXACT_DATE"] as const;
 export const SUPPLY_PRICE_PREFERENCES = ["HAS_PRICE", "NEGOTIABLE", "AWAITING_SUPPLIER"] as const;

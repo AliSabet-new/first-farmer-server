@@ -34,8 +34,10 @@ import {
   businessCoworkers,
   productBusinessProfiles,
   inputsBusinessProfiles,
+  equipmentBusinessProfiles,
   productSupplierListings,
   inputsSupplierListings,
+  equipmentSupplierListings,
   supplierTrustVerifications,
 } from "@/config/schema/tables";
 
@@ -150,8 +152,13 @@ export const businessProfilesRelations = relations(businessProfiles, ({ one, man
     fields: [businessProfiles.id],
     references: [inputsBusinessProfiles.businessId],
   }),
+  equipmentChild: one(equipmentBusinessProfiles, {
+    fields: [businessProfiles.id],
+    references: [equipmentBusinessProfiles.businessId],
+  }),
   productListings: many(productSupplierListings),
   inputsListings: many(inputsSupplierListings),
+  equipmentListings: many(equipmentSupplierListings),
   trustVerifications: many(supplierTrustVerifications),
   coworkers: many(businessCoworkers),
 }));
@@ -188,6 +195,13 @@ export const inputsBusinessProfilesRelations = relations(inputsBusinessProfiles,
   }),
 }));
 
+export const equipmentBusinessProfilesRelations = relations(equipmentBusinessProfiles, ({ one }) => ({
+  business: one(businessProfiles, {
+    fields: [equipmentBusinessProfiles.businessId],
+    references: [businessProfiles.id],
+  }),
+}));
+
 export const productSupplierListingsRelations = relations(productSupplierListings, ({ one }) => ({
   business: one(businessProfiles, {
     fields: [productSupplierListings.businessId],
@@ -198,6 +212,13 @@ export const productSupplierListingsRelations = relations(productSupplierListing
 export const inputsSupplierListingsRelations = relations(inputsSupplierListings, ({ one }) => ({
   business: one(businessProfiles, {
     fields: [inputsSupplierListings.businessId],
+    references: [businessProfiles.id],
+  }),
+}));
+
+export const equipmentSupplierListingsRelations = relations(equipmentSupplierListings, ({ one }) => ({
+  business: one(businessProfiles, {
+    fields: [equipmentSupplierListings.businessId],
     references: [businessProfiles.id],
   }),
 }));

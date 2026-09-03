@@ -189,6 +189,14 @@ export const inputsSupplyControllerInstance = new SupplyRequestController(
   fileHelpers,
   "INPUTS",
 );
+export const equipmentSupplyControllerInstance = new SupplyRequestController(
+  supplyRequestServiceInstance,
+  supplyContractServiceInstance,
+  supplyPromotionServiceInstance,
+  supplyRfpCreditsServiceInstance,
+  fileHelpers,
+  "EQUIPMENT",
+);
 
 export const priceInquiryImageUpload = uploadMiddleware.single(
   "referenceImage",

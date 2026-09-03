@@ -35,12 +35,14 @@ import { tagRoutes } from "@modules/tag";
 import {
   businessApplicationRoutes,
   businessCoworkerRoutes,
+  equipmentPublicRoutes,
   inputsPublicRoutes,
   myBusinessRoutes,
   supplierRoutes,
 } from "@modules/business";
 import { productSupplyRoutes } from "@modules/product-supply/product-supply.routes";
 import { inputsSupplyRoutes } from "@modules/inputs-supply/inputs-supply.routes";
+import { equipmentSupplyRoutes } from "@modules/equipment-supply/equipment-supply.routes";
 
 const rootRouter = Router();
 
@@ -117,10 +119,16 @@ rootRouter.use("/conversations", conversationRoutes);
 rootRouter.use("/business-applications", businessApplicationRoutes);
 rootRouter.use("/businesses", businessCoworkerRoutes);
 rootRouter.use("/me/business", myBusinessRoutes);
+rootRouter.use("/product-suppliers", supplierRoutes);
+rootRouter.use("/inputs-suppliers", inputsPublicRoutes);
+rootRouter.use("/equipment-suppliers", equipmentPublicRoutes);
+// Legacy aliases — prefer *-suppliers paths
 rootRouter.use("/suppliers", supplierRoutes);
 rootRouter.use("/inputs", inputsPublicRoutes);
+rootRouter.use("/tajhizat", equipmentPublicRoutes);
 rootRouter.use("/product-supply", productSupplyRoutes);
 rootRouter.use("/inputs-supply", inputsSupplyRoutes);
+rootRouter.use("/equipment-supply", equipmentSupplyRoutes);
 
 // ─── Admin ───────────────────────────────────────────────────────────────────
 rootRouter.use("/admin", adminRoutes);

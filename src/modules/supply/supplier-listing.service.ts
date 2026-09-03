@@ -2,6 +2,8 @@ import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import {
   businessProfiles,
+  equipmentSupplierListingMedia,
+  equipmentSupplierListings,
   inputsSupplierListingMedia,
   inputsSupplierListings,
   listingReviews,
@@ -11,18 +13,24 @@ import {
 } from "@/config";
 import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
-import type { BusinessKind } from "@/config/schema/enums";
+import type { BusinessKind, EquipmentActivityCategory, InputsActivityCategory } from "@/config/schema/enums";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { businessServiceInstance } from "@modules/business/business.service";
 import { locationServiceInstance } from "@modules/location";
-import { pickInputsListingSpecs, type InputsActivityCategory } from "@modules/supply/listing-specs";
+import {
+  pickEquipmentListingSpecs,
+  pickInputsListingSpecs,
+} from "@modules/supply/listing-specs";
+import { supplierListingStack, supplyStack } from "@modules/supply/supply-kind.utils";
 import type {
+  CreateEquipmentListingSchemaType,
   CreateInputsListingSchemaType,
   CreateProductListingSchemaType,
   CreateSupplierListingSchemaType,
   SupplierListingMineQuerySchemaType,
+  UpdateEquipmentListingSchemaType,
   UpdateInputsListingSchemaType,
   UpdateProductListingSchemaType,
   UpdateSupplierListingSchemaType,
@@ -30,9 +38,27 @@ import type {
 import type { CreateSupplierListingReviewSchemaType } from "@modules/supply/supplier-listing-review.dto";
 import { videoServiceInstance } from "@modules/video/video.service";
 
-type ListingTable = typeof productSupplierListings | typeof inputsSupplierListings;
-type MediaTable = typeof productSupplierListingMedia | typeof inputsSupplierListingMedia;
+type ListingTable =
+  | typeof productSupplierListings
+  | typeof inputsSupplierListings
+  | typeof equipmentSupplierListings;
+type MediaTable =
+  | typeof productSupplierListingMedia
+  | typeof inputsSupplierListingMedia
+  | typeof equipmentSupplierListingMedia;
 type PackedListingRow = Awaited<ReturnType<SupplierListingService["packList"]>>[number];
+
+function stack(kind: BusinessKind): { listings: ListingTable; media: MediaTable } {
+  return supplierListingStack(kind);
+}
+
+function videoEntityType(kind: BusinessKind) {
+  return supplyStack(kind).videoEntityType;
+}
+
+function reviewEntityType(kind: BusinessKind) {
+  return supplyStack(kind).reviewEntityType;
+}
 
 function toStoredPublicPath(raw?: string | null): string | null {
   if (!raw?.trim()) return null;
@@ -51,20 +77,6 @@ function toPublicUrl(raw?: string | null): string | null {
 function toFsPath(raw?: string | null): string | null {
   const stored = toStoredPublicPath(raw);
   return stored ? `./${stored}` : null;
-}
-
-function videoEntityType(kind: BusinessKind): "PRODUCT_SUPPLIER_LISTING" | "INPUTS_SUPPLIER_LISTING" {
-  return kind === "PRODUCT" ? "PRODUCT_SUPPLIER_LISTING" : "INPUTS_SUPPLIER_LISTING";
-}
-
-function stack(kind: BusinessKind): { listings: ListingTable; media: MediaTable } {
-  return kind === "PRODUCT"
-    ? { listings: productSupplierListings, media: productSupplierListingMedia }
-    : { listings: inputsSupplierListings, media: inputsSupplierListingMedia };
-}
-
-function reviewEntityType(kind: BusinessKind) {
-  return kind === "PRODUCT" ? ("PRODUCT_SUPPLIER_LISTING" as const) : ("INPUTS_SUPPLIER_LISTING" as const);
 }
 
 function commerceColumns(
@@ -393,7 +405,9 @@ export class SupplierListingService {
     const insertedId =
       kind === "PRODUCT"
         ? await this.insertProduct(parent.id, data as CreateProductListingSchemaType, commerce)
-        : await this.insertInputs(parent.id, data as CreateInputsListingSchemaType, commerce);
+        : kind === "INPUTS"
+          ? await this.insertInputs(parent.id, data as CreateInputsListingSchemaType, commerce)
+          : await this.insertEquipment(parent.id, data as CreateEquipmentListingSchemaType, commerce);
 
     await this.replaceMedia(kind, insertedId, mediaPaths);
     await videoServiceInstance.linkToEntity(
@@ -417,7 +431,7 @@ export class SupplierListingService {
       if (Object.keys(payload).length > 0) {
         await this.db.instance.update(productSupplierListings).set(payload).where(eq(productSupplierListings.id, existing.id));
       }
-    } else {
+    } else if (kind === "INPUTS") {
       const current = existing as typeof inputsSupplierListings.$inferSelect;
       const payload = patchPayload({
         ...commerceColumns(data, true),
@@ -426,6 +440,19 @@ export class SupplierListingService {
       });
       if (Object.keys(payload).length > 0) {
         await this.db.instance.update(inputsSupplierListings).set(payload).where(eq(inputsSupplierListings.id, existing.id));
+      }
+    } else {
+      const current = existing as typeof equipmentSupplierListings.$inferSelect;
+      const payload = patchPayload({
+        ...commerceColumns(data, true),
+        ...this.equipmentExtra(data as UpdateEquipmentListingSchemaType, current.activityCategory, true),
+        status: data.status,
+      });
+      if (Object.keys(payload).length > 0) {
+        await this.db.instance
+          .update(equipmentSupplierListings)
+          .set(payload)
+          .where(eq(equipmentSupplierListings.id, existing.id));
       }
     }
     if (data.keptMediaIds !== undefined || mediaPaths !== undefined) {
@@ -535,6 +562,41 @@ export class SupplierListingService {
     return inserted.id;
   }
 
+  private async insertEquipment(
+    businessId: number,
+    data: CreateEquipmentListingSchemaType,
+    commerce: ReturnType<typeof commerceColumns>,
+  ) {
+    const extra = this.equipmentExtra(data, data.activityCategory, false);
+    const [inserted] = await this.db.instance
+      .insert(equipmentSupplierListings)
+      .values({
+        businessId,
+        title: data.title,
+        description: commerce.description ?? null,
+        categoryId: commerce.categoryId ?? null,
+        unit: data.unit,
+        basePrice: commerce.basePrice ?? null,
+        priceUnit: commerce.priceUnit ?? null,
+        minOrderQty: commerce.minOrderQty ?? null,
+        minOrderUnit: commerce.minOrderUnit ?? null,
+        capacityNotes: commerce.capacityNotes ?? null,
+        capacityAmount: commerce.capacityAmount ?? null,
+        capacityUnit: commerce.capacityUnit ?? null,
+        capacityPeriod: commerce.capacityPeriod ?? null,
+        activityCategory: extra.activityCategory ?? data.activityCategory,
+        brand: extra.brand ?? null,
+        originType: extra.originType ?? null,
+        itemCondition: extra.itemCondition ?? "NEW",
+        packSize: extra.packSize ?? null,
+        specs: extra.specs ?? {},
+        status: "ACTIVE",
+        publishedAt: new Date(),
+      })
+      .$returningId();
+    return inserted.id;
+  }
+
   private productExtra(data: CreateProductListingSchemaType | UpdateProductListingSchemaType, partial: boolean) {
     return {
       variety: data.variety,
@@ -563,6 +625,25 @@ export class SupplierListingService {
         data.specs === undefined && partial
           ? undefined
           : pickInputsListingSpecs(activity, (data.specs ?? {}) as Record<string, unknown>),
+    };
+  }
+
+  private equipmentExtra(
+    data: CreateEquipmentListingSchemaType | UpdateEquipmentListingSchemaType,
+    fallbackActivity: EquipmentActivityCategory,
+    partial: boolean,
+  ) {
+    const activity = (data.activityCategory ?? fallbackActivity) as EquipmentActivityCategory;
+    return {
+      activityCategory: data.activityCategory === undefined && partial ? undefined : activity,
+      brand: data.brand,
+      originType: data.originType === undefined && partial ? undefined : (data.originType ?? null),
+      itemCondition: data.itemCondition === undefined && partial ? undefined : (data.itemCondition ?? "NEW"),
+      packSize: data.packSize,
+      specs:
+        data.specs === undefined && partial
+          ? undefined
+          : pickEquipmentListingSpecs(activity, (data.specs ?? {}) as Record<string, unknown>),
     };
   }
 

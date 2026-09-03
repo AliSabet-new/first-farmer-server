@@ -4,12 +4,14 @@ import { authMiddlewareInstance, validate } from "@/core";
 import type { BusinessKind } from "@/config/schema/enums";
 
 import {
+  equipmentListingControllerInstance,
   inputsListingControllerInstance,
   productListingControllerInstance,
   supplierListingMediaUpload,
   type SupplierListingController,
 } from "@modules/supply/supplier-listing.controller";
 import {
+  equipmentSupplyControllerInstance,
   inputsSupplyControllerInstance,
   priceInquiryImageUpload,
   productSupplyControllerInstance,
@@ -17,10 +19,12 @@ import {
   type SupplyRequestController,
 } from "@modules/supply/supply-request.controller";
 import {
+  CreateEquipmentListingSchema,
   CreateInputsListingSchema,
   CreateProductListingSchema,
   SupplierListingIdParamSchema,
   SupplierListingMineQuerySchema,
+  UpdateEquipmentListingSchema,
   UpdateInputsListingSchema,
   UpdateProductListingSchema,
   PublicSupplierListingQuerySchema,
@@ -50,18 +54,32 @@ import {
 } from "@modules/supply/supply-promotion.dto";
 
 function listingController(kind: BusinessKind): SupplierListingController {
-  return kind === "PRODUCT" ? productListingControllerInstance : inputsListingControllerInstance;
+  if (kind === "PRODUCT") return productListingControllerInstance;
+  if (kind === "INPUTS") return inputsListingControllerInstance;
+  return equipmentListingControllerInstance;
 }
 
 function supplyController(kind: BusinessKind): SupplyRequestController {
-  return kind === "PRODUCT" ? productSupplyControllerInstance : inputsSupplyControllerInstance;
+  if (kind === "PRODUCT") return productSupplyControllerInstance;
+  if (kind === "INPUTS") return inputsSupplyControllerInstance;
+  return equipmentSupplyControllerInstance;
 }
 
 export function createOwnerListingRoutes(kind: BusinessKind) {
   const router = Router();
   const controller = listingController(kind);
-  const createSchema = kind === "INPUTS" ? CreateInputsListingSchema : CreateProductListingSchema;
-  const updateSchema = kind === "INPUTS" ? UpdateInputsListingSchema : UpdateProductListingSchema;
+  const createSchema =
+    kind === "INPUTS"
+      ? CreateInputsListingSchema
+      : kind === "EQUIPMENT"
+        ? CreateEquipmentListingSchema
+        : CreateProductListingSchema;
+  const updateSchema =
+    kind === "INPUTS"
+      ? UpdateInputsListingSchema
+      : kind === "EQUIPMENT"
+        ? UpdateEquipmentListingSchema
+        : UpdateProductListingSchema;
   router.use(authMiddlewareInstance.authenticate);
   router.get("/", validate({ query: SupplierListingMineQuerySchema }), controller.listMine);
   router.post("/", supplierListingMediaUpload, validate({ body: createSchema }), controller.create);

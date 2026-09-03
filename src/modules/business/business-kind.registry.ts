@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import {
   CAPACITY_PERIODS,
+  EQUIPMENT_ACTIVITY_CATEGORIES,
+  EQUIPMENT_SUPPLIER_ROLES,
   INPUTS_ACTIVITY_CATEGORIES,
   INPUTS_SUPPLIER_ROLES,
   PRICE_UNITS,
@@ -53,16 +55,25 @@ export const InputsKindPayloadSchema = z.object({
   roles: z
     .preprocess((value) => parseSupplierRoles(value), z.array(z.enum(INPUTS_SUPPLIER_ROLES)))
     .pipe(z.array(z.enum(INPUTS_SUPPLIER_ROLES)).min(1, "حداقل یک نقش انتخاب کنید").max(8)),
-  activityCategories: z
-    .array(z.enum(INPUTS_ACTIVITY_CATEGORIES))
-    .min(1, "حداقل یک دسته انتخاب کنید"),
+  activityCategories: z.array(z.enum(INPUTS_ACTIVITY_CATEGORIES)).min(1, "حداقل یک دسته انتخاب کنید"),
+  ...dealFields,
+  ...coverageFields,
+});
+
+export const EquipmentKindPayloadSchema = z.object({
+  schemaVersion: z.literal(1).default(1),
+  roles: z
+    .preprocess((value) => parseSupplierRoles(value), z.array(z.enum(EQUIPMENT_SUPPLIER_ROLES)))
+    .pipe(z.array(z.enum(EQUIPMENT_SUPPLIER_ROLES)).min(1, "حداقل یک نقش انتخاب کنید").max(8)),
+  activityCategories: z.array(z.enum(EQUIPMENT_ACTIVITY_CATEGORIES)).min(1, "حداقل یک دسته انتخاب کنید"),
   ...dealFields,
   ...coverageFields,
 });
 
 export type ProductKindPayload = z.infer<typeof ProductKindPayloadSchema>;
 export type InputsKindPayload = z.infer<typeof InputsKindPayloadSchema>;
-export type KindPayload = ProductKindPayload | InputsKindPayload;
+export type EquipmentKindPayload = z.infer<typeof EquipmentKindPayloadSchema>;
+export type KindPayload = ProductKindPayload | InputsKindPayload | EquipmentKindPayload;
 
 /** Multer FormData and some MySQL JSON reads leave kindPayload as a JSON string. */
 export function coerceKindPayloadRaw(raw: unknown): unknown {
@@ -83,5 +94,6 @@ export function coerceKindPayloadRaw(raw: unknown): unknown {
 export function parseKindPayload(kind: BusinessKind, raw: unknown): KindPayload {
   const value = coerceKindPayloadRaw(raw);
   if (kind === "PRODUCT") return ProductKindPayloadSchema.parse(value);
-  return InputsKindPayloadSchema.parse(value);
+  if (kind === "INPUTS") return InputsKindPayloadSchema.parse(value);
+  return EquipmentKindPayloadSchema.parse(value);
 }

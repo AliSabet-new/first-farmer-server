@@ -8,15 +8,21 @@ import { z } from "zod";
 
 import { parseJsonArray } from "@/common";
 import {
+  EQUIPMENT_SUPPLIER_ROLES,
   INPUTS_SUPPLIER_ROLES,
   PRODUCT_SUPPLIER_ROLES,
 } from "@/config/schema/enums";
 
 export type SupplierRole =
   | (typeof PRODUCT_SUPPLIER_ROLES)[number]
-  | (typeof INPUTS_SUPPLIER_ROLES)[number];
+  | (typeof INPUTS_SUPPLIER_ROLES)[number]
+  | (typeof EQUIPMENT_SUPPLIER_ROLES)[number];
 
-const ALLOWED_ROLES = new Set<string>([...PRODUCT_SUPPLIER_ROLES, ...INPUTS_SUPPLIER_ROLES]);
+const ALLOWED_ROLES = new Set<string>([
+  ...PRODUCT_SUPPLIER_ROLES,
+  ...INPUTS_SUPPLIER_ROLES,
+  ...EQUIPMENT_SUPPLIER_ROLES,
+]);
 
 /** PACKHOUSE is a legacy alias of SORTING — never expose the English code. */
 const ROLE_ALIASES: Record<string, string> = {
@@ -115,6 +121,9 @@ export const ROLE_SPECIALTY_LABELS: Record<string, string> = {
   RETAILER: "خرده‌فروش",
   AGENT: "نماینده",
   COOPERATIVE: "تعاونی کشاورزی",
+  INSTALLER: "نصب و راه‌اندازی",
+  RENTAL_PROVIDER: "اجاره‌دهنده",
+  MAINTENANCE: "تعمیر و نگهداری",
   OTHER: "سایر",
 };
 
@@ -134,6 +143,14 @@ const COLD_TYPE_OPTIONS: SpecialtyFieldOption[] = [
   { value: "زیرصفر", label: "زیرصفر" },
   { value: "بالای صفر", label: "بالای صفر" },
   { value: "ترکیبی", label: "ترکیبی" },
+];
+
+const EQUIPMENT_ROLE_FIELDS: SpecialtyFieldDef[] = [
+  { key: "productTypes", label: "انواع تجهیزات قابل عرضه", type: "tags", placeholder: "لوله، پمپ، تراکتور…" },
+  { key: "brands", label: "برندهای تحت فعالیت", type: "tags", placeholder: "برندها" },
+  { key: "installationCoverage", label: "محدوده نصب و راه‌اندازی", type: "text", maxLength: 300, placeholder: "استان‌ها یا سراسر کشور" },
+  { key: "activityYears", label: "سابقه فعالیت در این حوزه", type: "number", min: 0, max: 80, unit: "سال" },
+  { key: "approxCapacity", label: "ظرفیت تقریبی تأمین", type: "text", maxLength: 200, placeholder: "مثلاً ۲۰ دستگاه در ماه" },
 ];
 
 const INPUTS_ROLE_FIELDS: SpecialtyFieldDef[] = [
@@ -223,6 +240,9 @@ export const ROLE_SPECIALTY_FIELDS: Record<string, SpecialtyFieldDef[]> = {
   RETAILER: INPUTS_ROLE_FIELDS,
   AGENT: INPUTS_ROLE_FIELDS,
   COOPERATIVE: INPUTS_ROLE_FIELDS,
+  INSTALLER: EQUIPMENT_ROLE_FIELDS,
+  RENTAL_PROVIDER: EQUIPMENT_ROLE_FIELDS,
+  MAINTENANCE: EQUIPMENT_ROLE_FIELDS,
   OTHER: [
     { key: "activityDescription", label: "شرح فعالیت", type: "textarea", maxLength: 2000, placeholder: "نوع فعالیت خود را توضیح دهید" },
     { key: "specialNotes", label: "توضیحات تکمیلی", type: "textarea", maxLength: 1500, placeholder: "نکات مهم برای خریداران" },

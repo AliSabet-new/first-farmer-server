@@ -7,14 +7,12 @@ import { businessCoworkerServiceInstance } from "@modules/business/business-cowo
 import { supplierListingServiceInstance } from "@modules/supply/supplier-listing.service";
 import { supplyContractServiceInstance } from "@modules/supply/supply-contract.service";
 import type { LockCollateralBodyType } from "@modules/supply/supply-contract.dto";
-import {
-  supplierTrustServiceInstance,
-  SupplierTrustService,
-} from "@modules/business/supplier-trust.service";
+import { supplierTrustServiceInstance, SupplierTrustService } from "@modules/business/supplier-trust.service";
 import type {
   CreateFeaturedTrustRequestSchemaType,
   CreateSpecialtyTrustVerificationSchemaType,
 } from "@modules/business/supplier-trust.dto";
+import type { BusinessKind } from "@/config/schema/enums";
 import type {
   AdminApplicationListQuerySchemaType,
   AdminBusinessByPhoneQuerySchemaType,
@@ -83,13 +81,14 @@ export class BusinessController {
     res.json(ApiResponse.success(data));
   });
 
+  patchEquipmentChild = catchAsync<PatchBusinessChildSchemaType>(async (req, res) => {
+    const data = await this.service.patchChild(req.userId!, "EQUIPMENT", req.body);
+    res.json(ApiResponse.success(data));
+  });
+
   getTrustSummary = catchAsync(async (req, res) => {
-    const query = req.query as { kind?: "PRODUCT" | "INPUTS" };
-    const data = await this.trustService.getMineSummary(
-      req.userId!,
-      Number(req.params.id),
-      query.kind,
-    );
+    const query = req.query as { kind?: BusinessKind };
+    const data = await this.trustService.getMineSummary(req.userId!, Number(req.params.id), query.kind);
     res.json(ApiResponse.success(data));
   });
 
@@ -99,17 +98,14 @@ export class BusinessController {
   });
 
   createSpecialtyVerification = catchAsync(async (req, res) => {
-    const docs = [
-      ...this.files.getFilesByField(req, "documents"),
-      ...this.files.getFilesByField(req, "specialtyDocuments"),
-    ];
+    const docs = [...this.files.getFilesByField(req, "documents"), ...this.files.getFilesByField(req, "specialtyDocuments")];
     const raw = req.body as Record<string, unknown>;
     const documentKinds =
       typeof raw.documentKinds === "string"
         ? (JSON.parse(raw.documentKinds) as string[])
         : ((raw.documentKinds as string[]) ?? undefined);
 
-    const query = req.query as { kind?: "PRODUCT" | "INPUTS" };
+    const query = req.query as { kind?: BusinessKind };
     const data = await this.trustService.createSpecialty(
       req.userId!,
       Number(req.params.id),
@@ -120,10 +116,7 @@ export class BusinessController {
             : ((raw.specialtyProfile as Record<string, unknown>) ?? undefined),
         nationalId: String(raw.nationalId ?? ""),
         fatherName: String(raw.fatherName ?? ""),
-        referralCode:
-          typeof raw.referralCode === "string" && raw.referralCode.trim()
-            ? raw.referralCode.trim()
-            : undefined,
+        referralCode: typeof raw.referralCode === "string" && raw.referralCode.trim() ? raw.referralCode.trim() : undefined,
         documentKinds,
         note: typeof raw.note === "string" ? raw.note : undefined,
       } satisfies CreateSpecialtyTrustVerificationSchemaType,
@@ -198,6 +191,34 @@ export class BusinessController {
       businessCoworkerServiceInstance.listPublic(data.id),
     ]);
     res.json(ApiResponse.success({ ...data, listings, coworkers }));
+  });
+
+  listEquipment = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as PublicSupplierQuerySchemaType;
+    const data = await this.service.listPublic("EQUIPMENT", query);
+    const { previews, counts } = await supplierListingServiceInstance.listPublicPreviews(
+      "EQUIPMENT",
+      data.data.map((row) => row.id),
+    );
+    res.json(
+      ApiResponse.success(
+        {
+          ...data,
+          data: data.data.map((row) => ({
+            ...row,
+            products: previews.get(row.id) ?? [],
+            productsCount: counts.get(row.id) ?? 0,
+          })),
+        },
+        "فهرست تأمین‌کنندگان تجهیزات",
+      ),
+    );
+  });
+
+  getEquipmentBusiness = catchAsync(async (req, res) => {
+    const data = await this.service.getPublicBySlug("EQUIPMENT", String(req.params.slug));
+    const listings = await supplierListingServiceInstance.listPublic("EQUIPMENT", data.id);
+    res.json(ApiResponse.success({ ...data, listings }));
   });
 
   getInputsBusiness = catchAsync(async (req, res) => {

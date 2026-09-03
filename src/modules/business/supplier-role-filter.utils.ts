@@ -1,15 +1,18 @@
 import { sql, type AnyColumn, type SQL } from "drizzle-orm";
 
 import type { BusinessKind } from "@/config/schema/enums";
-import { INPUTS_SUPPLIER_ROLES, PRODUCT_SUPPLIER_ROLES } from "@/config/schema/enums";
+import { EQUIPMENT_SUPPLIER_ROLES, INPUTS_SUPPLIER_ROLES, PRODUCT_SUPPLIER_ROLES } from "@/config/schema/enums";
 import { normalizeSupplierRole } from "@modules/business/supplier-specialty-form";
 
 const PRODUCT_ROLE_FILTER_ALIASES: Record<string, readonly string[]> = {
   SORTING: ["SORTING", "PACKHOUSE"],
 };
 
-const allowedRolesForKind = (kind: BusinessKind) =>
-  new Set<string>(kind === "INPUTS" ? INPUTS_SUPPLIER_ROLES : PRODUCT_SUPPLIER_ROLES);
+const allowedRolesForKind = (kind: BusinessKind) => {
+  if (kind === "INPUTS") return new Set<string>(INPUTS_SUPPLIER_ROLES);
+  if (kind === "EQUIPMENT") return new Set<string>(EQUIPMENT_SUPPLIER_ROLES);
+  return new Set<string>(PRODUCT_SUPPLIER_ROLES);
+};
 
 /** Map a public feed role filter to stored role codes (with legacy aliases). */
 export const resolveSupplierRoleFilterCandidates = (

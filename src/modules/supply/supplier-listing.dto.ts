@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import {
   CAPACITY_PERIODS,
+  EQUIPMENT_ACTIVITY_CATEGORIES,
+  EQUIPMENT_ITEM_CONDITIONS,
   INPUTS_ACTIVITY_CATEGORIES,
   INPUTS_ITEM_CONDITIONS,
   INPUTS_ORIGIN_TYPES,
@@ -79,8 +81,24 @@ export const CreateInputsListingSchema = z.object({
 });
 export type CreateInputsListingSchemaType = z.infer<typeof CreateInputsListingSchema>;
 
+export const CreateEquipmentListingSchema = z.object({
+  ...listingCommerceFields,
+  unit: z.enum(PRICE_UNITS).default("UNIT"),
+  activityCategory: z.enum(EQUIPMENT_ACTIVITY_CATEGORIES),
+  brand: optionalText(120),
+  originType: z.preprocess(emptyToNull, z.enum(INPUTS_ORIGIN_TYPES).nullable().optional()),
+  itemCondition: z.enum(EQUIPMENT_ITEM_CONDITIONS).default("NEW"),
+  packSize: optionalText(80),
+  specs: jsonRecord,
+  videoPublicId: z.string().trim().uuid().optional(),
+});
+export type CreateEquipmentListingSchemaType = z.infer<typeof CreateEquipmentListingSchema>;
+
 export const CreateSupplierListingSchema = CreateProductListingSchema;
-export type CreateSupplierListingSchemaType = CreateProductListingSchemaType | CreateInputsListingSchemaType;
+export type CreateSupplierListingSchemaType =
+  | CreateProductListingSchemaType
+  | CreateInputsListingSchemaType
+  | CreateEquipmentListingSchemaType;
 
 export const UpdateProductListingSchema = CreateProductListingSchema.partial().extend({
   keptMediaIds: keptMediaIdsField,
@@ -102,8 +120,21 @@ export const UpdateInputsListingSchema = CreateInputsListingSchema.partial().ext
 });
 export type UpdateInputsListingSchemaType = z.infer<typeof UpdateInputsListingSchema>;
 
+export const UpdateEquipmentListingSchema = CreateEquipmentListingSchema.partial().extend({
+  keptMediaIds: keptMediaIdsField,
+  status: z.enum(STATUSES).optional(),
+  clearVideo: z.preprocess(
+    (value) => value === true || value === "true" || value === "1",
+    z.boolean().optional(),
+  ),
+});
+export type UpdateEquipmentListingSchemaType = z.infer<typeof UpdateEquipmentListingSchema>;
+
 export const UpdateSupplierListingSchema = UpdateProductListingSchema;
-export type UpdateSupplierListingSchemaType = UpdateProductListingSchemaType | UpdateInputsListingSchemaType;
+export type UpdateSupplierListingSchemaType =
+  | UpdateProductListingSchemaType
+  | UpdateInputsListingSchemaType
+  | UpdateEquipmentListingSchemaType;
 
 export const SupplierListingIdParamSchema = z.object({
   id: z.coerce.number().int().positive(),

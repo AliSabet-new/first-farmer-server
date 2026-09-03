@@ -16,6 +16,7 @@ import { notificationServiceInstance } from "@modules/notification/notification.
 import { AdminUtils } from "@modules/admin/admin.utils";
 
 import type { BusinessKind } from "@/config/schema/enums";
+import { childBusinessProfileTable } from "@modules/supply/supply-kind.utils";
 import {
   TRUST_LEVEL,
   TRUST_LEVEL_LABELS,
@@ -451,7 +452,20 @@ export class SupplierTrustService {
   }
 
   private async resolveChild(businessId: number, kind?: BusinessKind) {
-    const [[productChild], [inputsChild]] = await Promise.all([
+    const equipmentTable = childBusinessProfileTable("EQUIPMENT");
+
+    if (kind) {
+      const table =
+        kind === "PRODUCT"
+          ? productBusinessProfiles
+          : kind === "INPUTS"
+            ? inputsBusinessProfiles
+            : equipmentTable;
+      const [row] = await this.db.instance.select().from(table).where(eq(table.businessId, businessId)).limit(1);
+      return row ?? null;
+    }
+
+    const [[productChild], [inputsChild], [equipmentChild]] = await Promise.all([
       this.db.instance
         .select()
         .from(productBusinessProfiles)
@@ -462,11 +476,10 @@ export class SupplierTrustService {
         .from(inputsBusinessProfiles)
         .where(eq(inputsBusinessProfiles.businessId, businessId))
         .limit(1),
+      this.db.instance.select().from(equipmentTable).where(eq(equipmentTable.businessId, businessId)).limit(1),
     ]);
 
-    if (kind === "PRODUCT") return productChild ?? null;
-    if (kind === "INPUTS") return inputsChild ?? null;
-    return productChild ?? inputsChild ?? null;
+    return productChild ?? inputsChild ?? equipmentChild ?? null;
   }
 
   private async findById(id: number, _withBusinessName = false) {

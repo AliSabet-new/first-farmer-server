@@ -95,6 +95,8 @@ import {
   INPUTS_ACTIVITY_CATEGORIES,
   INPUTS_ORIGIN_TYPES,
   INPUTS_ITEM_CONDITIONS,
+  EQUIPMENT_ACTIVITY_CATEGORIES,
+  EQUIPMENT_ITEM_CONDITIONS,
   SUPPLIER_TRUST_VERIFICATION_KINDS,
   SUPPLIER_TRUST_VERIFICATION_STATUSES,
 } from "@/config/schema/enums";
@@ -1857,6 +1859,257 @@ export const inputsSupplierListingMedia = mysqlTable(
   (t) => [index("ix_islm_listing_sort").on(t.listingId, t.sortOrder)],
 );
 
+export const equipmentBusinessProfiles = mysqlTable(
+  "equipment_business_profiles",
+  {
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    status: mysqlEnum("status", BUSINESS_CHILD_STATUSES).notNull().default("ACTIVE"),
+    roles: json("roles").$type<string[]>().notNull().default([]),
+    activityCategories: json("activity_categories").$type<string[]>().notNull().default([]),
+    transactionTypes: json("transaction_types").$type<string[]>().notNull().default([]),
+    cooperationTypes: json("cooperation_types").$type<string[]>().notNull().default([]),
+    paymentTerms: json("payment_terms").$type<string[]>().notNull().default([]),
+    coverageProvinceIds: json("coverage_province_ids").$type<number[]>().notNull().default([]),
+    coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
+    coverageExport: boolean("coverage_export").notNull().default(false),
+    coverageNotes: text("coverage_notes"),
+    capacityAmount: decimal("capacity_amount", { precision: 15, scale: 2 }),
+    capacityUnit: mysqlEnum("capacity_unit", PRICE_UNITS),
+    capacityPeriod: mysqlEnum("capacity_period", CAPACITY_PERIODS),
+    yearsOfExperience: int("years_of_experience", { unsigned: true }),
+    interestTags: json("interest_tags").$type<string[]>().notNull().default([]),
+    name: varchar("name", { length: 200 }).notNull(),
+    description: text("description"),
+    logoPath: varchar("logo_path", { length: 500 }),
+    coverPath: varchar("cover_path", { length: 500 }),
+    galleryPaths: json("gallery_paths").$type<string[]>().notNull().default([]),
+    videoPublicId: char("video_public_id", { length: 36 }),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [primaryKey({ columns: [t.businessId], name: "pk_equipment_business_profiles" })],
+);
+
+export const equipmentSupplierListings = mysqlTable(
+  "equipment_supplier_listings",
+  {
+    id: bigPk(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    categoryId: int("category_id", { unsigned: true }).references(() => categories.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description"),
+    unit: mysqlEnum("unit", PRICE_UNITS).notNull().default("UNIT"),
+    basePrice: decimal("base_price", { precision: 18, scale: 2 }),
+    priceUnit: mysqlEnum("price_unit", PRICE_UNITS),
+    minOrderQty: decimal("min_order_qty", { precision: 15, scale: 2 }),
+    minOrderUnit: mysqlEnum("min_order_unit", PRICE_UNITS),
+    capacityNotes: text("capacity_notes"),
+    capacityAmount: decimal("capacity_amount", { precision: 15, scale: 2 }),
+    capacityUnit: mysqlEnum("capacity_unit", PRICE_UNITS),
+    capacityPeriod: mysqlEnum("capacity_period", CAPACITY_PERIODS),
+    seasonalityNotes: text("seasonality_notes"),
+    packagingNotes: text("packaging_notes"),
+    activityCategory: mysqlEnum("activity_category", EQUIPMENT_ACTIVITY_CATEGORIES).notNull().default("SPECIALTY"),
+    brand: varchar("brand", { length: 120 }),
+    originType: mysqlEnum("origin_type", INPUTS_ORIGIN_TYPES),
+    itemCondition: mysqlEnum("item_condition", EQUIPMENT_ITEM_CONDITIONS),
+    packSize: varchar("pack_size", { length: 80 }),
+    specs: json("specs").$type<Record<string, string>>().notNull().default({}),
+    status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
+    publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_equipment_listings_business").on(t.businessId, t.status, t.deletedAt),
+    index("ix_equipment_listings_category").on(t.categoryId, t.status, t.deletedAt),
+    index("ix_equipment_listings_published").on(t.status, t.publishedAt),
+    index("ix_equipment_listings_activity").on(t.activityCategory, t.status, t.deletedAt),
+  ],
+);
+
+export const equipmentSupplierListingMedia = mysqlTable(
+  "equipment_supplier_listing_media",
+  {
+    id: bigPk(),
+    listingId: bigint("listing_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => equipmentSupplierListings.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    filePath: varchar("file_path", { length: 512 }).notNull(),
+    mediaKind: mysqlEnum("media_kind", MEDIA_KINDS).notNull().default("IMAGE"),
+    sortOrder: int("sort_order").notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [index("ix_eslm_listing_sort").on(t.listingId, t.sortOrder)],
+);
+
+export const equipmentSupplyRequests = mysqlTable(
+  "equipment_supply_requests",
+  {
+    id: bigPk(),
+    requesterUserId: bigint("requester_user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    visibility: mysqlEnum("visibility", SUPPLY_VISIBILITIES).notNull().default("OPEN"),
+    requestKind: mysqlEnum("request_kind", SUPPLY_REQUEST_KINDS).notNull().default("RFP"),
+    targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }).references(() => businessProfiles.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    listingId: bigint("listing_id", { mode: "number", unsigned: true }).references(() => equipmentSupplierListings.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    title: varchar("title", { length: 255 }).notNull(),
+    productType: varchar("product_type", { length: 255 }),
+    description: text("description"),
+    referenceImagePath: varchar("reference_image_path", { length: 512 }),
+    quantity: decimal("quantity", { precision: 15, scale: 2 }),
+    unit: mysqlEnum("unit", PRICE_UNITS),
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    deliveryMode: mysqlEnum("delivery_mode", SUPPLY_DELIVERY_MODES).notNull().default("FLEXIBLE"),
+    pricePreference: mysqlEnum("price_preference", SUPPLY_PRICE_PREFERENCES).notNull().default("AWAITING_SUPPLIER"),
+    budgetPrice: decimal("budget_price", { precision: 18, scale: 2 }),
+    deadlineAt: timestamp("deadline_at", { fsp: 3, mode: "date" }),
+    expiresAt: timestamp("expires_at", { fsp: 3, mode: "date" }),
+    activityCategories: json("activity_categories").$type<string[]>().notNull().default([]),
+    waveGoldOpensAt: timestamp("wave_gold_opens_at", { fsp: 3, mode: "date" }),
+    waveGreenOpensAt: timestamp("wave_green_opens_at", { fsp: 3, mode: "date" }),
+    waveBaseOpensAt: timestamp("wave_base_opens_at", { fsp: 3, mode: "date" }),
+    promotionTier: mysqlEnum("promotion_tier", SUPPLY_PROMOTION_TIERS).notNull().default("NORMAL"),
+    promotionPaidAt: timestamp("promotion_paid_at", { fsp: 3, mode: "date" }),
+    promotionPaymentPublicId: char("promotion_payment_public_id", { length: 36 }),
+    quickUntil: timestamp("quick_until", { fsp: 3, mode: "date" }),
+    pinUntil: timestamp("pin_until", { fsp: 3, mode: "date" }),
+    maxBidCount: int("max_bid_count", { unsigned: true }),
+    bidSlotsPurchased: int("bid_slots_purchased", { unsigned: true }).notNull().default(0),
+    bidCount: int("bid_count", { unsigned: true }).notNull().default(0),
+    status: mysqlEnum("status", SUPPLY_REQUEST_STATUSES).notNull().default("PENDING_ADMIN"),
+    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
+    acceptedBidId: bigint("accepted_bid_id", { mode: "number", unsigned: true }),
+    requesterUnread: boolean("requester_unread").notNull().default(false),
+    ownerUnread: boolean("owner_unread").notNull().default(false),
+    requesterDeletedAt: timestamp("requester_deleted_at", { fsp: 3, mode: "date" }),
+    ownerDeletedAt: timestamp("owner_deleted_at", { fsp: 3, mode: "date" }),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_esr_requester").on(t.requesterUserId, t.status),
+    index("ix_esr_target").on(t.targetBusinessId, t.status),
+    index("ix_esr_listing").on(t.listingId),
+    index("ix_esr_admin").on(t.approvalStatus, t.status, t.createdAt),
+    index("ix_esr_deadline").on(t.status, t.deadlineAt),
+    index("ix_esr_inbox_promo").on(t.status, t.promotionTier, t.pinUntil),
+    index("ix_esr_inbox_waves").on(t.status, t.waveGoldOpensAt, t.waveGreenOpensAt, t.waveBaseOpensAt),
+  ],
+);
+
+export const equipmentSupplyBids = mysqlTable(
+  "equipment_supply_bids",
+  {
+    id: bigPk(),
+    requestId: bigint("request_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => equipmentSupplyRequests.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    price: decimal("price", { precision: 18, scale: 2 }).notNull(),
+    unit: mysqlEnum("unit", PRICE_UNITS),
+    message: text("message"),
+    availableQty: decimal("available_qty", { precision: 15, scale: 2 }),
+    deliveryDays: int("delivery_days", { unsigned: true }),
+    listingId: bigint("listing_id", { mode: "number", unsigned: true }).references(() => equipmentSupplierListings.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    depositAmount: decimal("deposit_amount", { precision: 18, scale: 2 }),
+    depositCurrency: char("deposit_currency", { length: 3 }).notNull().default("IRR"),
+    status: mysqlEnum("status", SUPPLY_BID_STATUSES).notNull().default("PENDING"),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_esb_request_business").on(t.requestId, t.businessId),
+    index("ix_esb_business").on(t.businessId, t.status),
+  ],
+);
+
+export const equipmentSupplyBidMedia = mysqlTable(
+  "equipment_supply_bid_media",
+  {
+    id: bigPk(),
+    bidId: bigint("bid_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => equipmentSupplyBids.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    filePath: varchar("file_path", { length: 512 }).notNull(),
+    sortOrder: int("sort_order").notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [index("ix_esbm_bid_sort").on(t.bidId, t.sortOrder)],
+);
+
+export const equipmentSupplyOrders = mysqlTable(
+  "equipment_supply_orders",
+  {
+    id: bigPk(),
+    contractRef: varchar("contract_ref", { length: 24 }).notNull(),
+    requestId: bigint("request_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => equipmentSupplyRequests.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    bidId: bigint("bid_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => equipmentSupplyBids.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    requesterUserId: bigint("requester_user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    agreedPrice: decimal("agreed_price", { precision: 18, scale: 2 }).notNull(),
+    quantity: decimal("quantity", { precision: 15, scale: 2 }),
+    unit: mysqlEnum("unit", PRICE_UNITS),
+    mode: mysqlEnum("mode", SUPPLY_CONTRACT_MODES).notNull().default("CONTACT_ONLY"),
+    status: mysqlEnum("status", SUPPLY_ORDER_STATUSES).notNull().default("ACCEPTED"),
+    platformFeeAmount: decimal("platform_fee_amount", { precision: 18, scale: 2 }).notNull().default("0"),
+    depositAmount: decimal("deposit_amount", { precision: 18, scale: 2 }).notNull().default("0"),
+    contractTotal: decimal("contract_total", { precision: 18, scale: 2 }),
+    finalDueAmount: decimal("final_due_amount", { precision: 18, scale: 2 }),
+    amountPaidByBuyer: decimal("amount_paid_by_buyer", { precision: 18, scale: 2 }).notNull().default("0"),
+    amountHeld: decimal("amount_held", { precision: 18, scale: 2 }).notNull().default("0"),
+    amountPaidToSupplier: decimal("amount_paid_to_supplier", { precision: 18, scale: 2 }).notNull().default("0"),
+    deliveryDueAt: timestamp("delivery_due_at", { fsp: 3, mode: "date" }),
+    deliveredAt: timestamp("delivered_at", { fsp: 3, mode: "date" }),
+    acceptedAt: timestamp("accepted_at", { fsp: 3, mode: "date" }),
+    completedAt: timestamp("completed_at", { fsp: 3, mode: "date" }),
+    cancelledAt: timestamp("cancelled_at", { fsp: 3, mode: "date" }),
+    cancelReason: text("cancel_reason"),
+    penaltyAmount: decimal("penalty_amount", { precision: 18, scale: 2 }),
+    penaltyBeneficiary: mysqlEnum("penalty_beneficiary", SUPPLY_PENALTY_BENEFICIARIES),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_eso_bid").on(t.bidId),
+    uniqueIndex("uk_eso_contract_ref").on(t.contractRef),
+    index("ix_eso_business").on(t.businessId, t.status),
+    index("ix_eso_request").on(t.requestId, t.status),
+    index("ix_eso_requester").on(t.requesterUserId, t.status),
+    index("ix_eso_delivery_sla").on(t.status, t.deliveryDueAt),
+  ],
+);
+
 export const productSupplyRequests = mysqlTable(
   "product_supply_requests",
   {
@@ -1953,10 +2206,7 @@ export const productSupplyBids = mysqlTable(
     status: mysqlEnum("status", SUPPLY_BID_STATUSES).notNull().default("PENDING"),
     ...timestamps(),
   },
-  (t) => [
-    index("ix_psb_request_business").on(t.requestId, t.businessId),
-    index("ix_psb_business").on(t.businessId, t.status),
-  ],
+  (t) => [index("ix_psb_request_business").on(t.requestId, t.businessId), index("ix_psb_business").on(t.businessId, t.status)],
 );
 
 export const productSupplyBidMedia = mysqlTable(
@@ -2114,10 +2364,7 @@ export const inputsSupplyBids = mysqlTable(
     status: mysqlEnum("status", SUPPLY_BID_STATUSES).notNull().default("PENDING"),
     ...timestamps(),
   },
-  (t) => [
-    index("ix_isb_request_business").on(t.requestId, t.businessId),
-    index("ix_isb_business").on(t.businessId, t.status),
-  ],
+  (t) => [index("ix_isb_request_business").on(t.requestId, t.businessId), index("ix_isb_business").on(t.businessId, t.status)],
 );
 
 export const inputsSupplyBidMedia = mysqlTable(
@@ -2193,7 +2440,9 @@ export const supplierRfpCreditAccounts = mysqlTable(
       .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
     creditsRemaining: int("credits_remaining", { unsigned: true }).notNull().default(0),
     periodFreeUsed: int("period_free_used", { unsigned: true }).notNull().default(0),
-    periodStartedAt: timestamp("period_started_at", { fsp: 3, mode: "date" }).notNull().default(sql`(CURRENT_TIMESTAMP(3))`),
+    periodStartedAt: timestamp("period_started_at", { fsp: 3, mode: "date" })
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP(3))`),
     ...timestamps(),
   },
   (t) => [uniqueIndex("uk_supplier_rfp_credit_accounts_business").on(t.businessId)],
@@ -2214,8 +2463,5 @@ export const supplierRfpCreditLedger = mysqlTable(
     description: text("description"),
     createdAt: createdAtCol(),
   },
-  (t) => [
-    index("ix_srcl_business_created").on(t.businessId, t.createdAt),
-    index("ix_srcl_request").on(t.stackKind, t.requestId),
-  ],
+  (t) => [index("ix_srcl_business_created").on(t.businessId, t.createdAt), index("ix_srcl_request").on(t.stackKind, t.requestId)],
 );

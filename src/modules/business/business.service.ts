@@ -37,17 +37,11 @@ import type {
   UpdateBusinessApplicationSchemaType,
 } from "@modules/business/business.dto";
 import type { BusinessKind } from "@/config/schema/enums";
-import {
-  coerceKindPayloadRaw,
-  parseKindPayload,
-  type KindPayload,
-} from "@modules/business/business-kind.registry";
+import { coerceKindPayloadRaw, parseKindPayload, type KindPayload } from "@modules/business/business-kind.registry";
 import { parseSupplierRoles } from "@modules/business/supplier-specialty-form";
-import {
-  resolveSupplierRoleFilterCandidates,
-  supplierRoleMembershipWhere,
-} from "@modules/business/supplier-role-filter.utils";
+import { resolveSupplierRoleFilterCandidates, supplierRoleMembershipWhere } from "@modules/business/supplier-role-filter.utils";
 import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
+import { childBusinessProfileTable, supplierListingsTableName } from "@modules/supply/supply-kind.utils";
 import { normalizeIranPhone } from "@/common/utils/phone";
 
 function mysqlAffectedRows(result: unknown): number {
@@ -74,10 +68,24 @@ function defaultAdminKindPayload(kind: BusinessKind) {
       interestTags: [] as string[],
     };
   }
+  if (kind === "INPUTS") {
+    return {
+      schemaVersion: 1 as const,
+      roles: ["DISTRIBUTOR"],
+      activityCategories: ["FERTILIZER"],
+      transactionTypes: [] as string[],
+      cooperationTypes: ["SPOT_SALE"],
+      paymentTerms: ["FULL_AT_TRADE"],
+      coverageProvinceIds: [] as number[],
+      coverageNationwide: true,
+      coverageExport: false,
+      interestTags: [] as string[],
+    };
+  }
   return {
     schemaVersion: 1 as const,
     roles: ["DISTRIBUTOR"],
-    activityCategories: ["FERTILIZER"],
+    activityCategories: ["PLASTIC_PIPES"],
     transactionTypes: [] as string[],
     cooperationTypes: ["SPOT_SALE"],
     paymentTerms: ["FULL_AT_TRADE"],
@@ -142,10 +150,7 @@ async function serializeChild(row: ChildRow | null) {
 
 function mergeParentContactPatch(
   parent: ParentRow,
-  application: Pick<
-    ApplicationRow,
-    "contactPhone" | "whatsappPhone" | "websiteUrl" | "instagramUrl" | "telegramUrl"
-  >,
+  application: Pick<ApplicationRow, "contactPhone" | "whatsappPhone" | "websiteUrl" | "instagramUrl" | "telegramUrl">,
 ) {
   return patchPayload({
     contactPhone: parent.contactPhone ? undefined : application.contactPhone,
@@ -157,10 +162,7 @@ function mergeParentContactPatch(
 }
 
 async function serializeBusinessShell(row: ParentRow, db: DbOrTx) {
-  const labels = await locationServiceInstance.getLabelsByCityIds(
-    db,
-    row.cityId != null ? [row.cityId] : [],
-  );
+  const labels = await locationServiceInstance.getLabelsByCityIds(db, row.cityId != null ? [row.cityId] : []);
   const location = row.cityId != null ? labels.get(row.cityId) : undefined;
 
   return {
@@ -235,9 +237,7 @@ export class BusinessService {
     }
 
     const kindPayload =
-      data.kindPayload !== undefined || data.kind
-        ? parseKindPayload(kind, data.kindPayload ?? existing.kindPayload)
-        : undefined;
+      data.kindPayload !== undefined || data.kind ? parseKindPayload(kind, data.kindPayload ?? existing.kindPayload) : undefined;
 
     const payload = patchPayload({
       kind,
@@ -321,17 +321,19 @@ export class BusinessService {
 
   async getMine(userId: number) {
     const parent = await this.findParentByOwner(userId);
-    if (!parent) return { business: null, product: null, inputs: null };
+    if (!parent) return { business: null, product: null, inputs: null, equipment: null };
 
-    const [product, inputs] = await Promise.all([
+    const [product, inputs, equipment] = await Promise.all([
       this.findChild("PRODUCT", parent.id),
       this.findChild("INPUTS", parent.id),
+      this.findChild("EQUIPMENT", parent.id),
     ]);
 
     return {
       business: await serializeBusinessShell(parent, this.db.instance),
       product: await serializeChild(product),
       inputs: await serializeChild(inputs),
+      equipment: await serializeChild(equipment),
     };
   }
 
@@ -374,7 +376,7 @@ export class BusinessService {
     const child = await this.findChild(kind, parent.id);
     if (!child) throw new AppError("این نوع فعالیت هنوز تأیید نشده است.", 404);
 
-    const table = kind === "PRODUCT" ? productBusinessProfiles : inputsBusinessProfiles;
+    const table = childBusinessProfileTable(kind);
     const payload: Record<string, unknown> = {};
     if (data.status) payload.status = data.status;
     if (data.name !== undefined) payload.name = data.name.trim();
@@ -419,8 +421,8 @@ export class BusinessService {
 
   async listPublic(kind: BusinessKind, query: PublicSupplierQuerySchemaType) {
     const { page, limit, cityId, provinceId, search, role, verifiedOnly, hasProductsOnly, sort } = query;
-    const child = kind === "PRODUCT" ? productBusinessProfiles : inputsBusinessProfiles;
-    const listingsTable = kind === "PRODUCT" ? "product_supplier_listings" : "inputs_supplier_listings";
+    const child = childBusinessProfileTable(kind);
+    const listingsTable = supplierListingsTableName(kind);
     const needle = search?.trim();
     const roleCandidates = resolveSupplierRoleFilterCandidates(kind, role);
 
@@ -449,9 +451,7 @@ export class BusinessService {
       verifiedOnly ? gte(businessProfiles.trustLevel, 2) : undefined,
       roleWhere,
       hasProductsOnly ? hasProductsExists : undefined,
-      needle
-        ? like(child.name, `%${needle}%`)
-        : undefined,
+      needle ? like(child.name, `%${needle}%`) : undefined,
     );
 
     const orderBy =
@@ -487,7 +487,11 @@ export class BusinessService {
       .leftJoin(cities, eq(businessProfiles.cityId, cities.id));
 
     const [rows, [{ total }]] = await Promise.all([
-      base.where(where).orderBy(...orderBy).limit(limit).offset(page * limit),
+      base
+        .where(where)
+        .orderBy(...orderBy)
+        .limit(limit)
+        .offset(page * limit),
       this.db.instance
         .select({ total: count() })
         .from(businessProfiles)
@@ -565,6 +569,7 @@ export class BusinessService {
       coverageNotes: child.coverageNotes,
       product: kind === "PRODUCT" ? await serializeChild(child) : null,
       inputs: kind === "INPUTS" ? await serializeChild(child) : null,
+      equipment: kind === "EQUIPMENT" ? await serializeChild(child) : null,
     };
   }
 
@@ -729,17 +734,19 @@ export class BusinessService {
       .limit(1);
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
-    await this.db.instance
-      .update(businessProfiles)
-      .set({ status: data.status })
-      .where(eq(businessProfiles.id, businessId));
+    await this.db.instance.update(businessProfiles).set({ status: data.status }).where(eq(businessProfiles.id, businessId));
 
     await this.writeAudit(adminUserId, "BUSINESS_SUSPEND", "BUSINESS", businessId, {
       status: data.status,
       reason: data.reason ?? null,
     });
 
-    return this.db.instance.select().from(businessProfiles).where(eq(businessProfiles.id, businessId)).limit(1).then((r) => r[0]);
+    return this.db.instance
+      .select()
+      .from(businessProfiles)
+      .where(eq(businessProfiles.id, businessId))
+      .limit(1)
+      .then((r) => r[0]);
   }
 
   async suspendByOwnerUserId(ownerUserId: number) {
@@ -754,7 +761,13 @@ export class BusinessService {
       const [application] = await tx
         .select()
         .from(businessApplications)
-        .where(and(eq(businessApplications.id, id), eq(businessApplications.status, "PENDING"), isNull(businessApplications.deletedAt)))
+        .where(
+          and(
+            eq(businessApplications.id, id),
+            eq(businessApplications.status, "PENDING"),
+            isNull(businessApplications.deletedAt),
+          ),
+        )
         .limit(1);
 
       if (!application) throw new AppError("این درخواست در انتظار بررسی نیست.", 409);
@@ -873,7 +886,11 @@ export class BusinessService {
       await tx.insert(productBusinessProfiles).values(values);
       return;
     }
-    await tx.insert(inputsBusinessProfiles).values(values);
+    if (kind === "INPUTS") {
+      await tx.insert(inputsBusinessProfiles).values(values);
+      return;
+    }
+    await tx.insert(childBusinessProfileTable("EQUIPMENT")).values(values);
   }
 
   private childColumnsFromPayload(payload: KindPayload) {
@@ -943,7 +960,9 @@ export class BusinessService {
     const [row] = await this.db.instance
       .select()
       .from(businessApplications)
-      .where(and(eq(businessApplications.id, id), eq(businessApplications.userId, userId), isNull(businessApplications.deletedAt)))
+      .where(
+        and(eq(businessApplications.id, id), eq(businessApplications.userId, userId), isNull(businessApplications.deletedAt)),
+      )
       .limit(1);
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
     return row;
@@ -956,7 +975,7 @@ export class BusinessService {
       .where(and(eq(businessProfiles.ownerUserId, ownerUserId), isNull(businessProfiles.deletedAt)))
       .limit(1);
     return row ?? null;
-    }
+  }
 
   private async requireParentByOwner(ownerUserId: number) {
     const row = await this.findParentByOwner(ownerUserId);
@@ -965,7 +984,7 @@ export class BusinessService {
   }
 
   async findChild(kind: BusinessKind, businessId: number, tx: DbOrTx = this.db.instance): Promise<ChildRow | null> {
-    const table = kind === "PRODUCT" ? productBusinessProfiles : inputsBusinessProfiles;
+    const table = childBusinessProfileTable(kind);
     const [row] = await tx.select().from(table).where(eq(table.businessId, businessId)).limit(1);
     return row ?? null;
   }
@@ -979,7 +998,13 @@ export class BusinessService {
     if (!parent || parent.status !== "ACTIVE") throw new AppError("کسب‌وکار فعال نیست.", 400);
     const child = await this.findChild(kind, businessId, tx);
     if (!child || child.status !== "ACTIVE") {
-      throw new AppError(kind === "PRODUCT" ? "این کسب‌وکار تامین‌کننده محصول فعال نیست." : "این کسب‌وکار تامین‌کننده نهاده فعال نیست.", 400);
+      const message =
+        kind === "PRODUCT"
+          ? "این کسب‌وکار تامین‌کننده محصول فعال نیست."
+          : kind === "INPUTS"
+            ? "این کسب‌وکار تامین‌کننده نهاده فعال نیست."
+            : "این کسب‌وکار تأمین‌کننده تجهیزات فعال نیست.";
+      throw new AppError(message, 400);
     }
     return { parent, child };
   }
@@ -993,7 +1018,11 @@ export class BusinessService {
   private async allocateSlug(tx: DbOrTx, name: string) {
     for (let i = 0; i < 8; i += 1) {
       const candidate = slugify(name, "biz") + (i === 0 ? "" : `-${i + 1}`);
-      const [existing] = await tx.select({ id: businessProfiles.id }).from(businessProfiles).where(eq(businessProfiles.slug, candidate)).limit(1);
+      const [existing] = await tx
+        .select({ id: businessProfiles.id })
+        .from(businessProfiles)
+        .where(eq(businessProfiles.slug, candidate))
+        .limit(1);
       if (!existing) return candidate;
     }
     return slugify(name, "biz");

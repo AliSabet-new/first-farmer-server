@@ -56,8 +56,10 @@ applicationRouter.post(
 const meRouter = Router();
 meRouter.use("/product/listings", createOwnerListingRoutes("PRODUCT"));
 meRouter.use("/inputs/listings", createOwnerListingRoutes("INPUTS"));
+meRouter.use("/equipment/listings", createOwnerListingRoutes("EQUIPMENT"));
 meRouter.use("/product/requests", createOwnerInboxRoutes("PRODUCT"));
 meRouter.use("/inputs/requests", createOwnerInboxRoutes("INPUTS"));
+meRouter.use("/equipment/requests", createOwnerInboxRoutes("EQUIPMENT"));
 meRouter.use(authMiddlewareInstance.authenticate);
 meRouter.post(
   "/product/collateral/lock",
@@ -65,11 +67,7 @@ meRouter.post(
   businessControllerInstance.lockProductCollateral,
 );
 meRouter.get("/", businessControllerInstance.getMine);
-meRouter.patch(
-  "/",
-  validate({ body: PatchMyBusinessSchema }),
-  businessControllerInstance.patchMine,
-);
+meRouter.patch("/", validate({ body: PatchMyBusinessSchema }), businessControllerInstance.patchMine);
 meRouter.patch(
   "/product",
   businessProfileMediaUpload,
@@ -83,6 +81,13 @@ meRouter.patch(
   hydrateBusinessProfileBody,
   validate({ body: PatchBusinessChildSchema }),
   businessControllerInstance.patchInputsChild,
+);
+meRouter.patch(
+  "/equipment",
+  businessProfileMediaUpload,
+  hydrateBusinessProfileBody,
+  validate({ body: PatchBusinessChildSchema }),
+  businessControllerInstance.patchEquipmentChild,
 );
 meRouter.get(
   "/:id/trust",
@@ -115,9 +120,14 @@ const inputsPublicRouter = Router();
 inputsPublicRouter.get("/", validate({ query: PublicSupplierQuerySchema }), businessControllerInstance.listInputs);
 inputsPublicRouter.get("/:slug", validate({ params: BusinessSlugParamSchema }), businessControllerInstance.getInputsBusiness);
 
+const equipmentPublicRouter = Router();
+equipmentPublicRouter.get("/", validate({ query: PublicSupplierQuerySchema }), businessControllerInstance.listEquipment);
+equipmentPublicRouter.get("/:slug", validate({ params: BusinessSlugParamSchema }), businessControllerInstance.getEquipmentBusiness);
+
 export {
   applicationRouter as businessApplicationRoutes,
   meRouter as myBusinessRoutes,
   supplierRouter as supplierRoutes,
   inputsPublicRouter as inputsPublicRoutes,
+  equipmentPublicRouter as equipmentPublicRoutes,
 };

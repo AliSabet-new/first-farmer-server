@@ -53,19 +53,37 @@ export class SupplierListingController {
   create = catchAsync<CreateSupplierListingSchemaType>(async (req, res) => {
     const media = this.files.getFilesByField(req, "media").map((f) => f.path);
     const data = await this.service.create(req.userId!, this.kind, req.body, media);
-    res.status(201).json(ApiResponse.success(data, this.kind === "INPUTS" ? "نهاده ثبت شد" : "محصول ثبت شد"));
+    const message =
+      this.kind === "INPUTS"
+        ? "نهاده ثبت شد"
+        : this.kind === "EQUIPMENT"
+          ? "تجهیزات ثبت شد"
+          : "محصول ثبت شد";
+    res.status(201).json(ApiResponse.success(data, message));
   });
 
   update = catchAsync<UpdateSupplierListingSchemaType>(async (req, res) => {
     const mediaFiles = this.files.getFilesByField(req, "media");
     const media = mediaFiles.length > 0 ? mediaFiles.map((f) => f.path) : undefined;
     const data = await this.service.update(req.userId!, this.kind, Number(req.params.id), req.body, media);
-    res.json(ApiResponse.success(data, this.kind === "INPUTS" ? "نهاده به‌روزرسانی شد" : "محصول به‌روزرسانی شد"));
+    const message =
+      this.kind === "INPUTS"
+        ? "نهاده به‌روزرسانی شد"
+        : this.kind === "EQUIPMENT"
+          ? "تجهیزات به‌روزرسانی شد"
+          : "محصول به‌روزرسانی شد";
+    res.json(ApiResponse.success(data, message));
   });
 
   remove = catchAsync(async (req, res) => {
     const data = await this.service.remove(req.userId!, this.kind, Number(req.params.id));
-    res.json(ApiResponse.success(data, this.kind === "INPUTS" ? "نهاده حذف شد" : "محصول حذف شد"));
+    const message =
+      this.kind === "INPUTS"
+        ? "نهاده حذف شد"
+        : this.kind === "EQUIPMENT"
+          ? "تجهیزات حذف شد"
+          : "محصول حذف شد";
+    res.json(ApiResponse.success(data, message));
   });
 }
 
@@ -78,6 +96,11 @@ export const inputsListingControllerInstance = new SupplierListingController(
   supplierListingServiceInstance,
   fileHelpers,
   "INPUTS",
+);
+export const equipmentListingControllerInstance = new SupplierListingController(
+  supplierListingServiceInstance,
+  fileHelpers,
+  "EQUIPMENT",
 );
 
 export const supplierListingMediaUpload = uploadMiddleware.multiple(

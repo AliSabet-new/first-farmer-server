@@ -7,6 +7,7 @@ import { iranPhoneSchema } from "@/common/utils/phone";
 
 import {
   coerceKindPayloadRaw,
+  EquipmentKindPayloadSchema,
   InputsKindPayloadSchema,
   ProductKindPayloadSchema,
 } from "@modules/business/business-kind.registry";
@@ -21,25 +22,21 @@ const optionalWebsiteLink = z
   .nullable()
   .or(emptyToNull)
   .refine(
-    (value) =>
-      !value ||
-      /^https?:\/\//i.test(value) ||
-      /^[\w@./-]+\.[\w.-]+/i.test(value) ||
-      /^[\w.-]+$/i.test(value),
+    (value) => !value || /^https?:\/\//i.test(value) || /^[\w@./-]+\.[\w.-]+/i.test(value) || /^[\w.-]+$/i.test(value),
     "آدرس وب‌سایت نامعتبر است",
   );
 
 /** Handles (@user), usernames, or full URLs — not strict URL validation. */
-const optionalSocialLink = z
-  .string()
-  .trim()
-  .max(512)
-  .optional()
-  .nullable()
-  .or(emptyToNull);
+const optionalSocialLink = z.string().trim().max(512).optional().nullable().or(emptyToNull);
 
 /** Accept object or JSON string (multipart FormData). */
 const kindPayloadField = z.preprocess((value) => coerceKindPayloadRaw(value), z.unknown());
+
+function validateKindPayload(kind: (typeof BUSINESS_KINDS)[number], kindPayload: unknown) {
+  if (kind === "PRODUCT") return ProductKindPayloadSchema.safeParse(kindPayload);
+  if (kind === "INPUTS") return InputsKindPayloadSchema.safeParse(kindPayload);
+  return EquipmentKindPayloadSchema.safeParse(kindPayload);
+}
 
 export const BusinessApplicationIntroSchema = z.object({
   displayName: z.string().trim().min(3, "نام کسب‌وکار باید حداقل ۳ کاراکتر باشد").max(200),
@@ -78,39 +75,6 @@ export const CreateBusinessApplicationSchema = z.preprocess(
     kind: z.enum(BUSINESS_KINDS),
     kindPayload: kindPayloadField,
   }).superRefine((data, ctx) => {
-  const hasLatitude = data.latitude != null;
-  const hasLongitude = data.longitude != null;
-  if (hasLatitude !== hasLongitude) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["latitude"],
-      message: "عرض و طول جغرافیایی باید با هم ارسال شوند.",
-    });
-  }
-
-  const parsed =
-    data.kind === "PRODUCT"
-      ? ProductKindPayloadSchema.safeParse(data.kindPayload)
-      : InputsKindPayloadSchema.safeParse(data.kindPayload);
-  if (!parsed.success) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["kindPayload"],
-      message: parsed.error.issues[0]?.message ?? "اطلاعات فعالیت نامعتبر است.",
-    });
-  }
-  }),
-);
-export type CreateBusinessApplicationSchemaType = z.infer<typeof CreateBusinessApplicationSchema>;
-
-export const UpdateBusinessApplicationSchema = z.preprocess(
-  stripOrphanGeo,
-  BusinessApplicationIntroSchema.partial()
-  .extend({
-    kind: z.enum(BUSINESS_KINDS).optional(),
-    kindPayload: kindPayloadField.optional(),
-  })
-  .superRefine((data, ctx) => {
     const hasLatitude = data.latitude != null;
     const hasLongitude = data.longitude != null;
     if (hasLatitude !== hasLongitude) {
@@ -121,11 +85,7 @@ export const UpdateBusinessApplicationSchema = z.preprocess(
       });
     }
 
-    if (data.kindPayload === undefined || data.kind === undefined) return;
-    const parsed =
-      data.kind === "PRODUCT"
-        ? ProductKindPayloadSchema.safeParse(data.kindPayload)
-        : InputsKindPayloadSchema.safeParse(data.kindPayload);
+    const parsed = validateKindPayload(data.kind, data.kindPayload);
     if (!parsed.success) {
       ctx.addIssue({
         code: "custom",
@@ -134,6 +94,37 @@ export const UpdateBusinessApplicationSchema = z.preprocess(
       });
     }
   }),
+);
+export type CreateBusinessApplicationSchemaType = z.infer<typeof CreateBusinessApplicationSchema>;
+
+export const UpdateBusinessApplicationSchema = z.preprocess(
+  stripOrphanGeo,
+  BusinessApplicationIntroSchema.partial()
+    .extend({
+      kind: z.enum(BUSINESS_KINDS).optional(),
+      kindPayload: kindPayloadField.optional(),
+    })
+    .superRefine((data, ctx) => {
+      const hasLatitude = data.latitude != null;
+      const hasLongitude = data.longitude != null;
+      if (hasLatitude !== hasLongitude) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["latitude"],
+          message: "عرض و طول جغرافیایی باید با هم ارسال شوند.",
+        });
+      }
+
+      if (data.kindPayload === undefined || data.kind === undefined) return;
+      const parsed = validateKindPayload(data.kind, data.kindPayload);
+      if (!parsed.success) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["kindPayload"],
+          message: parsed.error.issues[0]?.message ?? "اطلاعات فعالیت نامعتبر است.",
+        });
+      }
+    }),
 );
 export type UpdateBusinessApplicationSchemaType = z.infer<typeof UpdateBusinessApplicationSchema>;
 
@@ -193,18 +184,21 @@ export const PatchBusinessChildSchema = z.object({
   logoPath: z.string().trim().min(1).max(512).optional().nullable(),
   coverPath: z.string().trim().min(1).max(512).optional().nullable(),
   galleryPaths: z
-    .preprocess((value) => {
-      if (typeof value === "string") {
-        const trimmed = value.trim();
-        if (!trimmed) return [];
-        try {
-          return JSON.parse(trimmed) as unknown;
-        } catch {
-          return value;
+    .preprocess(
+      (value) => {
+        if (typeof value === "string") {
+          const trimmed = value.trim();
+          if (!trimmed) return [];
+          try {
+            return JSON.parse(trimmed) as unknown;
+          } catch {
+            return value;
+          }
         }
-      }
-      return value;
-    }, z.array(z.string().trim().min(1).max(512)).max(12))
+        return value;
+      },
+      z.array(z.string().trim().min(1).max(512)).max(12),
+    )
     .optional(),
   videoPublicId: z
     .string()
@@ -216,14 +210,16 @@ export const PatchBusinessChildSchema = z.object({
 });
 export type PatchBusinessChildSchemaType = z.infer<typeof PatchBusinessChildSchema>;
 
-export const AdminReviewApplicationSchema = z.object({
-  action: z.enum(["APPROVE", "REJECT", "CHANGES_REQUESTED"]),
-  reason: z.string().trim().min(3).max(2000).optional(),
-}).superRefine((data, ctx) => {
-  if (data.action !== "APPROVE" && !data.reason) {
-    ctx.addIssue({ code: "custom", path: ["reason"], message: "دلیل رد یا درخواست اصلاح الزامی است." });
-  }
-});
+export const AdminReviewApplicationSchema = z
+  .object({
+    action: z.enum(["APPROVE", "REJECT", "CHANGES_REQUESTED"]),
+    reason: z.string().trim().min(3).max(2000).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.action !== "APPROVE" && !data.reason) {
+      ctx.addIssue({ code: "custom", path: ["reason"], message: "دلیل رد یا درخواست اصلاح الزامی است." });
+    }
+  });
 export type AdminReviewApplicationSchemaType = z.infer<typeof AdminReviewApplicationSchema>;
 
 export const AdminApplicationListQuerySchema = PaginationQuerySchema.extend({
@@ -243,10 +239,7 @@ export const AdminProvisionBusinessSchema = BusinessApplicationIntroSchema.exten
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
 }).superRefine((data, ctx) => {
-  const parsed =
-    data.kind === "PRODUCT"
-      ? ProductKindPayloadSchema.safeParse(data.kindPayload)
-      : InputsKindPayloadSchema.safeParse(data.kindPayload);
+  const parsed = validateKindPayload(data.kind, data.kindPayload);
   if (!parsed.success) {
     ctx.addIssue({
       code: "custom",
