@@ -181,6 +181,10 @@ export const PatchBusinessChildSchema = z.object({
   coverageNationwide: z.boolean().optional(),
   coverageExport: z.boolean().optional(),
   coverageNotes: z.string().trim().max(2000).optional().nullable(),
+  cityId: z.coerce.number().int().positive().optional(),
+  latitude: z.coerce.number().min(-90).max(90).optional(),
+  longitude: z.coerce.number().min(-180).max(180).optional(),
+  address: z.string().trim().max(500).optional().nullable(),
   logoPath: z.string().trim().min(1).max(512).optional().nullable(),
   coverPath: z.string().trim().min(1).max(512).optional().nullable(),
   galleryPaths: z

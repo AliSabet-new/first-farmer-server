@@ -188,11 +188,12 @@ export class SupplierListingService {
 
     await businessServiceInstance.requireActiveChild(kind, row.businessId);
     const child = await businessServiceInstance.findChild(kind, row.businessId);
+    const childCityId = child?.cityId ?? null;
     const labels = await locationServiceInstance.getLabelsByCityIds(
       this.db.instance,
-      parent.cityId != null ? [parent.cityId] : [],
+      childCityId != null ? [childCityId] : [],
     );
-    const location = parent.cityId != null ? labels.get(parent.cityId) : undefined;
+    const location = childCityId != null ? labels.get(childCityId) : undefined;
     const [packed] = await this.packList(kind, [row]);
     const listing = this.serializePublicListing(packed);
     const [ratingByListingId, vodVideo] = await Promise.all([
@@ -207,8 +208,8 @@ export class SupplierListingService {
       business: {
         id: parent.id,
         slug: parent.slug,
-        name: child?.name?.trim() || parent.name,
-        logoUrl: toPublicUrl(parent.logoPath),
+        name: child?.name?.trim() || "کسب‌وکار",
+        logoUrl: toPublicUrl(child?.logoPath),
         cityName: location?.cityName ?? null,
         provinceName: location?.provinceName ?? null,
         ownerUserId: parent.ownerUserId,

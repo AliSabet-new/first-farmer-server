@@ -139,12 +139,26 @@ function serializeChildBase(row: ChildRow) {
   };
 }
 
-async function serializeChild(row: ChildRow | null) {
+async function serializeChild(row: ChildRow | null, db: DbOrTx = dbServiceInstance.instance) {
   if (!row) return null;
   const media = await serializeChildMedia(row);
+  const labels = await locationServiceInstance.getLabelsByCityIds(
+    db,
+    row.cityId != null ? [row.cityId] : [],
+  );
+  const location = row.cityId != null ? labels.get(row.cityId) : undefined;
   return {
     ...serializeChildBase(row),
     ...media,
+    provinceId: row.provinceId ?? null,
+    cityId: row.cityId ?? null,
+    latitude: row.latitude ?? null,
+    longitude: row.longitude ?? null,
+    address: row.address ?? null,
+    addressLine: row.address ?? null,
+    cityName: location?.cityName ?? null,
+    provinceName: location?.provinceName ?? null,
+    locationLabel: location?.label ?? null,
   };
 }
 
@@ -331,9 +345,9 @@ export class BusinessService {
 
     return {
       business: await serializeBusinessShell(parent, this.db.instance),
-      product: await serializeChild(product),
-      inputs: await serializeChild(inputs),
-      equipment: await serializeChild(equipment),
+      product: await serializeChild(product, this.db.instance),
+      inputs: await serializeChild(inputs, this.db.instance),
+      equipment: await serializeChild(equipment, this.db.instance),
     };
   }
 
@@ -397,6 +411,20 @@ export class BusinessService {
     if (data.coverageNotes !== undefined) {
       payload.coverageNotes = data.coverageNotes?.trim() || null;
     }
+    if (data.cityId != null) {
+      const city = await this.requireCity(data.cityId);
+      payload.cityId = city.cityId;
+      payload.provinceId = city.provinceId;
+    }
+    if (data.latitude !== undefined) {
+      payload.latitude = toDecimalString(data.latitude);
+    }
+    if (data.longitude !== undefined) {
+      payload.longitude = toDecimalString(data.longitude);
+    }
+    if (data.address !== undefined) {
+      payload.address = data.address?.trim() || null;
+    }
     if (data.logoPath !== undefined) {
       payload.logoPath = toStoredPublicPath(data.logoPath);
     }
@@ -446,7 +474,7 @@ export class BusinessService {
       eq(businessProfiles.status, "ACTIVE"),
       isNull(businessProfiles.deletedAt),
       eq(child.status, "ACTIVE"),
-      cityId ? eq(businessProfiles.cityId, cityId) : undefined,
+      cityId ? eq(child.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
       verifiedOnly ? gte(businessProfiles.trustLevel, 2) : undefined,
       roleWhere,
@@ -473,7 +501,7 @@ export class BusinessService {
         description: child.description,
         logoPath: child.logoPath,
         coverPath: child.coverPath,
-        cityId: businessProfiles.cityId,
+        cityId: child.cityId,
         publishedAt: businessProfiles.publishedAt,
         trustLevel: businessProfiles.trustLevel,
         trustScore: businessProfiles.trustScore,
@@ -484,7 +512,7 @@ export class BusinessService {
       })
       .from(businessProfiles)
       .innerJoin(child, eq(child.businessId, businessProfiles.id))
-      .leftJoin(cities, eq(businessProfiles.cityId, cities.id));
+      .leftJoin(cities, eq(child.cityId, cities.id));
 
     const [rows, [{ total }]] = await Promise.all([
       base
@@ -496,7 +524,7 @@ export class BusinessService {
         .select({ total: count() })
         .from(businessProfiles)
         .innerJoin(child, eq(child.businessId, businessProfiles.id))
-        .leftJoin(cities, eq(businessProfiles.cityId, cities.id))
+        .leftJoin(cities, eq(child.cityId, cities.id))
         .where(where),
     ]);
 
@@ -549,10 +577,25 @@ export class BusinessService {
 
     const shell = await serializeBusinessShell(parent, this.db.instance);
     const childMedia = await serializeChildMedia(child);
+    const childLabels = await locationServiceInstance.getLabelsByCityIds(
+      this.db.instance,
+      child.cityId != null ? [child.cityId] : [],
+    );
+    const childLocation = child.cityId != null ? childLabels.get(child.cityId) : undefined;
 
     return {
       ...shell,
       ...childMedia,
+      // Stack HQ location (not the shared parent shell location).
+      provinceId: child.provinceId ?? null,
+      cityId: child.cityId ?? null,
+      latitude: child.latitude ?? null,
+      longitude: child.longitude ?? null,
+      address: child.address ?? null,
+      addressLine: child.address ?? null,
+      cityName: childLocation?.cityName ?? null,
+      provinceName: childLocation?.provinceName ?? null,
+      locationLabel: childLocation?.label ?? null,
       kind,
       name: child.name,
       displayName: child.name,
@@ -567,9 +610,9 @@ export class BusinessService {
       coverageNationwide: child.coverageNationwide,
       coverageExport: child.coverageExport,
       coverageNotes: child.coverageNotes,
-      product: kind === "PRODUCT" ? await serializeChild(child) : null,
-      inputs: kind === "INPUTS" ? await serializeChild(child) : null,
-      equipment: kind === "EQUIPMENT" ? await serializeChild(child) : null,
+      product: kind === "PRODUCT" ? await serializeChild(child, this.db.instance) : null,
+      inputs: kind === "INPUTS" ? await serializeChild(child, this.db.instance) : null,
+      equipment: kind === "EQUIPMENT" ? await serializeChild(child, this.db.instance) : null,
     };
   }
 
@@ -781,12 +824,7 @@ export class BusinessService {
           .insert(businessProfiles)
           .values({
             ownerUserId: application.userId,
-            name: application.displayName,
             slug,
-            description: null,
-            logoPath: null,
-            coverPath: null,
-            galleryPaths: [],
             contactPhone: application.contactPhone,
             whatsappPhone: application.whatsappPhone,
             websiteUrl: application.websiteUrl,
@@ -818,6 +856,11 @@ export class BusinessService {
       await this.insertChild(tx, application.kind, parent.id, kindPayload, {
         name: application.displayName,
         description: application.description,
+        provinceId: application.provinceId,
+        cityId: application.cityId,
+        latitude: application.latitude,
+        longitude: application.longitude,
+        address: application.address,
         ...childMediaColumnsFromApplication(application),
       });
 
@@ -864,6 +907,11 @@ export class BusinessService {
     identity: {
       name: string;
       description?: string | null;
+      provinceId?: number | null;
+      cityId?: number | null;
+      latitude?: string | number | null;
+      longitude?: string | number | null;
+      address?: string | null;
       logoPath?: string | null;
       coverPath?: string | null;
       galleryPaths?: string[];
@@ -876,6 +924,11 @@ export class BusinessService {
       status: "ACTIVE" as const,
       name: identity.name.trim(),
       description: identity.description?.trim() || null,
+      provinceId: identity.provinceId ?? null,
+      cityId: identity.cityId ?? null,
+      latitude: identity.latitude != null ? String(identity.latitude) : null,
+      longitude: identity.longitude != null ? String(identity.longitude) : null,
+      address: identity.address?.trim() || null,
       logoPath: identity.logoPath ?? null,
       coverPath: identity.coverPath ?? null,
       galleryPaths: identity.galleryPaths ?? [],

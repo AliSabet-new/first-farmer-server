@@ -2,10 +2,12 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import {
   businessProfiles,
+  equipmentBusinessProfiles,
   inputsBusinessProfiles,
   productBusinessProfiles,
 } from "@/config";
 import type { DbOrTx } from "@/common/types/db.types";
+import { coalesceChildBusinessLogoPath } from "@modules/business/business-brand.utils";
 
 export type SellerBadgePreview = {
   slug: string;
@@ -16,7 +18,7 @@ export type SellerBusinessPreview = {
   id: number;
   slug: string;
   name: string | null;
-  kind: "PRODUCT" | "INPUTS";
+  kind: "PRODUCT" | "INPUTS" | "EQUIPMENT";
   trustLevel: number;
   trustScore: number | null;
   logoPath: string | null;
@@ -45,13 +47,20 @@ const toPreview = (row: {
   productStatus: string | null;
   inputsName: string | null;
   inputsStatus: string | null;
+  equipmentName: string | null;
+  equipmentStatus: string | null;
 }): SellerBusinessPreview | null => {
   const productActive = row.productStatus === "ACTIVE";
   const inputsActive = row.inputsStatus === "ACTIVE";
-  if (!productActive && !inputsActive) return null;
+  const equipmentActive = row.equipmentStatus === "ACTIVE";
+  if (!productActive && !inputsActive && !equipmentActive) return null;
 
-  const kind = productActive ? "PRODUCT" : "INPUTS";
-  const name = productActive ? row.productName : row.inputsName;
+  const kind = productActive ? "PRODUCT" : inputsActive ? "INPUTS" : "EQUIPMENT";
+  const name = productActive
+    ? row.productName
+    : inputsActive
+      ? row.inputsName
+      : row.equipmentName;
   const trustLevel = row.trustLevel ?? 1;
 
   return {
@@ -80,7 +89,7 @@ export async function fetchSellerBusinessByUserIds(
       ownerUserId: businessProfiles.ownerUserId,
       id: businessProfiles.id,
       slug: businessProfiles.slug,
-      logoPath: businessProfiles.logoPath,
+      logoPath: coalesceChildBusinessLogoPath,
       contactPhone: businessProfiles.contactPhone,
       trustLevel: businessProfiles.trustLevel,
       trustScore: businessProfiles.trustScore,
@@ -88,10 +97,16 @@ export async function fetchSellerBusinessByUserIds(
       productStatus: productBusinessProfiles.status,
       inputsName: inputsBusinessProfiles.name,
       inputsStatus: inputsBusinessProfiles.status,
+      equipmentName: equipmentBusinessProfiles.name,
+      equipmentStatus: equipmentBusinessProfiles.status,
     })
     .from(businessProfiles)
     .leftJoin(productBusinessProfiles, eq(productBusinessProfiles.businessId, businessProfiles.id))
     .leftJoin(inputsBusinessProfiles, eq(inputsBusinessProfiles.businessId, businessProfiles.id))
+    .leftJoin(
+      equipmentBusinessProfiles,
+      eq(equipmentBusinessProfiles.businessId, businessProfiles.id),
+    )
     .where(
       and(
         inArray(businessProfiles.ownerUserId, ids),

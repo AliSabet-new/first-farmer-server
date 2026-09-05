@@ -3,6 +3,7 @@ import type { AnyColumn } from "drizzle-orm";
 
 import {
   businessProfiles,
+  equipmentBusinessProfiles,
   inputsBusinessProfiles,
   productBusinessProfiles,
   supplierTrustVerifications,
@@ -16,6 +17,7 @@ import { notificationServiceInstance } from "@modules/notification/notification.
 import { AdminUtils } from "@modules/admin/admin.utils";
 
 import type { BusinessKind } from "@/config/schema/enums";
+import { coalesceChildBusinessName } from "@modules/business/business-brand.utils";
 import { childBusinessProfileTable } from "@modules/supply/supply-kind.utils";
 import {
   TRUST_LEVEL,
@@ -79,7 +81,7 @@ export class SupplierTrustService {
         : null;
 
     const prefill = buildSpecialtyPrefill({
-      description: child?.description ?? business.description,
+      description: child?.description ?? null,
       interestTags: child?.interestTags,
       yearsOfExperience: child?.yearsOfExperience ?? null,
       coverageNotes: child?.coverageNotes ?? null,
@@ -220,7 +222,9 @@ export class SupplierTrustService {
       kind ? eq(supplierTrustVerifications.kind, kind) : undefined,
       search
         ? or(
-            like(businessProfiles.name, `%${search}%`),
+            like(productBusinessProfiles.name, `%${search}%`),
+            like(inputsBusinessProfiles.name, `%${search}%`),
+            like(equipmentBusinessProfiles.name, `%${search}%`),
             like(users.phone, `%${search}%`),
             like(users.firstName, `%${search}%`),
             like(users.lastName, `%${search}%`),
@@ -242,7 +246,7 @@ export class SupplierTrustService {
           rejectReason: supplierTrustVerifications.rejectReason,
           reviewedAt: supplierTrustVerifications.reviewedAt,
           createdAt: supplierTrustVerifications.createdAt,
-          businessName: businessProfiles.name,
+          businessName: coalesceChildBusinessName,
           trustLevel: businessProfiles.trustLevel,
           trustScore: businessProfiles.trustScore,
           userPhone: users.phone,
@@ -251,6 +255,12 @@ export class SupplierTrustService {
         })
         .from(supplierTrustVerifications)
         .innerJoin(businessProfiles, eq(supplierTrustVerifications.businessId, businessProfiles.id))
+        .leftJoin(productBusinessProfiles, eq(productBusinessProfiles.businessId, businessProfiles.id))
+        .leftJoin(inputsBusinessProfiles, eq(inputsBusinessProfiles.businessId, businessProfiles.id))
+        .leftJoin(
+          equipmentBusinessProfiles,
+          eq(equipmentBusinessProfiles.businessId, businessProfiles.id),
+        )
         .leftJoin(users, eq(supplierTrustVerifications.userId, users.id))
         .where(where)
         .orderBy(orderBy)
@@ -260,6 +270,12 @@ export class SupplierTrustService {
         .select({ total: count() })
         .from(supplierTrustVerifications)
         .innerJoin(businessProfiles, eq(supplierTrustVerifications.businessId, businessProfiles.id))
+        .leftJoin(productBusinessProfiles, eq(productBusinessProfiles.businessId, businessProfiles.id))
+        .leftJoin(inputsBusinessProfiles, eq(inputsBusinessProfiles.businessId, businessProfiles.id))
+        .leftJoin(
+          equipmentBusinessProfiles,
+          eq(equipmentBusinessProfiles.businessId, businessProfiles.id),
+        )
         .leftJoin(users, eq(supplierTrustVerifications.userId, users.id))
         .where(where),
     ]);
@@ -368,6 +384,8 @@ export class SupplierTrustService {
     const previousLevel = (business.trustLevel ?? TRUST_LEVEL.BASE) as TrustLevel;
     const nextLabel = TRUST_LEVEL_LABELS[data.trustLevel as TrustLevel];
     if (previousLevel !== data.trustLevel) {
+      const brandChild = await this.resolveChild(businessId);
+      const businessName = brandChild?.name?.trim() || "کسب‌وکار";
       const upgraded = data.trustLevel > previousLevel;
       void notificationServiceInstance.createForUser(business.ownerUserId, {
         type: "BUSINESS_APPLICATION",
@@ -375,8 +393,8 @@ export class SupplierTrustService {
         message:
           data.note?.trim() ||
           (upgraded
-            ? `تبریک! پروفایل «${business.name}» اکنون «${nextLabel}» است.`
-            : `سطح اعتبار پروفایل «${business.name}» به «${nextLabel}» تغییر کرد.`),
+            ? `تبریک! پروفایل «${businessName}» اکنون «${nextLabel}» است.`
+            : `سطح اعتبار پروفایل «${businessName}» به «${nextLabel}» تغییر کرد.`),
         actionUrl: `/profile/business`,
       });
     }
@@ -490,7 +508,7 @@ export class SupplierTrustService {
     const [row] = await this.db.instance
       .select({
         verification: supplierTrustVerifications,
-        businessName: businessProfiles.name,
+        businessName: coalesceChildBusinessName,
         trustLevel: businessProfiles.trustLevel,
         trustScore: businessProfiles.trustScore,
         userPhone: users.phone,
@@ -499,6 +517,12 @@ export class SupplierTrustService {
       })
       .from(supplierTrustVerifications)
       .innerJoin(businessProfiles, eq(supplierTrustVerifications.businessId, businessProfiles.id))
+      .leftJoin(productBusinessProfiles, eq(productBusinessProfiles.businessId, businessProfiles.id))
+      .leftJoin(inputsBusinessProfiles, eq(inputsBusinessProfiles.businessId, businessProfiles.id))
+      .leftJoin(
+        equipmentBusinessProfiles,
+        eq(equipmentBusinessProfiles.businessId, businessProfiles.id),
+      )
       .leftJoin(users, eq(supplierTrustVerifications.userId, users.id))
       .where(eq(supplierTrustVerifications.id, id))
       .limit(1);

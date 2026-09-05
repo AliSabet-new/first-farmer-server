@@ -9,6 +9,9 @@ export type SupplierMatchProfile = {
   coverageProvinceIds: number[];
   coverageNationwide: boolean;
   coverageExport: boolean;
+  /** Stack HQ city — for future request→supplier geo routing. */
+  cityId: number | null;
+  provinceId: number | null;
 };
 
 /** Build a match profile from raw DB JSON columns (may be arrays or strings). */
@@ -19,6 +22,8 @@ export function buildSupplierMatchProfile(input: {
   coverageProvinceIds?: unknown;
   coverageNationwide?: boolean | null;
   coverageExport?: boolean | null;
+  cityId?: number | null;
+  provinceId?: number | null;
 }): SupplierMatchProfile {
   return {
     businessId: input.businessId,
@@ -27,6 +32,8 @@ export function buildSupplierMatchProfile(input: {
     coverageProvinceIds: normalizeProvinceIds(input.coverageProvinceIds),
     coverageNationwide: Boolean(input.coverageNationwide),
     coverageExport: Boolean(input.coverageExport),
+    cityId: input.cityId ?? null,
+    provinceId: input.provinceId ?? null,
   };
 }
 

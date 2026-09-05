@@ -533,6 +533,20 @@
       "when": 1788589000000,
       "tag": "0075_equipment_plastic_cover_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "5",
+      "when": 1788593000000,
+      "tag": "0076_thin_business_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "5",
+      "when": 1788594000000,
+      "tag": "0077_child_business_location",
+      "breakpoints": true
     }
   ]
 }

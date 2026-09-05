@@ -265,6 +265,8 @@ export class SupplyRequestService {
       coverageProvinceIds: child.coverageProvinceIds,
       coverageNationwide: child.coverageNationwide,
       coverageExport: child.coverageExport,
+      cityId: child.cityId,
+      provinceId: child.provinceId,
     });
 
     const t = tables(kind);
@@ -395,9 +397,11 @@ export class SupplyRequestService {
         trustLevel: business?.trustLevel ?? 1,
         activityCategories: child.activityCategories,
         coverageProvinceIds: child.coverageProvinceIds,
-        coverageNationwide: child.coverageNationwide,
-        coverageExport: child.coverageExport,
-      });
+      coverageNationwide: child.coverageNationwide,
+      coverageExport: child.coverageExport,
+      cityId: child.cityId,
+      provinceId: child.provinceId,
+    });
       const cityProvinceById = await this.loadCityProvinceMap(
         request.cityId != null ? [request.cityId] : [],
       );
@@ -600,9 +604,11 @@ export class SupplyRequestService {
         trustLevel: business?.trustLevel ?? 1,
         activityCategories: child.activityCategories,
         coverageProvinceIds: child.coverageProvinceIds,
-        coverageNationwide: child.coverageNationwide,
-        coverageExport: child.coverageExport,
-      });
+      coverageNationwide: child.coverageNationwide,
+      coverageExport: child.coverageExport,
+      cityId: child.cityId,
+      provinceId: child.provinceId,
+    });
       const cityProvinceById = await this.loadCityProvinceMap(
         request.cityId != null ? [request.cityId] : [],
       );
@@ -1003,7 +1009,7 @@ export class SupplyRequestService {
     });
 
     const [owner] = await this.db.instance
-      .select({ ownerUserId: businessProfiles.ownerUserId, name: businessProfiles.name })
+      .select({ ownerUserId: businessProfiles.ownerUserId })
       .from(businessProfiles)
       .where(eq(businessProfiles.id, result.bid.businessId))
       .limit(1);
@@ -1198,6 +1204,7 @@ export class SupplyRequestService {
 
   async listMyOrders(userId: number, kind: BusinessKind, query: SupplyOrdersMineQuerySchemaType) {
     const t = tables(kind);
+    const child = childBusinessProfileTable(kind);
     const { page, limit, role } = query;
 
     let where;
@@ -1234,13 +1241,14 @@ export class SupplyRequestService {
           createdAt: t.orders.createdAt,
           updatedAt: t.orders.updatedAt,
           requestTitle: t.requests.title,
-          businessName: businessProfiles.name,
+          businessName: child.name,
           businessSlug: businessProfiles.slug,
           businessContactPhone: businessProfiles.contactPhone,
         })
         .from(t.orders)
         .innerJoin(t.requests, eq(t.requests.id, t.orders.requestId))
         .innerJoin(businessProfiles, eq(businessProfiles.id, t.orders.businessId))
+        .leftJoin(child, eq(child.businessId, businessProfiles.id))
         .where(where)
         .orderBy(desc(t.orders.createdAt))
         .limit(limit)
@@ -1538,6 +1546,7 @@ export class SupplyRequestService {
     if (rows.length === 0) return [];
 
     const t = tables(kind);
+    const child = childBusinessProfileTable(kind);
     const listingIds = [
       ...new Set(rows.map((row) => row.listingId).filter((id): id is number => id != null && id > 0)),
     ];
@@ -1573,14 +1582,15 @@ export class SupplyRequestService {
             .where(and(inArray(t.listingMedia.listingId, listingIds), isNull(t.listingMedia.deletedAt)))
             .orderBy(asc(t.listingMedia.sortOrder)),
       businessIds.length === 0
-        ? Promise.resolve([] as Array<{ id: number; name: string; slug: string | null }>)
+        ? Promise.resolve([] as Array<{ id: number; name: string | null; slug: string | null }>)
         : this.db.instance
             .select({
               id: businessProfiles.id,
-              name: businessProfiles.name,
+              name: child.name,
               slug: businessProfiles.slug,
             })
             .from(businessProfiles)
+            .leftJoin(child, eq(child.businessId, businessProfiles.id))
             .where(inArray(businessProfiles.id, businessIds)),
       cityIds.length === 0
         ? Promise.resolve([] as Array<{ id: number; name: string; provinceName: string | null }>)
@@ -1630,7 +1640,7 @@ export class SupplyRequestService {
         targetBusiness: business
           ? {
               id: business.id,
-              name: business.name,
+              name: business.name?.trim() || "کسب‌وکار",
               slug: business.slug,
             }
           : null,
@@ -1641,6 +1651,7 @@ export class SupplyRequestService {
   private async enrichBids<T extends { id: number; businessId: number }>(kind: BusinessKind, bids: T[]) {
     if (bids.length === 0) return [];
     const t = tables(kind);
+    const child = childBusinessProfileTable(kind);
     const businessIds = [...new Set(bids.map((bid) => bid.businessId))];
     const bidIds = bids.map((bid) => bid.id);
 
@@ -1648,10 +1659,11 @@ export class SupplyRequestService {
       this.db.instance
         .select({
           id: businessProfiles.id,
-          name: businessProfiles.name,
+          name: child.name,
           slug: businessProfiles.slug,
         })
         .from(businessProfiles)
+        .leftJoin(child, eq(child.businessId, businessProfiles.id))
         .where(inArray(businessProfiles.id, businessIds)),
       this.db.instance
         .select({
@@ -1681,7 +1693,7 @@ export class SupplyRequestService {
         media,
         imagePaths: media.map((item) => item.filePath),
         business: business
-          ? { id: business.id, name: business.name, slug: business.slug }
+          ? { id: business.id, name: business.name?.trim() || "کسب‌وکار", slug: business.slug }
           : null,
       };
     });
@@ -1918,6 +1930,8 @@ export class SupplyRequestService {
         coverageProvinceIds: child.coverageProvinceIds,
         coverageNationwide: child.coverageNationwide,
         coverageExport: child.coverageExport,
+        cityId: child.cityId,
+        provinceId: child.provinceId,
       })
       .from(businessProfiles)
       .innerJoin(child, eq(child.businessId, businessProfiles.id))
@@ -1932,6 +1946,8 @@ export class SupplyRequestService {
         coverageProvinceIds: row.coverageProvinceIds,
         coverageNationwide: row.coverageNationwide,
         coverageExport: row.coverageExport,
+        cityId: row.cityId,
+        provinceId: row.provinceId,
       });
       if (isSupplierInboxMatch(request, supplier, cityProvinceById, now, waveOptions)) {
         ownerIds.add(row.ownerUserId);

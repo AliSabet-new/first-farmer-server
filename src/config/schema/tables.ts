@@ -1519,7 +1519,7 @@ export const auditLogs = mysqlTable(
   ],
 );
 
-/* business platform — thin parent + isolated PRODUCT / INPUTS stacks */
+/* business platform — thin parent shell + isolated PRODUCT / INPUTS / EQUIPMENT stacks */
 export const businessProfiles = mysqlTable(
   "business_profiles",
   {
@@ -1527,12 +1527,7 @@ export const businessProfiles = mysqlTable(
     ownerUserId: bigint("owner_user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    name: varchar("name", { length: 200 }).notNull(),
     slug: varchar("slug", { length: 220 }).notNull(),
-    description: text("description"),
-    logoPath: varchar("logo_path", { length: 512 }),
-    coverPath: varchar("cover_path", { length: 512 }),
-    galleryPaths: json("gallery_paths").$type<string[]>().notNull().default([]),
     contactPhone: varchar("contact_phone", { length: 20 }),
     whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
     websiteUrl: varchar("website_url", { length: 512 }),
@@ -1698,6 +1693,17 @@ export const productBusinessProfiles = mysqlTable(
     coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
     coverageExport: boolean("coverage_export").notNull().default(false),
     coverageNotes: text("coverage_notes"),
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    latitude: decimal("latitude", { precision: 10, scale: 7 }),
+    longitude: decimal("longitude", { precision: 10, scale: 7 }),
+    address: varchar("address", { length: 500 }),
     capacityAmount: decimal("capacity_amount", { precision: 15, scale: 2 }),
     capacityUnit: mysqlEnum("capacity_unit", PRICE_UNITS),
     capacityPeriod: mysqlEnum("capacity_period", CAPACITY_PERIODS),
@@ -1712,7 +1718,10 @@ export const productBusinessProfiles = mysqlTable(
     createdAt: createdAtCol(),
     updatedAt: updatedAtCol(),
   },
-  (t) => [primaryKey({ columns: [t.businessId], name: "pk_product_business_profiles" })],
+  (t) => [
+    primaryKey({ columns: [t.businessId], name: "pk_product_business_profiles" }),
+    index("ix_product_business_profiles_city").on(t.cityId),
+  ],
 );
 
 export const inputsBusinessProfiles = mysqlTable(
@@ -1731,6 +1740,17 @@ export const inputsBusinessProfiles = mysqlTable(
     coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
     coverageExport: boolean("coverage_export").notNull().default(false),
     coverageNotes: text("coverage_notes"),
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    latitude: decimal("latitude", { precision: 10, scale: 7 }),
+    longitude: decimal("longitude", { precision: 10, scale: 7 }),
+    address: varchar("address", { length: 500 }),
     capacityAmount: decimal("capacity_amount", { precision: 15, scale: 2 }),
     capacityUnit: mysqlEnum("capacity_unit", PRICE_UNITS),
     capacityPeriod: mysqlEnum("capacity_period", CAPACITY_PERIODS),
@@ -1745,7 +1765,10 @@ export const inputsBusinessProfiles = mysqlTable(
     createdAt: createdAtCol(),
     updatedAt: updatedAtCol(),
   },
-  (t) => [primaryKey({ columns: [t.businessId], name: "pk_inputs_business_profiles" })],
+  (t) => [
+    primaryKey({ columns: [t.businessId], name: "pk_inputs_business_profiles" }),
+    index("ix_inputs_business_profiles_city").on(t.cityId),
+  ],
 );
 
 export const productSupplierListings = mysqlTable(
@@ -1875,6 +1898,17 @@ export const equipmentBusinessProfiles = mysqlTable(
     coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
     coverageExport: boolean("coverage_export").notNull().default(false),
     coverageNotes: text("coverage_notes"),
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    latitude: decimal("latitude", { precision: 10, scale: 7 }),
+    longitude: decimal("longitude", { precision: 10, scale: 7 }),
+    address: varchar("address", { length: 500 }),
     capacityAmount: decimal("capacity_amount", { precision: 15, scale: 2 }),
     capacityUnit: mysqlEnum("capacity_unit", PRICE_UNITS),
     capacityPeriod: mysqlEnum("capacity_period", CAPACITY_PERIODS),
@@ -1889,7 +1923,10 @@ export const equipmentBusinessProfiles = mysqlTable(
     createdAt: createdAtCol(),
     updatedAt: updatedAtCol(),
   },
-  (t) => [primaryKey({ columns: [t.businessId], name: "pk_equipment_business_profiles" })],
+  (t) => [
+    primaryKey({ columns: [t.businessId], name: "pk_equipment_business_profiles" }),
+    index("ix_equipment_business_profiles_city").on(t.cityId),
+  ],
 );
 
 export const equipmentSupplierListings = mysqlTable(
