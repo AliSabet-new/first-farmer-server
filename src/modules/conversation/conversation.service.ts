@@ -149,7 +149,7 @@ export class ConversationService {
     actorUserId: number,
     buyerUserId: number,
     ownerUserId: number,
-    contextType: "PRODUCT_SUPPLY" | "INPUTS_SUPPLY",
+    contextType: "PRODUCT_SUPPLY" | "INPUTS_SUPPLY" | "EQUIPMENT_SUPPLY",
     orderId: number,
     title: string,
   ) {
@@ -190,7 +190,7 @@ export class ConversationService {
   }
 
   async findSupplyConversationPublicIds(
-    contextType: "PRODUCT_SUPPLY" | "INPUTS_SUPPLY",
+    contextType: "PRODUCT_SUPPLY" | "INPUTS_SUPPLY" | "EQUIPMENT_SUPPLY",
     orderIds: number[],
   ) {
     const map = new Map<number, string>();
@@ -429,7 +429,11 @@ export class ConversationService {
       if (row.contextId == null || row.contextType === "NONE") continue;
       if (row.contextType === "CLASSIFIED") classifiedIds.push(row.contextId);
       if (row.contextType === "OWNER_PRODUCT") ownerProductIds.push(row.contextId);
-      if (row.contextType === "PRODUCT_SUPPLY" || row.contextType === "INPUTS_SUPPLY") {
+      if (
+        row.contextType === "PRODUCT_SUPPLY" ||
+        row.contextType === "INPUTS_SUPPLY" ||
+        row.contextType === "EQUIPMENT_SUPPLY"
+      ) {
         map.set(`${row.contextType}:${row.contextId}`, { id: row.contextId, title: row.title ?? "سفارش تامین" });
       }
     }
@@ -449,8 +453,8 @@ export class ConversationService {
         : Promise.resolve([]),
     ]);
 
-    for (const row of classifiedRows) map.set(`CLASSIFIED:${row.id}`, row);
-    for (const row of ownerRows) map.set(`OWNER_PRODUCT:${row.id}`, row);
+    for (const row of classifiedRows) map.set(`CLASSIFIED:${row.id}`, { id: row.id, title: row.title ?? "آگهی" });
+    for (const row of ownerRows) map.set(`OWNER_PRODUCT:${row.id}`, { id: row.id, title: row.title ?? "محصول" });
 
     return map;
   }
@@ -577,7 +581,7 @@ export class ConversationService {
   private async findExistingContext(
     userId: number,
     targetUserId: number,
-    contextType: "CLASSIFIED" | "OWNER_PRODUCT" | "PRODUCT_SUPPLY" | "INPUTS_SUPPLY",
+    contextType: "CLASSIFIED" | "OWNER_PRODUCT" | "PRODUCT_SUPPLY" | "INPUTS_SUPPLY" | "EQUIPMENT_SUPPLY",
     contextId: number,
     tx: DbOrTx = this.db.instance,
   ) {
@@ -637,7 +641,11 @@ export class ConversationService {
       return row ?? null;
     }
 
-    if (contextType === "PRODUCT_SUPPLY" || contextType === "INPUTS_SUPPLY") {
+    if (
+      contextType === "PRODUCT_SUPPLY" ||
+      contextType === "INPUTS_SUPPLY" ||
+      contextType === "EQUIPMENT_SUPPLY"
+    ) {
       return { id: contextId, title: "سفارش تامین" };
     }
 

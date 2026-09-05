@@ -1,9 +1,9 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { DbOrTx } from "@/common/types/db.types";
-import type { inputsSupplyBids, productSupplyBids } from "@/config";
+import type { SupplyBidTable } from "@modules/supply/supply-kind.utils";
 
-type BidTable = typeof productSupplyBids | typeof inputsSupplyBids;
+type BidTable = SupplyBidTable;
 
 export function computeRemainingSupplyQuantity(totalQuantity: number | string, acceptedQuantity: number) {
   return Math.max(0, Number(totalQuantity) - acceptedQuantity);

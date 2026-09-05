@@ -1,29 +1,11 @@
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 
-import {
-  businessProfiles,
-  cities,
-  inputsBusinessProfiles,
-  inputsSupplyBids,
-  inputsSupplyBidMedia,
-  inputsSupplierListings,
-  inputsSupplierListingMedia,
-  inputsSupplyOrders,
-  inputsSupplyRequests,
-  productBusinessProfiles,
-  productSupplyBids,
-  productSupplyBidMedia,
-  productSupplierListings,
-  productSupplierListingMedia,
-  productSupplyOrders,
-  productSupplyRequests,
-  provinces,
-} from "@/config";
+import { businessProfiles, cities, provinces } from "@/config";
 import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { UploadedFileDetails } from "@/common/types/express";
 import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
-import type { BusinessKind } from "@/config/schema/enums";
+import { BUSINESS_KINDS, type BusinessKind } from "@/config/schema/enums";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
@@ -42,14 +24,20 @@ import {
 } from "@modules/supply/supply.utils";
 import {
   addDays,
+  buildSupplierMatchProfile,
   compareInboxRequests,
   computeContractAmounts,
   computeWaveOpensAt,
   isSupplierInboxMatch,
   resolveMaxBidsForRequest,
   type RequestMatchRow,
-  type SupplierMatchProfile,
 } from "@modules/supply/supply-matching.utils";
+import {
+  buildSupplyContractRef,
+  childBusinessProfileTable,
+  supplyStack,
+  type SupplyNotifyRequestType,
+} from "@modules/supply/supply-kind.utils";
 import { supplyRfpCreditsServiceInstance } from "@modules/supply/supply-rfp-credits.service";
 import { supplyContractServiceInstance } from "@modules/supply/supply-contract.service";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
@@ -70,60 +58,18 @@ import type {
   UpdateSupplyBidSchemaType,
 } from "@modules/supply/supply-request.dto";
 
-type RequestTable = typeof productSupplyRequests | typeof inputsSupplyRequests;
-type BidTable = typeof productSupplyBids | typeof inputsSupplyBids;
-type BidMediaTable = typeof productSupplyBidMedia | typeof inputsSupplyBidMedia;
-type OrderTable = typeof productSupplyOrders | typeof inputsSupplyOrders;
-type ListingTable = typeof productSupplierListings | typeof inputsSupplierListings;
-type ListingMediaTable = typeof productSupplierListingMedia | typeof inputsSupplierListingMedia;
+const tables = supplyStack;
 
-function tables(kind: BusinessKind): {
-  requests: RequestTable;
-  bids: BidTable;
-  bidMedia: BidMediaTable;
-  orders: OrderTable;
-  listings: ListingTable;
-  listingMedia: ListingMediaTable;
-  notifyRequest: "PRODUCT_SUPPLY_REQUEST" | "INPUTS_SUPPLY_REQUEST";
-  notifyBid: "PRODUCT_SUPPLY_BID" | "INPUTS_SUPPLY_BID";
-  notifyOrder: "PRODUCT_SUPPLY_ORDER" | "INPUTS_SUPPLY_ORDER";
-  conversationContext: "PRODUCT_SUPPLY" | "INPUTS_SUPPLY";
-} {
-  if (kind === "PRODUCT") {
-    return {
-      requests: productSupplyRequests,
-      bids: productSupplyBids,
-      bidMedia: productSupplyBidMedia,
-      orders: productSupplyOrders,
-      listings: productSupplierListings,
-      listingMedia: productSupplierListingMedia,
-      notifyRequest: "PRODUCT_SUPPLY_REQUEST",
-      notifyBid: "PRODUCT_SUPPLY_BID",
-      notifyOrder: "PRODUCT_SUPPLY_ORDER",
-      conversationContext: "PRODUCT_SUPPLY",
-    };
-  }
-  return {
-    requests: inputsSupplyRequests,
-    bids: inputsSupplyBids,
-    bidMedia: inputsSupplyBidMedia,
-    orders: inputsSupplyOrders,
-    listings: inputsSupplierListings,
-    listingMedia: inputsSupplierListingMedia,
-    notifyRequest: "INPUTS_SUPPLY_REQUEST",
-    notifyBid: "INPUTS_SUPPLY_BID",
-    notifyOrder: "INPUTS_SUPPLY_ORDER",
-    conversationContext: "INPUTS_SUPPLY",
-  };
-}
+const inactiveSupplierMessage = (kind: BusinessKind) => {
+  if (kind === "PRODUCT") return "این کسب‌وکار تامین‌کننده محصول فعال نیست.";
+  if (kind === "INPUTS") return "این کسب‌وکار تامین‌کننده نهاده فعال نیست.";
+  return "این کسب‌وکار تأمین‌کننده تجهیزات فعال نیست.";
+};
 
 const toStoredPublicPath = (raw?: string | null) => {
   if (!raw) return null;
   return toPublicStoragePath(raw)?.replace(/^\//, "") ?? raw.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
 };
-
-const buildSupplyContractRef = (kind: BusinessKind, bidId: number) =>
-  `CT-${kind === "PRODUCT" ? "PD" : "IN"}-${bidId.toString(36).toUpperCase().padStart(6, "0")}`;
 
 export class SupplyRequestService {
   constructor(private readonly db: DBService) {}
@@ -245,20 +191,22 @@ export class SupplyRequestService {
   }
 
   async getPriceInquiryUnreadCounts(userId: number) {
-    const [buyerProduct, buyerInputs] = await Promise.all([
+    const [buyerProduct, buyerInputs, buyerEquipment] = await Promise.all([
       this.countRequesterUnread("PRODUCT", userId),
       this.countRequesterUnread("INPUTS", userId),
+      this.countRequesterUnread("EQUIPMENT", userId),
     ]);
-    const buyerUnread = buyerProduct + buyerInputs;
+    const buyerUnread = buyerProduct + buyerInputs + buyerEquipment;
 
     const parent = await businessServiceInstance.findParentByOwner(userId);
     let supplierUnread = 0;
     if (parent) {
-      const [productUnread, inputsUnread] = await Promise.all([
+      const [productUnread, inputsUnread, equipmentUnread] = await Promise.all([
         this.countOwnerUnread("PRODUCT", parent.id),
         this.countOwnerUnread("INPUTS", parent.id),
+        this.countOwnerUnread("EQUIPMENT", parent.id),
       ]);
-      supplierUnread = productUnread + inputsUnread;
+      supplierUnread = productUnread + inputsUnread + equipmentUnread;
     }
 
     return {
@@ -301,10 +249,7 @@ export class SupplyRequestService {
     if (!parent) throw new AppError("کسب‌وکاری ثبت نشده است.", 404);
     const child = await businessServiceInstance.findChild(kind, parent.id);
     if (!child || child.status !== "ACTIVE") {
-      throw new AppError(
-        kind === "PRODUCT" ? "این کسب‌وکار تامین‌کننده محصول فعال نیست." : "این کسب‌وکار تامین‌کننده نهاده فعال نیست.",
-        403,
-      );
+      throw new AppError(inactiveSupplierMessage(kind), 403);
     }
 
     const [business] = await this.db.instance
@@ -313,14 +258,14 @@ export class SupplyRequestService {
       .where(eq(businessProfiles.id, parent.id))
       .limit(1);
 
-    const supplier: SupplierMatchProfile = {
+    const supplier = buildSupplierMatchProfile({
       businessId: parent.id,
       trustLevel: business?.trustLevel ?? 1,
-      activityCategories: child.activityCategories ?? [],
-      coverageProvinceIds: child.coverageProvinceIds ?? [],
+      activityCategories: child.activityCategories,
+      coverageProvinceIds: child.coverageProvinceIds,
       coverageNationwide: child.coverageNationwide,
       coverageExport: child.coverageExport,
-    };
+    });
 
     const t = tables(kind);
     const { page, limit, status } = query;
@@ -382,10 +327,7 @@ export class SupplyRequestService {
     if (!parent) throw new AppError("کسب‌وکاری ثبت نشده است.", 404);
     const child = await businessServiceInstance.findChild(kind, parent.id);
     if (!child || child.status !== "ACTIVE") {
-      throw new AppError(
-        kind === "PRODUCT" ? "این کسب‌وکار تامین‌کننده محصول فعال نیست." : "این کسب‌وکار تامین‌کننده نهاده فعال نیست.",
-        403,
-      );
+      throw new AppError(inactiveSupplierMessage(kind), 403);
     }
 
     const t = tables(kind);
@@ -448,14 +390,14 @@ export class SupplyRequestService {
         .where(eq(businessProfiles.id, parent.id))
         .limit(1);
 
-      const supplier: SupplierMatchProfile = {
+      const supplier = buildSupplierMatchProfile({
         businessId: parent.id,
         trustLevel: business?.trustLevel ?? 1,
-        activityCategories: child.activityCategories ?? [],
-        coverageProvinceIds: child.coverageProvinceIds ?? [],
+        activityCategories: child.activityCategories,
+        coverageProvinceIds: child.coverageProvinceIds,
         coverageNationwide: child.coverageNationwide,
         coverageExport: child.coverageExport,
-      };
+      });
       const cityProvinceById = await this.loadCityProvinceMap(
         request.cityId != null ? [request.cityId] : [],
       );
@@ -626,10 +568,7 @@ export class SupplyRequestService {
     if (!parent) throw new AppError("کسب‌وکاری ثبت نشده است.", 404);
     const child = await businessServiceInstance.findChild(kind, parent.id);
     if (!child || child.status !== "ACTIVE") {
-      throw new AppError(
-        kind === "PRODUCT" ? "این کسب‌وکار تامین‌کننده محصول فعال نیست." : "این کسب‌وکار تامین‌کننده نهاده فعال نیست.",
-        403,
-      );
+      throw new AppError(inactiveSupplierMessage(kind), 403);
     }
 
     const t = tables(kind);
@@ -656,14 +595,14 @@ export class SupplyRequestService {
         .from(businessProfiles)
         .where(eq(businessProfiles.id, parent.id))
         .limit(1);
-      const supplier: SupplierMatchProfile = {
+      const supplier = buildSupplierMatchProfile({
         businessId: parent.id,
         trustLevel: business?.trustLevel ?? 1,
-        activityCategories: child.activityCategories ?? [],
-        coverageProvinceIds: child.coverageProvinceIds ?? [],
+        activityCategories: child.activityCategories,
+        coverageProvinceIds: child.coverageProvinceIds,
         coverageNationwide: child.coverageNationwide,
         coverageExport: child.coverageExport,
-      };
+      });
       const cityProvinceById = await this.loadCityProvinceMap(
         request.cityId != null ? [request.cityId] : [],
       );
@@ -1428,7 +1367,7 @@ export class SupplyRequestService {
   async expireOpenRequests() {
     const now = new Date();
     let expired = 0;
-    for (const kind of ["PRODUCT", "INPUTS"] as const) {
+    for (const kind of BUSINESS_KINDS) {
       const t = tables(kind);
       const due = await this.db.instance
         .select({ id: t.requests.id })
@@ -1883,20 +1822,23 @@ export class SupplyRequestService {
       .limit(1);
     if (row) return row;
 
-    const other = tables(kind === "PRODUCT" ? "INPUTS" : "PRODUCT");
-    const [cross] = await this.db.instance
-      .select({ id: other.listings.id })
-      .from(other.listings)
-      .where(and(eq(other.listings.id, listingId), isNull(other.listings.deletedAt)))
-      .limit(1);
-    if (cross) throw new AppError("این محصول در این فهرست نیست.", 400);
+    for (const otherKind of BUSINESS_KINDS) {
+      if (otherKind === kind) continue;
+      const other = tables(otherKind);
+      const [cross] = await this.db.instance
+        .select({ id: other.listings.id })
+        .from(other.listings)
+        .where(and(eq(other.listings.id, listingId), isNull(other.listings.deletedAt)))
+        .limit(1);
+      if (cross) throw new AppError("این محصول در این فهرست نیست.", 400);
+    }
     throw new AppError("محصول یافت نشد.", 404);
   }
 
   private async notifyBusinessOwner(
     kind: BusinessKind,
     businessId: number,
-    type: "PRODUCT_SUPPLY_REQUEST" | "INPUTS_SUPPLY_REQUEST",
+    type: SupplyNotifyRequestType,
     title: string,
     message: string,
     requestId: number,
@@ -1917,7 +1859,7 @@ export class SupplyRequestService {
   }
 
   private async activeChildOwnerIds(kind: BusinessKind) {
-    const child = kind === "PRODUCT" ? productBusinessProfiles : inputsBusinessProfiles;
+    const child = childBusinessProfileTable(kind);
     const rows = await this.db.instance
       .select({ ownerUserId: businessProfiles.ownerUserId })
       .from(businessProfiles)
@@ -1963,7 +1905,7 @@ export class SupplyRequestService {
 
   /** Suppliers whose inbox would include this OPEN request at approval time (gold wave). */
   private async matchedSupplierOwnerIds(kind: BusinessKind, request: RequestMatchRow, now = new Date()) {
-    const child = kind === "PRODUCT" ? productBusinessProfiles : inputsBusinessProfiles;
+    const child = childBusinessProfileTable(kind);
     const cityProvinceById = await this.loadCityProvinceMap(request.cityId != null ? [request.cityId] : []);
     const settings = await platformSettingsServiceInstance.get("supply_marketplace");
     const waveOptions = { enabled: settings.waves.enabled };
@@ -1983,14 +1925,14 @@ export class SupplyRequestService {
 
     const ownerIds = new Set<number>();
     for (const row of rows) {
-      const supplier: SupplierMatchProfile = {
+      const supplier = buildSupplierMatchProfile({
         businessId: row.businessId,
         trustLevel: row.trustLevel ?? 1,
-        activityCategories: row.activityCategories ?? [],
-        coverageProvinceIds: row.coverageProvinceIds ?? [],
+        activityCategories: row.activityCategories,
+        coverageProvinceIds: row.coverageProvinceIds,
         coverageNationwide: row.coverageNationwide,
         coverageExport: row.coverageExport,
-      };
+      });
       if (isSupplierInboxMatch(request, supplier, cityProvinceById, now, waveOptions)) {
         ownerIds.add(row.ownerUserId);
       }

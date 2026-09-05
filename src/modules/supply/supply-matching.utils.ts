@@ -1,3 +1,4 @@
+import { parseJsonArray, parseStringArray } from "@/common";
 import type { BusinessKind } from "@/config/schema/enums";
 import type { SupplyMarketplaceSettings } from "@modules/platform-settings/platform-settings.registry";
 
@@ -9,6 +10,25 @@ export type SupplierMatchProfile = {
   coverageNationwide: boolean;
   coverageExport: boolean;
 };
+
+/** Build a match profile from raw DB JSON columns (may be arrays or strings). */
+export function buildSupplierMatchProfile(input: {
+  businessId: number;
+  trustLevel?: number | null;
+  activityCategories?: unknown;
+  coverageProvinceIds?: unknown;
+  coverageNationwide?: boolean | null;
+  coverageExport?: boolean | null;
+}): SupplierMatchProfile {
+  return {
+    businessId: input.businessId,
+    trustLevel: input.trustLevel ?? 1,
+    activityCategories: normalizeCategories(input.activityCategories),
+    coverageProvinceIds: normalizeProvinceIds(input.coverageProvinceIds),
+    coverageNationwide: Boolean(input.coverageNationwide),
+    coverageExport: Boolean(input.coverageExport),
+  };
+}
 
 export type RequestMatchRow = {
   id: number;
@@ -33,9 +53,14 @@ function toDate(value: Date | string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function normalizeCategories(value: string[] | null | undefined): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.map((item) => String(item).trim()).filter(Boolean);
+function normalizeCategories(value: unknown): string[] {
+  return parseStringArray(value);
+}
+
+function normalizeProvinceIds(value: unknown): number[] {
+  return parseJsonArray<unknown>(value)
+    .map((item) => Number(item))
+    .filter((n) => Number.isFinite(n));
 }
 
 /** Wave unlock timestamps from approval time + platform delays. */
@@ -82,14 +107,15 @@ export function isWaveUnlockedForTrust(
 }
 
 export function categoriesOverlap(
-  requestCategories: string[] | null | undefined,
-  supplierCategories: string[] | null | undefined,
+  requestCategories: unknown,
+  supplierCategories: unknown,
 ): boolean {
   const requested = normalizeCategories(requestCategories);
+  // Unscoped RFPs are visible to any specialty in coverage (still gated by coverage/wave).
   if (requested.length === 0) return true;
   const supplier = normalizeCategories(supplierCategories);
-  // Empty supplier categories = no specialty filter yet → show all (free-phase / incomplete profile).
-  if (supplier.length === 0) return true;
+  // No specialty on the child profile → do not surface category-scoped OPEN RFPs.
+  if (supplier.length === 0) return false;
   return requested.some((category) => supplier.includes(category));
 }
 
@@ -103,8 +129,9 @@ export function coverageMatches(
 ): boolean {
   if (supplier.coverageNationwide || supplier.coverageExport) return true;
   if (requestCityId == null) return true;
-  const provinces = supplier.coverageProvinceIds ?? [];
-  if (provinces.length === 0) return true;
+  const provinces = normalizeProvinceIds(supplier.coverageProvinceIds);
+  // Located RFPs require an explicit coverage list when not nationwide/export.
+  if (provinces.length === 0) return false;
   if (requestProvinceId == null) return true;
   return provinces.includes(requestProvinceId);
 }

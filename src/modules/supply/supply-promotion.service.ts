@@ -1,6 +1,6 @@
 import { and, count, eq, gte, isNull, sql } from "drizzle-orm";
 
-import { inputsSupplyRequests, productSupplyRequests } from "@/config";
+import { supplyStack } from "@modules/supply/supply-kind.utils";
 import type { BusinessKind, SupplyPromotionTier } from "@/config/schema/enums";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -27,7 +27,7 @@ function assertPhase1MoneyKind(kind: BusinessKind) {
 }
 
 function requestTable(kind: BusinessKind) {
-  return kind === "PRODUCT" ? productSupplyRequests : inputsSupplyRequests;
+  return supplyStack(kind).requests;
 }
 
 function hoursFromNow(hours: number) {

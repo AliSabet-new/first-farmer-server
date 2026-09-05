@@ -519,6 +519,13 @@
       "when": 1784570000000,
       "tag": "0073_product_inputs_suppliers_search_resource",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "5",
+      "when": 1784571000000,
+      "tag": "0074_price_unit_meter",
+      "breakpoints": true
     }
   ]
 }
