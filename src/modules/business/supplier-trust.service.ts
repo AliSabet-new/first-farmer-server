@@ -72,7 +72,7 @@ export class SupplierTrustService {
     const level = (business.trustLevel ?? TRUST_LEVEL.BASE) as TrustLevel;
 
     const child = await this.resolveChild(businessId, kind);
-    const supplierRoles = parseSupplierRoles(child?.roles);
+    const supplierRoles = parseSupplierRoles(child?.roles, kind);
     const existingProfile =
       specialty?.payload && typeof specialty.payload === "object"
         ? (specialty.payload as { specialtyProfile?: unknown }).specialtyProfile
@@ -97,7 +97,7 @@ export class SupplierTrustService {
         : null,
       specialtyCompletedAt: specialty?.status === "APPROVED" ? specialty.reviewedAt ?? null : null,
       supplierRoles,
-      specialtyForm: buildSpecialtyFormBlueprint(supplierRoles),
+      specialtyForm: buildSpecialtyFormBlueprint(supplierRoles, kind),
       prefill,
       specialty,
       identity: null,
@@ -134,11 +134,15 @@ export class SupplierTrustService {
     }
 
     const child = await this.resolveChild(businessId, kind);
-    const supplierRoles = parseSupplierRoles(child?.roles);
+    const supplierRoles = parseSupplierRoles(child?.roles, kind);
 
     let specialtyProfile;
     try {
-      specialtyProfile = parseAndValidateSpecialtyProfile(body.specialtyProfile ?? {}, supplierRoles);
+      specialtyProfile = parseAndValidateSpecialtyProfile(
+        body.specialtyProfile ?? {},
+        supplierRoles,
+        kind,
+      );
     } catch (err) {
       throw new AppError(err instanceof Error ? err.message : "اطلاعات تخصصی نامعتبر است", 400);
     }
