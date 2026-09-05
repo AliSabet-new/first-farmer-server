@@ -174,7 +174,7 @@ export class SupplyRequestService {
         description: data.message ?? null,
         referenceImagePath: toStoredPublicPath(referenceImage?.path ?? referenceImage?.url) ?? null,
         quantity: toDecimalString(data.quantity),
-        unit: listing.unit,
+        unit: listing.priceUnit ?? listing.unit,
         cityId: data.cityId ?? null,
         deliveryMode: "FLEXIBLE",
         pricePreference: "AWAITING_SUPPLIER",
