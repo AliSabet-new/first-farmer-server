@@ -99,6 +99,13 @@ import {
   EQUIPMENT_ITEM_CONDITIONS,
   SUPPLIER_TRUST_VERIFICATION_KINDS,
   SUPPLIER_TRUST_VERIFICATION_STATUSES,
+  SERVICE_CATEGORIES,
+  SERVICE_PRICING_BASES,
+  SERVICE_VISIBILITIES,
+  SERVICE_REQUEST_STATUSES,
+  SERVICE_QUOTE_STATUSES,
+  SERVICE_PRESENCE_STATUSES,
+  SERVICE_PRESENCE_SOURCES,
 } from "@/config/schema/enums";
 import {
   bigPk,
@@ -2501,4 +2508,321 @@ export const supplierRfpCreditLedger = mysqlTable(
     createdAt: createdAtCol(),
   },
   (t) => [index("ix_srcl_business_created").on(t.businessId, t.createdAt), index("ix_srcl_request").on(t.stackKind, t.requestId)],
+);
+
+/* ─── Service providers (farm work / operated capacity — not goods supply) ─── */
+
+/**
+ * Child stack under business_profiles for farming service providers.
+ * Branding + HQ location live here; categories drive which offerings/maps apply.
+ */
+export const serviceBusinessProfiles = mysqlTable(
+  "service_business_profiles",
+  {
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    status: mysqlEnum("status", BUSINESS_CHILD_STATUSES).notNull().default("ACTIVE"),
+    /** Approved service categories this provider may publish (DRONE, COMBINE, …). */
+    categories: json("categories").$type<string[]>().notNull().default([]),
+    coverageProvinceIds: json("coverage_province_ids").$type<number[]>().notNull().default([]),
+    coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
+    coverageNotes: text("coverage_notes"),
+    /** Default service radius (km) when offering does not override. */
+    defaultServiceRadiusKm: int("default_service_radius_km", { unsigned: true }),
+    /** Opt-in to share live location while available (LIVE categories only). */
+    presenceSharingEnabled: boolean("presence_sharing_enabled").notNull().default(false),
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    latitude: decimal("latitude", { precision: 10, scale: 7 }),
+    longitude: decimal("longitude", { precision: 10, scale: 7 }),
+    address: varchar("address", { length: 500 }),
+    yearsOfExperience: int("years_of_experience", { unsigned: true }),
+    interestTags: json("interest_tags").$type<string[]>().notNull().default([]),
+    /** Versioned specialty blob (licenses notes, shared apply extras). */
+    specialtyPayload: json("specialty_payload").$type<Record<string, unknown>>().notNull().default({}),
+    name: varchar("name", { length: 200 }).notNull(),
+    description: text("description"),
+    logoPath: varchar("logo_path", { length: 500 }),
+    coverPath: varchar("cover_path", { length: 500 }),
+    galleryPaths: json("gallery_paths").$type<string[]>().notNull().default([]),
+    videoPublicId: char("video_public_id", { length: 36 }),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId], name: "pk_service_business_profiles" }),
+    index("ix_service_business_profiles_city").on(t.cityId),
+    index("ix_service_business_profiles_status").on(t.status),
+  ],
+);
+
+/** Bookable / map unit (one drone kit, one combine, one lab package, …). */
+export const serviceOfferings = mysqlTable(
+  "service_offerings",
+  {
+    id: bigPk(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    category: mysqlEnum("category", SERVICE_CATEGORIES).notNull(),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description"),
+    /** SERVICE and/or RENTAL modes offered. */
+    modes: json("modes").$type<string[]>().notNull().default(["SERVICE"]),
+    status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
+    /** Soft availability for browse/map (independent of live presence TTL). */
+    isAvailable: boolean("is_available").notNull().default(true),
+    includesOperator: boolean("includes_operator").notNull().default(true),
+    pricingBasis: mysqlEnum("pricing_basis", SERVICE_PRICING_BASES).notNull().default("PER_HECTARE"),
+    priceRate: decimal("price_rate", { precision: 18, scale: 2 }),
+    priceNegotiable: boolean("price_negotiable").notNull().default(false),
+    currency: varchar("currency", { length: 8 }).notNull().default("IRR"),
+    /** Home / staging pin (STATIC map & fallback when presence stale). */
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    baseLatitude: decimal("base_latitude", { precision: 10, scale: 7 }),
+    baseLongitude: decimal("base_longitude", { precision: 10, scale: 7 }),
+    baseAddress: varchar("base_address", { length: 500 }),
+    serviceRadiusKm: int("service_radius_km", { unsigned: true }),
+    /** Category-specific specs (payload kg, header width, test menu, …). */
+    specialtyJson: json("specialty_json").$type<Record<string, unknown>>().notNull().default({}),
+    sortOrder: int("sort_order").notNull().default(0),
+    publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_service_offerings_business_status").on(t.businessId, t.status, t.deletedAt),
+    index("ix_service_offerings_category_status").on(t.category, t.status, t.isAvailable, t.deletedAt),
+    index("ix_service_offerings_city").on(t.cityId, t.status),
+    index("ix_service_offerings_published").on(t.status, t.publishedAt),
+  ],
+);
+
+export const serviceOfferingMedia = mysqlTable(
+  "service_offering_media",
+  {
+    id: bigPk(),
+    offeringId: bigint("offering_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => serviceOfferings.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    filePath: varchar("file_path", { length: 512 }).notNull(),
+    mediaKind: mysqlEnum("media_kind", MEDIA_KINDS).notNull().default("IMAGE"),
+    sortOrder: int("sort_order").notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [index("ix_som_offering_sort").on(t.offeringId, t.sortOrder)],
+);
+
+/**
+ * Latest live presence ping per offering (LIVE categories only).
+ * Map markers: status AVAILABLE + updatedAt within TTL + offering ACTIVE/isAvailable.
+ */
+export const servicePresence = mysqlTable(
+  "service_presence",
+  {
+    id: bigPk(),
+    offeringId: bigint("offering_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => serviceOfferings.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    category: mysqlEnum("category", SERVICE_CATEGORIES).notNull(),
+    latitude: decimal("latitude", { precision: 10, scale: 7 }).notNull(),
+    longitude: decimal("longitude", { precision: 10, scale: 7 }).notNull(),
+    accuracyM: decimal("accuracy_m", { precision: 8, scale: 2 }),
+    heading: decimal("heading", { precision: 6, scale: 2 }),
+    speedKmh: decimal("speed_kmh", { precision: 8, scale: 2 }),
+    status: mysqlEnum("status", SERVICE_PRESENCE_STATUSES).notNull().default("AVAILABLE"),
+    source: mysqlEnum("source", SERVICE_PRESENCE_SOURCES).notNull().default("APP"),
+    /** Geohash for map room / bbox helpers (optional denormalized). */
+    geohash: varchar("geohash", { length: 16 }),
+    updatedAt: updatedAtCol(),
+    createdAt: createdAtCol(),
+  },
+  (t) => [
+    uniqueIndex("uk_service_presence_offering").on(t.offeringId),
+    index("ix_service_presence_map").on(t.category, t.status, t.updatedAt),
+    index("ix_service_presence_business").on(t.businessId, t.updatedAt),
+    index("ix_service_presence_geohash").on(t.geohash, t.category),
+  ],
+);
+
+/** Farmer job request (OPEN broadcast or DIRECT to one offering/provider). */
+export const serviceRequests = mysqlTable(
+  "service_requests",
+  {
+    id: bigPk(),
+    publicId: char("public_id", { length: 36 }).notNull(),
+    requesterUserId: bigint("requester_user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    category: mysqlEnum("category", SERVICE_CATEGORIES).notNull(),
+    visibility: mysqlEnum("visibility", SERVICE_VISIBILITIES).notNull().default("OPEN"),
+    targetBusinessId: bigint("target_business_id", { mode: "number", unsigned: true }).references(
+      () => businessProfiles.id,
+      { onDelete: "set null", onUpdate: "cascade" },
+    ),
+    targetOfferingId: bigint("target_offering_id", { mode: "number", unsigned: true }).references(
+      () => serviceOfferings.id,
+      { onDelete: "set null", onUpdate: "cascade" },
+    ),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description"),
+    /** Field / job site. */
+    provinceId: int("province_id", { unsigned: true }).references(() => provinces.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    cityId: int("city_id", { unsigned: true }).references(() => cities.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    jobLatitude: decimal("job_latitude", { precision: 10, scale: 7 }),
+    jobLongitude: decimal("job_longitude", { precision: 10, scale: 7 }),
+    jobAddress: varchar("job_address", { length: 500 }),
+    windowFrom: timestamp("window_from", { fsp: 3, mode: "date" }),
+    windowTo: timestamp("window_to", { fsp: 3, mode: "date" }),
+    areaHectare: decimal("area_hectare", { precision: 12, scale: 3 }),
+    estimatedDurationHours: decimal("estimated_duration_hours", { precision: 10, scale: 2 }),
+    preferredPricingBasis: mysqlEnum("preferred_pricing_basis", SERVICE_PRICING_BASES),
+    budgetAmount: decimal("budget_amount", { precision: 18, scale: 2 }),
+    specialtyJson: json("specialty_json").$type<Record<string, unknown>>().notNull().default({}),
+    status: mysqlEnum("status", SERVICE_REQUEST_STATUSES).notNull().default("OPEN"),
+    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("APPROVED"),
+    acceptedQuoteId: bigint("accepted_quote_id", { mode: "number", unsigned: true }),
+    deadlineAt: timestamp("deadline_at", { fsp: 3, mode: "date" }),
+    expiresAt: timestamp("expires_at", { fsp: 3, mode: "date" }),
+    startedAt: timestamp("started_at", { fsp: 3, mode: "date" }),
+    completedAt: timestamp("completed_at", { fsp: 3, mode: "date" }),
+    cancelledAt: timestamp("cancelled_at", { fsp: 3, mode: "date" }),
+    cancelReason: text("cancel_reason"),
+    quoteCount: int("quote_count", { unsigned: true }).notNull().default(0),
+    requesterUnread: boolean("requester_unread").notNull().default(false),
+    providerUnread: boolean("provider_unread").notNull().default(false),
+    requesterDeletedAt: timestamp("requester_deleted_at", { fsp: 3, mode: "date" }),
+    providerDeletedAt: timestamp("provider_deleted_at", { fsp: 3, mode: "date" }),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_service_requests_public_id").on(t.publicId),
+    index("ix_service_requests_requester").on(t.requesterUserId, t.status, t.deletedAt),
+    index("ix_service_requests_category_status").on(t.category, t.status, t.createdAt),
+    index("ix_service_requests_target_business").on(t.targetBusinessId, t.status),
+    index("ix_service_requests_target_offering").on(t.targetOfferingId, t.status),
+    index("ix_service_requests_admin").on(t.approvalStatus, t.status, t.createdAt),
+    index("ix_service_requests_deadline").on(t.status, t.deadlineAt),
+    index("ix_service_requests_job_geo").on(t.category, t.status, t.jobLatitude, t.jobLongitude),
+  ],
+);
+
+export const serviceRequestMedia = mysqlTable(
+  "service_request_media",
+  {
+    id: bigPk(),
+    requestId: bigint("request_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => serviceRequests.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    filePath: varchar("file_path", { length: 512 }).notNull(),
+    mediaKind: mysqlEnum("media_kind", MEDIA_KINDS).notNull().default("IMAGE"),
+    sortOrder: int("sort_order").notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [index("ix_srm_request_sort").on(t.requestId, t.sortOrder)],
+);
+
+/** Provider quote / bid on a service request. */
+export const serviceQuotes = mysqlTable(
+  "service_quotes",
+  {
+    id: bigPk(),
+    requestId: bigint("request_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => serviceRequests.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    offeringId: bigint("offering_id", { mode: "number", unsigned: true }).references(() => serviceOfferings.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    price: decimal("price", { precision: 18, scale: 2 }).notNull(),
+    pricingBasis: mysqlEnum("pricing_basis", SERVICE_PRICING_BASES).notNull().default("PER_JOB"),
+    currency: varchar("currency", { length: 8 }).notNull().default("IRR"),
+    proposedWindowFrom: timestamp("proposed_window_from", { fsp: 3, mode: "date" }),
+    proposedWindowTo: timestamp("proposed_window_to", { fsp: 3, mode: "date" }),
+    includesOperator: boolean("includes_operator").notNull().default(true),
+    message: text("message"),
+    specialtyJson: json("specialty_json").$type<Record<string, unknown>>().notNull().default({}),
+    status: mysqlEnum("status", SERVICE_QUOTE_STATUSES).notNull().default("PENDING"),
+    acceptedAt: timestamp("accepted_at", { fsp: 3, mode: "date" }),
+    rejectedAt: timestamp("rejected_at", { fsp: 3, mode: "date" }),
+    withdrawnAt: timestamp("withdrawn_at", { fsp: 3, mode: "date" }),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_service_quotes_request_status").on(t.requestId, t.status),
+    index("ix_service_quotes_business").on(t.businessId, t.status, t.createdAt),
+    index("ix_service_quotes_offering").on(t.offeringId),
+    index("ix_service_quotes_request_business").on(t.requestId, t.businessId),
+  ],
+);
+
+export const serviceQuoteMedia = mysqlTable(
+  "service_quote_media",
+  {
+    id: bigPk(),
+    quoteId: bigint("quote_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => serviceQuotes.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    filePath: varchar("file_path", { length: 512 }).notNull(),
+    mediaKind: mysqlEnum("media_kind", MEDIA_KINDS).notNull().default("IMAGE"),
+    sortOrder: int("sort_order").notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [index("ix_sqm_quote_sort").on(t.quoteId, t.sortOrder)],
+);
+
+/**
+ * Optional audit trail for job status transitions after quote accept.
+ * Keeps request.status as source of truth; this is history.
+ */
+export const serviceJobEvents = mysqlTable(
+  "service_job_events",
+  {
+    id: bigPk(),
+    requestId: bigint("request_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => serviceRequests.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    quoteId: bigint("quote_id", { mode: "number", unsigned: true }).references(() => serviceQuotes.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    actorUserId: bigint("actor_user_id", { mode: "number", unsigned: true }).references(() => users.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    fromStatus: mysqlEnum("from_status", SERVICE_REQUEST_STATUSES),
+    toStatus: mysqlEnum("to_status", SERVICE_REQUEST_STATUSES).notNull(),
+    note: text("note"),
+    metadata: json("metadata").$type<Record<string, unknown> | null>(),
+    createdAt: createdAtCol(),
+  },
+  (t) => [
+    index("ix_service_job_events_request").on(t.requestId, t.createdAt),
+    index("ix_service_job_events_actor").on(t.actorUserId, t.createdAt),
+  ],
 );

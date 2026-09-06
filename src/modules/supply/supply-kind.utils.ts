@@ -20,21 +20,28 @@ import {
   productSupplyBids,
   productSupplyOrders,
   productSupplyRequests,
+  serviceBusinessProfiles,
 } from "@/config/schema/tables";
 import {
   BUSINESS_KINDS,
+  GOODS_BUSINESS_KINDS,
   CONVERSATION_CONTEXT_TYPES,
   LISTING_ENTITY_TYPES,
   NOTIFICATION_TYPES,
   VIDEO_ENTITY_TYPES,
   type BusinessKind,
+  type GoodsBusinessKind,
 } from "@/config/schema/enums";
 import { AppError } from "@/core";
 
-export type ChildBusinessProfileTable =
+/** Goods supplier child stacks (PRODUCT / INPUTS / EQUIPMENT). */
+export type GoodsChildBusinessProfileTable =
   | typeof productBusinessProfiles
   | typeof inputsBusinessProfiles
   | typeof equipmentBusinessProfiles;
+
+/** Any business child stack including SERVICE. */
+export type ChildBusinessProfileTable = GoodsChildBusinessProfileTable | typeof serviceBusinessProfiles;
 
 export type SupplierListingTable =
   | typeof productSupplierListings
@@ -111,7 +118,7 @@ export type SupplyStack = {
   contractRefCode: string;
 };
 
-const SUPPLY_STACKS: Record<BusinessKind, SupplyStack> = {
+const SUPPLY_STACKS: Record<GoodsBusinessKind, SupplyStack> = {
   PRODUCT: {
     requests: productSupplyRequests,
     bids: productSupplyBids,
@@ -162,7 +169,7 @@ const SUPPLY_STACKS: Record<BusinessKind, SupplyStack> = {
   },
 };
 
-const SUPPLIER_LISTING_TABLE_NAMES: Record<BusinessKind, string> = {
+const SUPPLIER_LISTING_TABLE_NAMES: Record<GoodsBusinessKind, string> = {
   PRODUCT: "product_supplier_listings",
   INPUTS: "inputs_supplier_listings",
   EQUIPMENT: "equipment_supplier_listings",
@@ -175,32 +182,46 @@ export function assertBusinessKind(value: unknown): BusinessKind {
   return value as BusinessKind;
 }
 
-export function childBusinessProfileTable(kind: BusinessKind): ChildBusinessProfileTable {
+export function assertGoodsBusinessKind(value: unknown): GoodsBusinessKind {
+  if (typeof value !== "string" || !(GOODS_BUSINESS_KINDS as readonly string[]).includes(value)) {
+    throw new AppError("نوع تأمین‌کننده کالا نامعتبر است.", 400);
+  }
+  return value as GoodsBusinessKind;
+}
+
+/** Goods child profile table — use for supply / supplier trust flows. */
+export function childBusinessProfileTable(kind: GoodsBusinessKind): GoodsChildBusinessProfileTable {
   if (kind === "PRODUCT") return productBusinessProfiles;
   if (kind === "INPUTS") return inputsBusinessProfiles;
   return equipmentBusinessProfiles;
 }
 
-export function supplierListingsTableName(kind: BusinessKind): string {
+/** Any stack child profile including SERVICE providers. */
+export function childProfileTableForKind(kind: BusinessKind): ChildBusinessProfileTable {
+  if (kind === "SERVICE") return serviceBusinessProfiles;
+  return childBusinessProfileTable(kind);
+}
+
+export function supplierListingsTableName(kind: GoodsBusinessKind): string {
   return SUPPLIER_LISTING_TABLE_NAMES[kind];
 }
 
-export function supplierListingStack(kind: BusinessKind): SupplierListingStack {
+export function supplierListingStack(kind: GoodsBusinessKind): SupplierListingStack {
   const stack = supplyStack(kind);
   return { listings: stack.listings, media: stack.listingMedia };
 }
 
-export function supplyStack(kind: BusinessKind): SupplyStack {
+export function supplyStack(kind: GoodsBusinessKind): SupplyStack {
   return SUPPLY_STACKS[kind];
 }
 
-export function supplyStackQueryParam(kind: BusinessKind): SupplyStackQueryParam | undefined {
+export function supplyStackQueryParam(kind: GoodsBusinessKind): SupplyStackQueryParam | undefined {
   if (kind === "INPUTS") return "INPUTS";
   if (kind === "EQUIPMENT") return "EQUIPMENT";
   return undefined;
 }
 
-export function buildSupplyContractRef(kind: BusinessKind, bidId: number): string {
+export function buildSupplyContractRef(kind: GoodsBusinessKind, bidId: number): string {
   const { contractRefCode } = supplyStack(kind);
   return `CT-${contractRefCode}-${bidId.toString(36).toUpperCase().padStart(6, "0")}`;
 }

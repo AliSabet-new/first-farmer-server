@@ -547,6 +547,13 @@
       "when": 1788594000000,
       "tag": "0077_child_business_location",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "5",
+      "when": 1788680000000,
+      "tag": "0078_service_providers_platform",
+      "breakpoints": true
     }
   ]
 }

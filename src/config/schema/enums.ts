@@ -59,6 +59,7 @@ export const CONVERSATION_CONTEXT_TYPES = [
   "PRODUCT_SUPPLY",
   "INPUTS_SUPPLY",
   "EQUIPMENT_SUPPLY",
+  "SERVICE_REQUEST",
 ] as const;
 export const CONVERSATION_MEMBER_ROLES = ["OWNER", "ADMIN", "MEMBER"] as const;
 export const CONVERSATION_MESSAGE_KINDS = ["TEXT", "SYSTEM", "ATTACHMENT", "LISTING_CARD"] as const;
@@ -82,6 +83,8 @@ export const REPORT_ENTITY_TYPES = [
   "PRODUCT_SUPPLY_REQUEST",
   "INPUTS_SUPPLY_REQUEST",
   "EQUIPMENT_SUPPLY_REQUEST",
+  "SERVICE_REQUEST",
+  "SERVICE_OFFERING",
 ] as const;
 
 export const TICKET_STATUSES = ["OPEN", "IN_PROGRESS", "WAITING_USER", "RESOLVED", "CLOSED"] as const;
@@ -110,6 +113,10 @@ export const NOTIFICATION_TYPES = [
   "EQUIPMENT_SUPPLY_REQUEST",
   "EQUIPMENT_SUPPLY_BID",
   "EQUIPMENT_SUPPLY_ORDER",
+  "SERVICE_APPLICATION",
+  "SERVICE_REQUEST",
+  "SERVICE_QUOTE",
+  "SERVICE_JOB",
 ] as const;
 export const NOTIFICATION_STATUSES = ["UNREAD", "READ"] as const;
 
@@ -174,6 +181,8 @@ export const SEARCH_EVENT_RESOURCES = [
   "product_suppliers",
   "inputs_suppliers",
   "equipment_suppliers",
+  "service_providers",
+  "services",
 ] as const;
 
 export type SearchEventResource = (typeof SEARCH_EVENT_RESOURCES)[number];
@@ -195,6 +204,8 @@ export const TRACKABLE_ENTITY_TYPES = [
   "ARTICLE",
   "EVENT",
   "MARKET_HUB",
+  "SERVICE_OFFERING",
+  "SERVICE_BUSINESS",
 ] as const;
 
 /** Owner-product crop / harvest lifecycle (Aval process_status). */
@@ -227,13 +238,82 @@ export const VIDEO_ENTITY_TYPES = [
   "PRODUCT_SUPPLIER_LISTING",
   "INPUTS_SUPPLIER_LISTING",
   "EQUIPMENT_SUPPLIER_LISTING",
+  "SERVICE_OFFERING",
+  "SERVICE_BUSINESS",
 ] as const;
 
-export const BUSINESS_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT"] as const;
+export const BUSINESS_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT", "SERVICE"] as const;
 export type BusinessKind = (typeof BUSINESS_KINDS)[number];
+/** Catalog / RFP stacks only — excludes SERVICE (farm work domain). */
+export const GOODS_BUSINESS_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT"] as const;
+export type GoodsBusinessKind = (typeof GOODS_BUSINESS_KINDS)[number];
 export const BUSINESS_APPLICATION_STATUSES = ["DRAFT", "PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
 export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
 export const BUSINESS_CHILD_STATUSES = ["ACTIVE", "INACTIVE"] as const;
+
+/** Farming service categories under one SERVICE stack (not goods EQUIPMENT). */
+export const SERVICE_CATEGORIES = [
+  "DRONE",
+  "COMBINE",
+  "TRACTOR_SERVICE",
+  "FIELD_LABOR",
+  "LAB",
+  "VET_CLINIC",
+  "CONSULTING",
+  "TRANSPORT",
+  "PACKING_MOBILE",
+  "OTHER",
+] as const;
+export type ServiceCategory = (typeof SERVICE_CATEGORIES)[number];
+
+/** Drives map vs list browse per category (registry metadata also mirrors this). */
+export const SERVICE_LOCATION_POLICIES = ["LIVE", "STATIC", "NONE"] as const;
+export type ServiceLocationPolicy = (typeof SERVICE_LOCATION_POLICIES)[number];
+
+export const SERVICE_MODES = ["SERVICE", "RENTAL"] as const;
+export type ServiceMode = (typeof SERVICE_MODES)[number];
+
+export const SERVICE_PRICING_BASES = [
+  "PER_HECTARE",
+  "PER_HOUR",
+  "PER_DAY",
+  "FIXED",
+  "PER_JOB",
+] as const;
+export type ServicePricingBasis = (typeof SERVICE_PRICING_BASES)[number];
+
+export const SERVICE_VISIBILITIES = ["OPEN", "DIRECT"] as const;
+export type ServiceVisibility = (typeof SERVICE_VISIBILITIES)[number];
+
+/** Farmer job / request lifecycle. */
+export const SERVICE_REQUEST_STATUSES = [
+  "DRAFT",
+  "PENDING_ADMIN",
+  "OPEN",
+  "QUOTED",
+  "ACCEPTED",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "CANCELLED",
+  "EXPIRED",
+] as const;
+export type ServiceRequestStatus = (typeof SERVICE_REQUEST_STATUSES)[number];
+
+export const SERVICE_QUOTE_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN"] as const;
+export type ServiceQuoteStatus = (typeof SERVICE_QUOTE_STATUSES)[number];
+
+/**
+ * Live-map marker status for an offering.
+ * AVAILABLE = fresh presence + free to take work
+ * BUSY = on an active job (IN_PROGRESS) or manually marked busy
+ * OFFLINE = not sharing / stale / toggled off (usually hidden from LIVE map)
+ */
+export const SERVICE_PRESENCE_STATUSES = ["AVAILABLE", "BUSY", "OFFLINE"] as const;
+export type ServicePresenceStatus = (typeof SERVICE_PRESENCE_STATUSES)[number];
+
+export const SERVICE_PRESENCE_SOURCES = ["APP", "MANUAL"] as const;
+export type ServicePresenceSource = (typeof SERVICE_PRESENCE_SOURCES)[number];
+
 /** PRODUCT apply «نوع فعالیت» — do not change unless product owner asks. */
 export const PRODUCT_SUPPLIER_ROLES = [
   "FARMER",
