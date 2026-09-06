@@ -1,7 +1,7 @@
 import { FileHelpers, fileHelpers } from "@/common";
 import { ApiResponse, catchAsync } from "@/core";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
-import type { BusinessKind } from "@/config/schema/enums";
+import type { GoodsBusinessKind } from "@/config/schema/enums";
 
 import { supplyRequestServiceInstance, SupplyRequestService } from "@modules/supply/supply-request.service";
 import { supplyContractServiceInstance, SupplyContractService } from "@modules/supply/supply-contract.service";
@@ -33,7 +33,7 @@ export class SupplyRequestController {
     private readonly promotion: SupplyPromotionService,
     private readonly rfpCredits: SupplyRfpCreditsService,
     private readonly files: FileHelpers,
-    private readonly kind: BusinessKind,
+    private readonly kind: GoodsBusinessKind,
   ) {}
 
   createRequest = catchAsync<CreateSupplyRequestSchemaType>(async (req, res) => {

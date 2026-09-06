@@ -43,6 +43,12 @@ import {
 import { productSupplyRoutes } from "@modules/product-supply/product-supply.routes";
 import { inputsSupplyRoutes } from "@modules/inputs-supply/inputs-supply.routes";
 import { equipmentSupplyRoutes } from "@modules/equipment-supply/equipment-supply.routes";
+import {
+  serviceProvidersPublicRoutes,
+  serviceCategoryRoutes,
+  serviceOfferingsPublicRoutes,
+  serviceJobsRoutes,
+} from "@modules/service-providers";
 
 const rootRouter = Router();
 
@@ -115,7 +121,7 @@ rootRouter.use("/market-prices", marketPriceRoutes);
 // ─── Conversations (DM + listing chats) ──────────────────────────────────────
 rootRouter.use("/conversations", conversationRoutes);
 
-// ─── Business platform (parent + PRODUCT / INPUTS catalogs & supply) ────────
+// ─── Business platform (parent + PRODUCT / INPUTS / EQUIPMENT goods suppliers) ─
 rootRouter.use("/business-applications", businessApplicationRoutes);
 rootRouter.use("/businesses", businessCoworkerRoutes);
 rootRouter.use("/me/business", myBusinessRoutes);
@@ -129,6 +135,12 @@ rootRouter.use("/tajhizat", equipmentPublicRoutes);
 rootRouter.use("/product-supply", productSupplyRoutes);
 rootRouter.use("/inputs-supply", inputsSupplyRoutes);
 rootRouter.use("/equipment-supply", equipmentSupplyRoutes);
+
+// ─── Service PROVIDERS (farm work — NOT goods suppliers; no listings/inquiries) ─
+rootRouter.use("/service-providers", serviceProvidersPublicRoutes);
+rootRouter.use("/services/:category", serviceCategoryRoutes);
+rootRouter.use("/service-offerings", serviceOfferingsPublicRoutes);
+rootRouter.use("/service-jobs", serviceJobsRoutes);
 
 // ─── Admin ───────────────────────────────────────────────────────────────────
 rootRouter.use("/admin", adminRoutes);

@@ -182,46 +182,74 @@ export function assertBusinessKind(value: unknown): BusinessKind {
   return value as BusinessKind;
 }
 
-export function assertGoodsBusinessKind(value: unknown): GoodsBusinessKind {
-  if (typeof value !== "string" || !(GOODS_BUSINESS_KINDS as readonly string[]).includes(value)) {
-    throw new AppError("نوع تأمین‌کننده کالا نامعتبر است.", 400);
-  }
-  return value as GoodsBusinessKind;
+export function isGoodsBusinessKind(value: unknown): value is GoodsBusinessKind {
+  return typeof value === "string" && (GOODS_BUSINESS_KINDS as readonly string[]).includes(value);
 }
 
-/** Goods child profile table — use for supply / supplier trust flows. */
+export function isServiceProviderKind(value: unknown): value is "SERVICE" {
+  return value === "SERVICE";
+}
+
+/**
+ * Goods suppliers only (PRODUCT / INPUTS / EQUIPMENT).
+ * SERVICE is a service-provider domain — no listings, price inquiries, or supply RFP.
+ */
+export function assertGoodsBusinessKind(value: unknown): GoodsBusinessKind {
+  if (isServiceProviderKind(value)) {
+    throw new AppError(
+      "خدمات‌دهنده کشاورزی تأمین‌کننده کالا نیست. از مسیر خدمات (offerings / service-jobs) استفاده کنید — نه listing یا استعلام قیمت.",
+      400,
+    );
+  }
+  if (!isGoodsBusinessKind(value)) {
+    throw new AppError("نوع تأمین‌کننده کالا نامعتبر است.", 400);
+  }
+  return value;
+}
+
+export function assertServiceProviderKind(value: unknown): "SERVICE" {
+  if (!isServiceProviderKind(value)) {
+    throw new AppError("این عملیات فقط برای خدمات‌دهنده کشاورزی است.", 400);
+  }
+  return "SERVICE";
+}
+
+/** Goods child profile table — supply / supplier trust only (never SERVICE). */
 export function childBusinessProfileTable(kind: GoodsBusinessKind): GoodsChildBusinessProfileTable {
-  if (kind === "PRODUCT") return productBusinessProfiles;
-  if (kind === "INPUTS") return inputsBusinessProfiles;
+  const goods = assertGoodsBusinessKind(kind);
+  if (goods === "PRODUCT") return productBusinessProfiles;
+  if (goods === "INPUTS") return inputsBusinessProfiles;
   return equipmentBusinessProfiles;
 }
 
-/** Any stack child profile including SERVICE providers. */
+/** Parent hub helper: goods child OR service-provider child. */
 export function childProfileTableForKind(kind: BusinessKind): ChildBusinessProfileTable {
-  if (kind === "SERVICE") return serviceBusinessProfiles;
+  if (isServiceProviderKind(kind)) return serviceBusinessProfiles;
   return childBusinessProfileTable(kind);
 }
 
-export function supplierListingsTableName(kind: GoodsBusinessKind): string {
-  return SUPPLIER_LISTING_TABLE_NAMES[kind];
+export function supplierListingsTableName(kind: GoodsBusinessKind | BusinessKind): string {
+  return SUPPLIER_LISTING_TABLE_NAMES[assertGoodsBusinessKind(kind)];
 }
 
-export function supplierListingStack(kind: GoodsBusinessKind): SupplierListingStack {
+export function supplierListingStack(kind: GoodsBusinessKind | BusinessKind): SupplierListingStack {
   const stack = supplyStack(kind);
   return { listings: stack.listings, media: stack.listingMedia };
 }
 
-export function supplyStack(kind: GoodsBusinessKind): SupplyStack {
-  return SUPPLY_STACKS[kind];
+/** Catalog / RFP stack — rejects SERVICE providers at runtime. */
+export function supplyStack(kind: GoodsBusinessKind | BusinessKind): SupplyStack {
+  return SUPPLY_STACKS[assertGoodsBusinessKind(kind)];
 }
 
-export function supplyStackQueryParam(kind: GoodsBusinessKind): SupplyStackQueryParam | undefined {
-  if (kind === "INPUTS") return "INPUTS";
-  if (kind === "EQUIPMENT") return "EQUIPMENT";
+export function supplyStackQueryParam(kind: GoodsBusinessKind | BusinessKind): SupplyStackQueryParam | undefined {
+  const goods = assertGoodsBusinessKind(kind);
+  if (goods === "INPUTS") return "INPUTS";
+  if (goods === "EQUIPMENT") return "EQUIPMENT";
   return undefined;
 }
 
-export function buildSupplyContractRef(kind: GoodsBusinessKind, bidId: number): string {
+export function buildSupplyContractRef(kind: GoodsBusinessKind | BusinessKind, bidId: number): string {
   const { contractRefCode } = supplyStack(kind);
   return `CT-${contractRefCode}-${bidId.toString(36).toUpperCase().padStart(6, "0")}`;
 }

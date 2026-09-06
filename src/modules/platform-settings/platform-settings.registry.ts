@@ -15,6 +15,7 @@ export const PLATFORM_SETTING_KEYS = [
   "search_suggestions",
   "user_video_upload",
   "supply_marketplace",
+  "service_marketplace",
 ] as const;
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number];
@@ -576,6 +577,19 @@ export const SupplyMarketplaceSettingsSchema = z.object({
 
 export type SupplyMarketplaceSettings = z.infer<typeof SupplyMarketplaceSettingsSchema>;
 
+export const ServiceMarketplaceSettingsSchema = z.object({
+  enabled: z.coerce.boolean().default(true),
+  liveMapEnabled: z.coerce.boolean().default(true),
+  presenceTtlSeconds: z.coerce.number().int().min(60).max(3600).default(600),
+  presenceMinIntervalSeconds: z.coerce.number().int().min(5).max(120).default(10),
+  openRequestsEnabled: z.coerce.boolean().default(true),
+  categoriesEnabled: z
+    .array(z.string().trim().min(1).max(40))
+    .default(["DRONE", "COMBINE", "TRACTOR_SERVICE", "FIELD_LABOR", "LAB", "CONSULTING", "TRANSPORT", "PACKING_MOBILE", "VET_CLINIC", "OTHER"]),
+});
+
+export type ServiceMarketplaceSettings = z.infer<typeof ServiceMarketplaceSettingsSchema>;
+
 export const DEFAULT_SEARCH_SUGGESTION_ITEMS: SearchSuggestionItem[] = [
   { id: "default-search-1", term: "اجاره زمین", sortOrder: 0, isActive: true },
   { id: "default-search-2", term: "تراکتور", sortOrder: 1, isActive: true },
@@ -598,6 +612,7 @@ export const PLATFORM_SETTING_SCHEMAS = {
   search_suggestions: SearchSuggestionsSettingsSchema,
   user_video_upload: UserVideoUploadSettingsSchema,
   supply_marketplace: SupplyMarketplaceSettingsSchema,
+  service_marketplace: ServiceMarketplaceSettingsSchema,
 } as const satisfies Record<PlatformSettingKey, z.ZodTypeAny>;
 
 export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
@@ -616,6 +631,7 @@ export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
   }),
   user_video_upload: UserVideoUploadSettingsSchema.parse({ enabled: false }),
   supply_marketplace: SupplyMarketplaceSettingsSchema.parse({}),
+  service_marketplace: ServiceMarketplaceSettingsSchema.parse({}),
 };
 
 export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
@@ -631,6 +647,7 @@ export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
   search_suggestions: "پیشنهادهای جستجو",
   user_video_upload: "بارگذاری ویدیو توسط کاربر",
   supply_marketplace: "بازار تأمین (درخواست، موج‌ها، سهمیه)",
+  service_marketplace: "بازار خدمات (نقشه زنده، حضور، درخواست)",
 };
 
 export const PUBLIC_PLATFORM_SETTING_KEYS: PlatformSettingKey[] = [

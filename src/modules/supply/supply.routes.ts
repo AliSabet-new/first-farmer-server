@@ -1,7 +1,7 @@
 import { Router } from "express";
 
 import { authMiddlewareInstance, validate } from "@/core";
-import type { BusinessKind } from "@/config/schema/enums";
+import type { GoodsBusinessKind } from "@/config/schema/enums";
 
 import {
   equipmentListingControllerInstance,
@@ -52,20 +52,25 @@ import {
   SupplyPromotionTierPurchaseSchema,
   SupplyRfpPackPurchaseSchema,
 } from "@modules/supply/supply-promotion.dto";
+import { assertGoodsBusinessKind } from "@modules/supply/supply-kind.utils";
 
-function listingController(kind: BusinessKind): SupplierListingController {
-  if (kind === "PRODUCT") return productListingControllerInstance;
-  if (kind === "INPUTS") return inputsListingControllerInstance;
+/** Goods supplier stacks only — SERVICE providers have offerings/jobs, not listings/inquiries. */
+function listingController(kind: GoodsBusinessKind): SupplierListingController {
+  const goods = assertGoodsBusinessKind(kind);
+  if (goods === "PRODUCT") return productListingControllerInstance;
+  if (goods === "INPUTS") return inputsListingControllerInstance;
   return equipmentListingControllerInstance;
 }
 
-function supplyController(kind: BusinessKind): SupplyRequestController {
-  if (kind === "PRODUCT") return productSupplyControllerInstance;
-  if (kind === "INPUTS") return inputsSupplyControllerInstance;
+function supplyController(kind: GoodsBusinessKind): SupplyRequestController {
+  const goods = assertGoodsBusinessKind(kind);
+  if (goods === "PRODUCT") return productSupplyControllerInstance;
+  if (goods === "INPUTS") return inputsSupplyControllerInstance;
   return equipmentSupplyControllerInstance;
 }
 
-export function createOwnerListingRoutes(kind: BusinessKind) {
+export function createOwnerListingRoutes(kind: GoodsBusinessKind) {
+  assertGoodsBusinessKind(kind);
   const router = Router();
   const controller = listingController(kind);
   const createSchema =
@@ -94,7 +99,8 @@ export function createOwnerListingRoutes(kind: BusinessKind) {
   return router;
 }
 
-export function createOwnerInboxRoutes(kind: BusinessKind) {
+export function createOwnerInboxRoutes(kind: GoodsBusinessKind) {
+  assertGoodsBusinessKind(kind);
   const router = Router();
   const controller = supplyController(kind);
   router.use(authMiddlewareInstance.authenticate);
@@ -102,7 +108,8 @@ export function createOwnerInboxRoutes(kind: BusinessKind) {
   return router;
 }
 
-export function createSupplyKindRoutes(kind: BusinessKind) {
+export function createSupplyKindRoutes(kind: GoodsBusinessKind) {
+  assertGoodsBusinessKind(kind);
   const router = Router();
   const controller = supplyController(kind);
   const listings = listingController(kind);
@@ -203,7 +210,8 @@ export function createSupplyKindRoutes(kind: BusinessKind) {
   return router;
 }
 
-export function createAdminSupplyRoutes(kind: BusinessKind) {
+export function createAdminSupplyRoutes(kind: GoodsBusinessKind) {
+  assertGoodsBusinessKind(kind);
   const router = Router();
   const controller = supplyController(kind);
   router.get("/requests", validate({ query: AdminSupplyRequestListQuerySchema }), controller.adminList);

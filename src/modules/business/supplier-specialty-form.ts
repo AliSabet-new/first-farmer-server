@@ -39,6 +39,8 @@ export const parseSupplierRoles = (
   value: unknown,
   kind?: BusinessKind,
 ): SupplierRole[] => {
+  if (kind === "SERVICE") return [];
+
   const allowed =
     kind === "EQUIPMENT"
       ? EQUIPMENT_ROLE_SET
@@ -745,6 +747,11 @@ export const buildSpecialtyFormBlueprint = (
   steps: SpecialtyStep[];
   submit: { method: string; pathHint: string; contentType: string };
 } => {
+  if (kind === "SERVICE") {
+    throw new Error(
+      "فرم تخصص تأمین‌کننده برای خدمات‌دهنده نیست. از specialty فرم SERVICE_PROVIDER استفاده کنید.",
+    );
+  }
   const roles = parseSupplierRoles(supplierRoles, kind);
   const effective = roles.length > 0 ? roles : (["OTHER"] as SupplierRole[]);
   const sharedFields =

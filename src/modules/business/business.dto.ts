@@ -10,6 +10,7 @@ import {
   EquipmentKindPayloadSchema,
   InputsKindPayloadSchema,
   ProductKindPayloadSchema,
+  ServiceKindPayloadSchema,
 } from "@modules/business/business-kind.registry";
 
 const emptyToNull = z.literal("").transform(() => null);
@@ -35,6 +36,7 @@ const kindPayloadField = z.preprocess((value) => coerceKindPayloadRaw(value), z.
 function validateKindPayload(kind: (typeof BUSINESS_KINDS)[number], kindPayload: unknown) {
   if (kind === "PRODUCT") return ProductKindPayloadSchema.safeParse(kindPayload);
   if (kind === "INPUTS") return InputsKindPayloadSchema.safeParse(kindPayload);
+  if (kind === "SERVICE") return ServiceKindPayloadSchema.safeParse(kindPayload);
   return EquipmentKindPayloadSchema.safeParse(kindPayload);
 }
 

@@ -28,6 +28,7 @@ import {
 } from "@modules/business/business-application-upload";
 import { createOwnerInboxRoutes, createOwnerListingRoutes } from "@modules/supply/supply.routes";
 import { LockCollateralBodySchema } from "@modules/supply/supply-contract.dto";
+import { meServiceRoutes } from "@modules/service-providers";
 
 const applicationRouter = Router();
 applicationRouter.use(authMiddlewareInstance.authenticate);
@@ -60,6 +61,7 @@ meRouter.use("/equipment/listings", createOwnerListingRoutes("EQUIPMENT"));
 meRouter.use("/product/requests", createOwnerInboxRoutes("PRODUCT"));
 meRouter.use("/inputs/requests", createOwnerInboxRoutes("INPUTS"));
 meRouter.use("/equipment/requests", createOwnerInboxRoutes("EQUIPMENT"));
+meRouter.use("/service", meServiceRoutes);
 meRouter.use(authMiddlewareInstance.authenticate);
 meRouter.post(
   "/product/collateral/lock",
@@ -88,6 +90,13 @@ meRouter.patch(
   hydrateBusinessProfileBody,
   validate({ body: PatchBusinessChildSchema }),
   businessControllerInstance.patchEquipmentChild,
+);
+meRouter.patch(
+  "/service",
+  businessProfileMediaUpload,
+  hydrateBusinessProfileBody,
+  validate({ body: PatchBusinessChildSchema }),
+  businessControllerInstance.patchServiceChild,
 );
 meRouter.get(
   "/:id/trust",

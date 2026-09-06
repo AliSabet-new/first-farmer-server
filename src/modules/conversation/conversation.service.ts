@@ -149,7 +149,7 @@ export class ConversationService {
     actorUserId: number,
     buyerUserId: number,
     ownerUserId: number,
-    contextType: "PRODUCT_SUPPLY" | "INPUTS_SUPPLY" | "EQUIPMENT_SUPPLY",
+    contextType: "PRODUCT_SUPPLY" | "INPUTS_SUPPLY" | "EQUIPMENT_SUPPLY" | "SERVICE_REQUEST",
     orderId: number,
     title: string,
   ) {
@@ -187,6 +187,23 @@ export class ConversationService {
     });
 
     return this.getMine(actorUserId, publicId);
+  }
+
+  async findOrCreateServiceConversation(
+    actorUserId: number,
+    requesterUserId: number,
+    providerUserId: number,
+    requestId: number,
+    title: string,
+  ) {
+    return this.findOrCreateSupplyConversation(
+      actorUserId,
+      requesterUserId,
+      providerUserId,
+      "SERVICE_REQUEST",
+      requestId,
+      title,
+    );
   }
 
   async findSupplyConversationPublicIds(
@@ -432,9 +449,13 @@ export class ConversationService {
       if (
         row.contextType === "PRODUCT_SUPPLY" ||
         row.contextType === "INPUTS_SUPPLY" ||
-        row.contextType === "EQUIPMENT_SUPPLY"
+        row.contextType === "EQUIPMENT_SUPPLY" ||
+        row.contextType === "SERVICE_REQUEST"
       ) {
-        map.set(`${row.contextType}:${row.contextId}`, { id: row.contextId, title: row.title ?? "سفارش تامین" });
+        map.set(`${row.contextType}:${row.contextId}`, {
+          id: row.contextId,
+          title: row.title ?? (row.contextType === "SERVICE_REQUEST" ? "کار خدمات" : "سفارش تامین"),
+        });
       }
     }
 
@@ -581,7 +602,7 @@ export class ConversationService {
   private async findExistingContext(
     userId: number,
     targetUserId: number,
-    contextType: "CLASSIFIED" | "OWNER_PRODUCT" | "PRODUCT_SUPPLY" | "INPUTS_SUPPLY" | "EQUIPMENT_SUPPLY",
+    contextType: "CLASSIFIED" | "OWNER_PRODUCT" | "PRODUCT_SUPPLY" | "INPUTS_SUPPLY" | "EQUIPMENT_SUPPLY" | "SERVICE_REQUEST",
     contextId: number,
     tx: DbOrTx = this.db.instance,
   ) {
@@ -647,6 +668,10 @@ export class ConversationService {
       contextType === "EQUIPMENT_SUPPLY"
     ) {
       return { id: contextId, title: "سفارش تامین" };
+    }
+
+    if (contextType === "SERVICE_REQUEST") {
+      return { id: contextId, title: "کار خدمات" };
     }
 
     return null;

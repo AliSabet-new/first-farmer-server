@@ -1,7 +1,7 @@
 import { FileHelpers, fileHelpers, IMAGE_SIZES } from "@/common";
 import { ApiResponse, catchAsync } from "@/core";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
-import type { BusinessKind } from "@/config/schema/enums";
+import type { GoodsBusinessKind } from "@/config/schema/enums";
 
 import { supplierListingServiceInstance, SupplierListingService } from "@modules/supply/supplier-listing.service";
 import type {
@@ -15,7 +15,7 @@ export class SupplierListingController {
   constructor(
     private readonly service: SupplierListingService,
     private readonly files: FileHelpers,
-    private readonly kind: BusinessKind,
+    private readonly kind: GoodsBusinessKind,
   ) {}
 
   listMine = catchAsync(async (req, res) => {

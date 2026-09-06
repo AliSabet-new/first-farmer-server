@@ -6,10 +6,11 @@ import {
   equipmentBusinessProfiles,
   inputsBusinessProfiles,
   productBusinessProfiles,
+  serviceBusinessProfiles,
   supplierTrustVerifications,
   users,
 } from "@/config";
-import { createError, createErrorWithMessage, Errors, parseJsonArray } from "@/common";
+import { createError, createErrorWithMessage, Errors, parseJsonArray, parseStringArray } from "@/common";
 import type { UploadedFileDetails } from "@/common/types/express";
 import { withDocumentUrls, toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -18,7 +19,7 @@ import { AdminUtils } from "@modules/admin/admin.utils";
 
 import type { BusinessKind } from "@/config/schema/enums";
 import { coalesceChildBusinessName } from "@modules/business/business-brand.utils";
-import { childBusinessProfileTable } from "@modules/supply/supply-kind.utils";
+import { assertGoodsBusinessKind, isServiceProviderKind } from "@modules/supply/supply-kind.utils";
 import {
   TRUST_LEVEL,
   TRUST_LEVEL_LABELS,
@@ -39,6 +40,11 @@ import {
   parseAndValidateSpecialtyProfile,
   parseSupplierRoles,
 } from "@modules/business/supplier-specialty-form";
+import {
+  buildServiceProviderSpecialtyForm,
+  buildServiceProviderSpecialtyPrefill,
+  parseServiceProviderSpecialtyProfile,
+} from "@modules/business/service-provider-specialty.utils";
 
 const SORT_MAP: Record<string, AnyColumn> = {
   createdAt: supplierTrustVerifications.createdAt,
@@ -73,8 +79,44 @@ export class SupplierTrustService {
     const featured = latestByKind("FEATURED");
     const level = (business.trustLevel ?? TRUST_LEVEL.BASE) as TrustLevel;
 
-    const child = await this.resolveChild(businessId, kind);
-    const supplierRoles = parseSupplierRoles(child?.roles, kind);
+    if (isServiceProviderKind(kind)) {
+      const serviceChild = await this.resolveServiceChild(businessId);
+      const existingProfile =
+        specialty?.payload && typeof specialty.payload === "object"
+          ? (specialty.payload as { specialtyProfile?: unknown }).specialtyProfile
+          : null;
+      return {
+        trustLevel: level,
+        trustLabel: TRUST_LEVEL_LABELS[level] ?? TRUST_LEVEL_LABELS[1],
+        trustScore: business.trustScore ?? null,
+        specialtyReviewStatus: specialty?.status ?? "NONE",
+        specialtyRejectReason:
+          specialty?.status === "REJECTED" || specialty?.status === "CHANGES_REQUESTED"
+            ? specialty.rejectReason ?? null
+            : null,
+        specialtyCompletedAt: specialty?.status === "APPROVED" ? specialty.reviewedAt ?? null : null,
+        domain: "SERVICE_PROVIDER" as const,
+        supplierRoles: [] as string[],
+        categories: parseStringArray(serviceChild?.categories),
+        specialtyForm: buildServiceProviderSpecialtyForm(serviceChild?.categories),
+        prefill: buildServiceProviderSpecialtyPrefill({
+          description: serviceChild?.description ?? null,
+          interestTags: serviceChild?.interestTags,
+          yearsOfExperience: serviceChild?.yearsOfExperience ?? null,
+          coverageNotes: serviceChild?.coverageNotes ?? null,
+          specialtyProfile: existingProfile,
+          categories: serviceChild?.categories,
+        }),
+        specialty,
+        identity: null,
+        featured,
+        nextStep: this.resolveNextStep(level, { specialty, featured }),
+      };
+    }
+
+    const goodsKind = kind ? assertGoodsBusinessKind(kind) : undefined;
+    const child = await this.resolveGoodsChild(businessId, goodsKind);
+    const supplierRoles = parseSupplierRoles(child?.roles, goodsKind);
     const existingProfile =
       specialty?.payload && typeof specialty.payload === "object"
         ? (specialty.payload as { specialtyProfile?: unknown }).specialtyProfile
@@ -98,8 +140,9 @@ export class SupplierTrustService {
         ? specialty.rejectReason ?? null
         : null,
       specialtyCompletedAt: specialty?.status === "APPROVED" ? specialty.reviewedAt ?? null : null,
+      domain: "GOODS_SUPPLIER" as const,
       supplierRoles,
-      specialtyForm: buildSpecialtyFormBlueprint(supplierRoles, kind),
+      specialtyForm: buildSpecialtyFormBlueprint(supplierRoles, goodsKind),
       prefill,
       specialty,
       identity: null,
@@ -135,18 +178,30 @@ export class SupplierTrustService {
       throw new AppError("حداقل یک مدرک الزامی است.", 400);
     }
 
-    const child = await this.resolveChild(businessId, kind);
-    const supplierRoles = parseSupplierRoles(child?.roles, kind);
-
-    let specialtyProfile;
-    try {
-      specialtyProfile = parseAndValidateSpecialtyProfile(
-        body.specialtyProfile ?? {},
-        supplierRoles,
-        kind,
-      );
-    } catch (err) {
-      throw new AppError(err instanceof Error ? err.message : "اطلاعات تخصصی نامعتبر است", 400);
+    let specialtyProfile: Record<string, unknown>;
+    if (isServiceProviderKind(kind)) {
+      const serviceChild = await this.resolveServiceChild(businessId);
+      if (!serviceChild) {
+        throw new AppError("پروفایل خدمات‌دهنده یافت نشد.", 404);
+      }
+      try {
+        specialtyProfile = parseServiceProviderSpecialtyProfile(body.specialtyProfile ?? {});
+      } catch (err) {
+        throw new AppError(err instanceof Error ? err.message : "اطلاعات تخصصی نامعتبر است", 400);
+      }
+    } else {
+      const goodsKind = kind ? assertGoodsBusinessKind(kind) : undefined;
+      const child = await this.resolveGoodsChild(businessId, goodsKind);
+      const supplierRoles = parseSupplierRoles(child?.roles, goodsKind);
+      try {
+        specialtyProfile = parseAndValidateSpecialtyProfile(
+          body.specialtyProfile ?? {},
+          supplierRoles,
+          goodsKind,
+        ) as Record<string, unknown>;
+      } catch (err) {
+        throw new AppError(err instanceof Error ? err.message : "اطلاعات تخصصی نامعتبر است", 400);
+      }
     }
 
     const docEntries = toDocEntries(documents, body.documentKinds);
@@ -158,6 +213,8 @@ export class SupplierTrustService {
         referralCode: body.referralCode ?? null,
       },
       note: body.note ?? null,
+      stackKind: kind ?? null,
+      domain: isServiceProviderKind(kind) ? "SERVICE_PROVIDER" : "GOODS_SUPPLIER",
     };
 
     const [inserted] = await this.db.instance
@@ -225,6 +282,7 @@ export class SupplierTrustService {
             like(productBusinessProfiles.name, `%${search}%`),
             like(inputsBusinessProfiles.name, `%${search}%`),
             like(equipmentBusinessProfiles.name, `%${search}%`),
+            like(serviceBusinessProfiles.name, `%${search}%`),
             like(users.phone, `%${search}%`),
             like(users.firstName, `%${search}%`),
             like(users.lastName, `%${search}%`),
@@ -261,6 +319,7 @@ export class SupplierTrustService {
           equipmentBusinessProfiles,
           eq(equipmentBusinessProfiles.businessId, businessProfiles.id),
         )
+        .leftJoin(serviceBusinessProfiles, eq(serviceBusinessProfiles.businessId, businessProfiles.id))
         .leftJoin(users, eq(supplierTrustVerifications.userId, users.id))
         .where(where)
         .orderBy(orderBy)
@@ -276,6 +335,7 @@ export class SupplierTrustService {
           equipmentBusinessProfiles,
           eq(equipmentBusinessProfiles.businessId, businessProfiles.id),
         )
+        .leftJoin(serviceBusinessProfiles, eq(serviceBusinessProfiles.businessId, businessProfiles.id))
         .leftJoin(users, eq(supplierTrustVerifications.userId, users.id))
         .where(where),
     ]);
@@ -327,7 +387,7 @@ export class SupplierTrustService {
       void notificationServiceInstance.createForUser(current.userId, {
         type: "BUSINESS_APPLICATION",
         title: "ارتقای اعتبار تأیید شد",
-        message: `پروفایل تأمین‌کننده «${current.businessName ?? ""}» اکنون «${label}» است.`,
+        message: `پروفایل «${current.businessName ?? ""}» اکنون «${label}» است.`,
         actionUrl: `/profile/business`,
       });
 
@@ -384,7 +444,8 @@ export class SupplierTrustService {
     const previousLevel = (business.trustLevel ?? TRUST_LEVEL.BASE) as TrustLevel;
     const nextLabel = TRUST_LEVEL_LABELS[data.trustLevel as TrustLevel];
     if (previousLevel !== data.trustLevel) {
-      const brandChild = await this.resolveChild(businessId);
+      const brandChild =
+        (await this.resolveGoodsChild(businessId)) ?? (await this.resolveServiceChild(businessId));
       const businessName = brandChild?.name?.trim() || "کسب‌وکار";
       const upgraded = data.trustLevel > previousLevel;
       void notificationServiceInstance.createForUser(business.ownerUserId, {
@@ -473,16 +534,24 @@ export class SupplierTrustService {
     return business;
   }
 
-  private async resolveChild(businessId: number, kind?: BusinessKind) {
-    const equipmentTable = childBusinessProfileTable("EQUIPMENT");
+  private async resolveServiceChild(businessId: number) {
+    const [row] = await this.db.instance
+      .select()
+      .from(serviceBusinessProfiles)
+      .where(eq(serviceBusinessProfiles.businessId, businessId))
+      .limit(1);
+    return row ?? null;
+  }
 
+  private async resolveGoodsChild(businessId: number, kind?: BusinessKind) {
     if (kind) {
+      const goodsKind = assertGoodsBusinessKind(kind);
       const table =
-        kind === "PRODUCT"
+        goodsKind === "PRODUCT"
           ? productBusinessProfiles
-          : kind === "INPUTS"
+          : goodsKind === "INPUTS"
             ? inputsBusinessProfiles
-            : equipmentTable;
+            : equipmentBusinessProfiles;
       const [row] = await this.db.instance.select().from(table).where(eq(table.businessId, businessId)).limit(1);
       return row ?? null;
     }
@@ -498,10 +567,20 @@ export class SupplierTrustService {
         .from(inputsBusinessProfiles)
         .where(eq(inputsBusinessProfiles.businessId, businessId))
         .limit(1),
-      this.db.instance.select().from(equipmentTable).where(eq(equipmentTable.businessId, businessId)).limit(1),
+      this.db.instance
+        .select()
+        .from(equipmentBusinessProfiles)
+        .where(eq(equipmentBusinessProfiles.businessId, businessId))
+        .limit(1),
     ]);
 
     return productChild ?? inputsChild ?? equipmentChild ?? null;
+  }
+
+  /** @deprecated Prefer resolveGoodsChild / resolveServiceChild */
+  private async resolveChild(businessId: number, kind?: BusinessKind) {
+    if (isServiceProviderKind(kind)) return null;
+    return this.resolveGoodsChild(businessId, kind);
   }
 
   private async findById(id: number, _withBusinessName = false) {
@@ -523,6 +602,7 @@ export class SupplierTrustService {
         equipmentBusinessProfiles,
         eq(equipmentBusinessProfiles.businessId, businessProfiles.id),
       )
+      .leftJoin(serviceBusinessProfiles, eq(serviceBusinessProfiles.businessId, businessProfiles.id))
       .leftJoin(users, eq(supplierTrustVerifications.userId, users.id))
       .where(eq(supplierTrustVerifications.id, id))
       .limit(1);

@@ -244,9 +244,15 @@ export const VIDEO_ENTITY_TYPES = [
 
 export const BUSINESS_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT", "SERVICE"] as const;
 export type BusinessKind = (typeof BUSINESS_KINDS)[number];
-/** Catalog / RFP stacks only — excludes SERVICE (farm work domain). */
+/**
+ * Goods suppliers (catalog / listings / price inquiries / RFP).
+ * Does NOT include SERVICE — that is a service-provider domain (offerings + jobs).
+ */
 export const GOODS_BUSINESS_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT"] as const;
 export type GoodsBusinessKind = (typeof GOODS_BUSINESS_KINDS)[number];
+/** Alias clarity: farming service providers are not goods suppliers. */
+export const SERVICE_PROVIDER_KIND = "SERVICE" as const;
+export type ServiceProviderKind = typeof SERVICE_PROVIDER_KIND;
 export const BUSINESS_APPLICATION_STATUSES = ["DRAFT", "PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
 export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
 export const BUSINESS_CHILD_STATUSES = ["ACTIVE", "INACTIVE"] as const;

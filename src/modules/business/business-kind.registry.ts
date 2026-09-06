@@ -11,9 +11,11 @@ import {
   PRODUCT_SUPPLIER_PAYMENT_TERMS,
   PRODUCT_SUPPLIER_ROLES,
   PRODUCT_SUPPLIER_TRANSACTION_TYPES,
+  SERVICE_CATEGORIES,
 } from "@/config/schema/enums";
 import type { BusinessKind } from "@/config/schema/enums";
 import { parseSupplierRoles } from "@modules/business/supplier-specialty-form";
+import { formBoolean } from "@/common/utils/form-boolean";
 
 const coverageFields = {
   coverageProvinceIds: z.array(z.coerce.number().int().positive()).max(50).default([]),
@@ -70,10 +72,29 @@ export const EquipmentKindPayloadSchema = z.object({
   ...coverageFields,
 });
 
+/** Farming SERVICE PROVIDERS — categories, not goods-supplier roles. No listings / inquiries. */
+export const ServiceKindPayloadSchema = z.object({
+  schemaVersion: z.literal(1).default(1),
+  categories: z
+    .array(z.enum(SERVICE_CATEGORIES))
+    .min(1, "حداقل یک دسته خدمات انتخاب کنید")
+    .max(10),
+  coverageProvinceIds: z.array(z.coerce.number().int().positive()).max(50).default([]),
+  coverageNationwide: z.boolean().default(false),
+  coverageNotes: z.string().trim().max(2000).optional().nullable(),
+  defaultServiceRadiusKm: z.coerce.number().int().min(1).max(500).optional().nullable(),
+  presenceSharingEnabled: formBoolean.default(false),
+  yearsOfExperience: z.coerce.number().int().min(0).max(80).optional().nullable(),
+  interestTags: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
+  specialtyPayload: z.record(z.string(), z.unknown()).default({}),
+});
+
 export type ProductKindPayload = z.infer<typeof ProductKindPayloadSchema>;
 export type InputsKindPayload = z.infer<typeof InputsKindPayloadSchema>;
 export type EquipmentKindPayload = z.infer<typeof EquipmentKindPayloadSchema>;
-export type KindPayload = ProductKindPayload | InputsKindPayload | EquipmentKindPayload;
+export type ServiceKindPayload = z.infer<typeof ServiceKindPayloadSchema>;
+export type KindPayload = ProductKindPayload | InputsKindPayload | EquipmentKindPayload | ServiceKindPayload;
+export type GoodsKindPayload = ProductKindPayload | InputsKindPayload | EquipmentKindPayload;
 
 /** Multer FormData and some MySQL JSON reads leave kindPayload as a JSON string. */
 export function coerceKindPayloadRaw(raw: unknown): unknown {
@@ -95,5 +116,10 @@ export function parseKindPayload(kind: BusinessKind, raw: unknown): KindPayload 
   const value = coerceKindPayloadRaw(raw);
   if (kind === "PRODUCT") return ProductKindPayloadSchema.parse(value);
   if (kind === "INPUTS") return InputsKindPayloadSchema.parse(value);
+  if (kind === "SERVICE") return ServiceKindPayloadSchema.parse(value);
   return EquipmentKindPayloadSchema.parse(value);
+}
+
+export function isServiceKindPayload(payload: KindPayload): payload is ServiceKindPayload {
+  return "categories" in payload && !("roles" in payload);
 }

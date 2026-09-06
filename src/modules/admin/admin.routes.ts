@@ -24,6 +24,7 @@ import { adminInputsSupplyRoutes } from "@modules/inputs-supply/inputs-supply.ro
 import { adminEquipmentSupplyRoutes } from "@modules/equipment-supply/equipment-supply.routes";
 import { adminSupplierTrustRoutes } from "@modules/admin/supplier-trust";
 import { adminCrmRoutes } from "@modules/admin/crm";
+import { adminServiceRoutes } from "@modules/service-providers";
 
 const router = Router();
 
@@ -51,6 +52,7 @@ router.use("/businesses", adminBusinessRoutes);
 router.use("/product-supply", adminProductSupplyRoutes);
 router.use("/inputs-supply", adminInputsSupplyRoutes);
 router.use("/equipment-supply", adminEquipmentSupplyRoutes);
+router.use("/service-providers", adminServiceRoutes);
 router.use("/supplier-trust-verifications", adminSupplierTrustRoutes);
 
 export { router as adminRoutes };

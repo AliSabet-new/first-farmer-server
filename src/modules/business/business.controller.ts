@@ -86,6 +86,11 @@ export class BusinessController {
     res.json(ApiResponse.success(data));
   });
 
+  patchServiceChild = catchAsync<PatchBusinessChildSchemaType>(async (req, res) => {
+    const data = await this.service.patchChild(req.userId!, "SERVICE", req.body);
+    res.json(ApiResponse.success(data));
+  });
+
   getTrustSummary = catchAsync(async (req, res) => {
     const query = req.query as { kind?: BusinessKind };
     const data = await this.trustService.getMineSummary(req.userId!, Number(req.params.id), query.kind);
