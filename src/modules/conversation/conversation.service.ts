@@ -207,7 +207,11 @@ export class ConversationService {
   }
 
   async findSupplyConversationPublicIds(
-    contextType: "PRODUCT_SUPPLY" | "INPUTS_SUPPLY" | "EQUIPMENT_SUPPLY",
+    contextType:
+      | "PRODUCT_SUPPLY"
+      | "INPUTS_SUPPLY"
+      | "EQUIPMENT_SUPPLY"
+      | "SERVICE_REQUEST",
     orderIds: number[],
   ) {
     const map = new Map<number, string>();

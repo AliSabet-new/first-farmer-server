@@ -554,6 +554,34 @@
       "when": 1788680000000,
       "tag": "0078_service_providers_platform",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "5",
+      "when": 1788681000000,
+      "tag": "0079_service_bp_presence_sharing",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "5",
+      "when": 1788682000000,
+      "tag": "0080_service_bp_align_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "5",
+      "when": 1788683000000,
+      "tag": "0081_service_offerings_presence_align",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "5",
+      "when": 1788684000000,
+      "tag": "0082_service_jobs_tables_align",
+      "breakpoints": true
     }
   ]
 }

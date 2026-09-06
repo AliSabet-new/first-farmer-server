@@ -269,7 +269,21 @@ export class ServiceRequestService {
     if (!isRequester && !isProvider) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
     const quotes = await this.listQuotes(id);
-    return { ...(await this.serializeRequest(row)), quotes };
+    const base = await this.serializeRequest(row);
+    let conversationPublicId: string | null = null;
+    if (["ACCEPTED", "IN_PROGRESS", "COMPLETED"].includes(row.status)) {
+      try {
+        const map =
+          await conversationServiceInstance.findSupplyConversationPublicIds(
+            "SERVICE_REQUEST",
+            [id],
+          );
+        conversationPublicId = map.get(id) ?? null;
+      } catch {
+        conversationPublicId = null;
+      }
+    }
+    return { ...base, quotes, conversationPublicId };
   }
 
   async createQuote(userId: number, requestId: number, data: CreateServiceQuoteSchemaType, mediaPaths: string[]) {
@@ -340,7 +354,7 @@ export class ServiceRequestService {
       type: "SERVICE_QUOTE",
       title: "پیشنهاد جدید برای درخواست خدمات",
       message: `${child.name}: پیشنهاد قیمت ثبت شد.`,
-      actionUrl: `/profile/service-requests/${request.publicId}`,
+      actionUrl: `/services/jobs/${requestId}`,
       metadata: { requestId, quoteId: inserted.id },
     });
 
@@ -453,7 +467,7 @@ export class ServiceRequestService {
         type: "SERVICE_JOB",
         title: "پیشنهاد خدمات شما پذیرفته شد",
         message: `درخواست «${request.title}» پذیرفته شد.`,
-        actionUrl: `/profile/business?stack=SERVICE&tab=requests`,
+        actionUrl: `/services/jobs/${requestId}`,
         metadata: { requestId, quoteId },
       });
 
@@ -547,7 +561,7 @@ export class ServiceRequestService {
         type: "SERVICE_JOB",
         title: "وضعیت کار خدمات به‌روز شد",
         message: `درخواست «${request.title}» → ${to}`,
-        actionUrl: `/profile/service-requests/${request.publicId}`,
+        actionUrl: `/services/jobs/${requestId}`,
         metadata: { requestId, status: to },
       });
     }
@@ -621,7 +635,7 @@ export class ServiceRequestService {
           type: "SERVICE_REQUEST",
           title: "درخواست مستقیم خدمات",
           message: request.title,
-          actionUrl: `/profile/business?stack=SERVICE&tab=requests`,
+          actionUrl: `/services/jobs/${requestId}`,
           metadata: { requestId },
         });
       }
@@ -671,7 +685,7 @@ export class ServiceRequestService {
           type: "SERVICE_REQUEST",
           title: "درخواست جدید خدمات در محدوده شما",
           message: request.title,
-          actionUrl: `/profile/business?stack=SERVICE&tab=requests`,
+          actionUrl: `/services/jobs?tab=incoming`,
           metadata: { requestId },
         }),
       ),
