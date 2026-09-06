@@ -91,6 +91,7 @@ import {
   SUPPLY_PENALTY_BENEFICIARIES,
   SUPPLY_RFP_CREDIT_REASONS,
   SUPPLY_DELIVERY_MODES,
+  SUPPLY_DELIVERY_KINDS,
   SUPPLY_PRICE_PREFERENCES,
   INPUTS_ACTIVITY_CATEGORIES,
   INPUTS_ORIGIN_TYPES,
@@ -2076,6 +2077,7 @@ export const equipmentSupplyBids = mysqlTable(
     message: text("message"),
     availableQty: decimal("available_qty", { precision: 15, scale: 2 }),
     deliveryDays: int("delivery_days", { unsigned: true }),
+    deliveryKind: mysqlEnum("delivery_kind", SUPPLY_DELIVERY_KINDS).notNull().default("NEGOTIABLE"),
     listingId: bigint("listing_id", { mode: "number", unsigned: true }).references(() => equipmentSupplierListings.id, {
       onDelete: "set null",
       onUpdate: "cascade",
@@ -2240,6 +2242,7 @@ export const productSupplyBids = mysqlTable(
     message: text("message"),
     availableQty: decimal("available_qty", { precision: 15, scale: 2 }),
     deliveryDays: int("delivery_days", { unsigned: true }),
+    deliveryKind: mysqlEnum("delivery_kind", SUPPLY_DELIVERY_KINDS).notNull().default("NEGOTIABLE"),
     listingId: bigint("listing_id", { mode: "number", unsigned: true }).references(() => productSupplierListings.id, {
       onDelete: "set null",
       onUpdate: "cascade",
@@ -2399,6 +2402,7 @@ export const inputsSupplyBids = mysqlTable(
     message: text("message"),
     availableQty: decimal("available_qty", { precision: 15, scale: 2 }),
     deliveryDays: int("delivery_days", { unsigned: true }),
+    deliveryKind: mysqlEnum("delivery_kind", SUPPLY_DELIVERY_KINDS).notNull().default("NEGOTIABLE"),
     listingId: bigint("listing_id", { mode: "number", unsigned: true }).references(() => inputsSupplierListings.id, {
       onDelete: "set null",
       onUpdate: "cascade",

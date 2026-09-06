@@ -5,7 +5,12 @@ import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { UploadedFileDetails } from "@/common/types/express";
 import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
-import { BUSINESS_KINDS, type BusinessKind } from "@/config/schema/enums";
+import {
+  BUSINESS_KINDS,
+  SUPPLY_DELIVERY_KIND_LABELS,
+  type BusinessKind,
+  type SupplyDeliveryKind,
+} from "@/config/schema/enums";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
@@ -97,10 +102,7 @@ export class SupplyRequestService {
       assertNotSelfDeal(userId, parent.ownerUserId);
     }
 
-    if (data.cityId != null) {
-      const city = await locationServiceInstance.resolveCity(this.db.instance, data.cityId);
-      if (!city) throw new AppError("شهر انتخاب‌شده معتبر نیست.", 400);
-    }
+    const city = await this.requireDeliveryCity(data.cityId);
 
     const deadlineAt = resolveRequestDeadline(data.deadlineAt ?? null);
     const isOpen = data.visibility === "OPEN";
@@ -125,7 +127,8 @@ export class SupplyRequestService {
         referenceImagePath: toStoredPublicPath(referenceImage?.path ?? referenceImage?.url) ?? null,
         quantity: data.quantity != null ? toDecimalString(data.quantity) : null,
         unit,
-        cityId: data.cityId ?? null,
+        provinceId: city.provinceId,
+        cityId: city.cityId,
         deliveryMode: data.deliveryMode,
         pricePreference: data.pricePreference,
         budgetPrice: data.budgetPrice != null ? toDecimalString(data.budgetPrice) : null,
@@ -156,10 +159,7 @@ export class SupplyRequestService {
     const { parent } = await businessServiceInstance.requireActiveChild(kind, listing.businessId);
     assertNotSelfDeal(userId, parent.ownerUserId);
 
-    if (data.cityId != null) {
-      const city = await locationServiceInstance.resolveCity(this.db.instance, data.cityId);
-      if (!city) throw new AppError("شهر انتخاب‌شده معتبر نیست.", 400);
-    }
+    const city = await this.requireDeliveryCity(data.cityId);
 
     const deadlineAt = resolveRequestDeadline();
     const [inserted] = await this.db.instance
@@ -175,7 +175,8 @@ export class SupplyRequestService {
         referenceImagePath: toStoredPublicPath(referenceImage?.path ?? referenceImage?.url) ?? null,
         quantity: toDecimalString(data.quantity),
         unit: listing.priceUnit ?? listing.unit,
-        cityId: data.cityId ?? null,
+        provinceId: city.provinceId,
+        cityId: city.cityId,
         deliveryMode: "FLEXIBLE",
         pricePreference: "AWAITING_SUPPLIER",
         deadlineAt,
@@ -685,6 +686,7 @@ export class SupplyRequestService {
           message: data.message ?? null,
           availableQty: data.availableQty != null ? toDecimalString(data.availableQty) : null,
           deliveryDays: data.deliveryDays ?? null,
+          deliveryKind: data.deliveryKind,
           listingId: data.listingId ?? null,
           depositAmount,
         })
@@ -734,6 +736,7 @@ export class SupplyRequestService {
           message: data.message ?? null,
           availableQty: data.availableQty != null ? toDecimalString(data.availableQty) : null,
           deliveryDays: data.deliveryDays ?? null,
+          deliveryKind: data.deliveryKind,
           listingId: data.listingId ?? null,
           depositAmount,
           status: "PENDING",
@@ -829,6 +832,7 @@ export class SupplyRequestService {
       message: data.message,
       availableQty: data.availableQty !== undefined ? toDecimalString(data.availableQty) : undefined,
       deliveryDays: data.deliveryDays,
+      deliveryKind: data.deliveryKind,
       listingId: data.listingId,
       depositAmount:
         data.depositAmount !== undefined
@@ -1628,6 +1632,7 @@ export class SupplyRequestService {
         referenceImagePath: row.referenceImagePath ?? null,
         cityName: city?.name ?? null,
         provinceName: city?.provinceName ?? null,
+        locationLabel: city ? `${city.name}${city.provinceName ? ` - ${city.provinceName}` : ""}` : null,
         supplierProductId: row.listingId ?? null,
         supplierProduct: listing
           ? {
@@ -1648,7 +1653,10 @@ export class SupplyRequestService {
     });
   }
 
-  private async enrichBids<T extends { id: number; businessId: number }>(kind: BusinessKind, bids: T[]) {
+  private async enrichBids<T extends { id: number; businessId: number; deliveryKind?: string | null }>(
+    kind: BusinessKind,
+    bids: T[],
+  ) {
     if (bids.length === 0) return [];
     const t = tables(kind);
     const child = childBusinessProfileTable(kind);
@@ -1688,10 +1696,15 @@ export class SupplyRequestService {
     return bids.map((bid) => {
       const business = byId.get(bid.businessId);
       const media = mediaByBid.get(bid.id) ?? [];
+      const deliveryKind = bid.deliveryKind ?? null;
       return {
         ...bid,
         media,
         imagePaths: media.map((item) => item.filePath),
+        deliveryKindLabel:
+          deliveryKind && deliveryKind in SUPPLY_DELIVERY_KIND_LABELS
+            ? SUPPLY_DELIVERY_KIND_LABELS[deliveryKind as SupplyDeliveryKind]
+            : null,
         business: business
           ? { id: business.id, name: business.name?.trim() || "کسب‌وکار", slug: business.slug }
           : null,
@@ -1878,6 +1891,12 @@ export class SupplyRequestService {
       .innerJoin(child, eq(child.businessId, businessProfiles.id))
       .where(and(eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt), eq(child.status, "ACTIVE")));
     return [...new Set(rows.map((r) => r.ownerUserId))];
+  }
+
+  private async requireDeliveryCity(cityId: number) {
+    const city = await locationServiceInstance.resolveCity(this.db.instance, cityId);
+    if (!city) throw new AppError("محل تحویل انتخاب‌شده معتبر نیست.", 400);
+    return city;
   }
 
   private async loadCityProvinceMap(cityIds: number[]) {

@@ -582,6 +582,13 @@
       "when": 1788684000000,
       "tag": "0082_service_jobs_tables_align",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "5",
+      "when": 1788685000000,
+      "tag": "0083_supply_delivery_location_kind",
+      "breakpoints": true
     }
   ]
 }

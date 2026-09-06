@@ -2,12 +2,18 @@ import { z } from "zod";
 
 import {
   PRICE_UNITS,
+  SUPPLY_DELIVERY_KINDS,
   SUPPLY_DELIVERY_MODES,
   SUPPLY_PRICE_PREFERENCES,
   SUPPLY_REQUEST_STATUSES,
   SUPPLY_VISIBILITIES,
 } from "@/config/schema/enums";
 import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
+
+const requiredCityId = z.coerce
+  .number({ error: "انتخاب محل تحویل الزامی است" })
+  .int("انتخاب محل تحویل الزامی است")
+  .positive("انتخاب محل تحویل الزامی است");
 
 export const CreateSupplyRequestSchema = z.object({
   visibility: z.enum(SUPPLY_VISIBILITIES).default("OPEN"),
@@ -18,7 +24,7 @@ export const CreateSupplyRequestSchema = z.object({
   description: z.string().trim().max(5000).optional().nullable(),
   quantity: z.coerce.number().positive().optional(),
   unit: z.enum(PRICE_UNITS).optional(),
-  cityId: z.coerce.number().int().positive().optional(),
+  cityId: requiredCityId,
   deliveryMode: z.enum(SUPPLY_DELIVERY_MODES).default("FLEXIBLE"),
   pricePreference: z.enum(SUPPLY_PRICE_PREFERENCES).default("AWAITING_SUPPLIER"),
   budgetPrice: z.coerce.number().nonnegative().optional().nullable(),
@@ -53,7 +59,7 @@ export const CreatePriceInquirySchema = z.object({
   listingId: z.coerce.number().int().positive(),
   quantity: z.coerce.number().positive(),
   message: z.string().trim().max(2000).optional(),
-  cityId: z.coerce.number().int().positive().optional(),
+  cityId: requiredCityId,
 });
 export type CreatePriceInquirySchemaType = z.infer<typeof CreatePriceInquirySchema>;
 
@@ -63,6 +69,7 @@ export const CreateSupplyBidSchema = z.object({
   message: z.string().trim().max(2000).optional().nullable(),
   availableQty: z.coerce.number().positive().optional().nullable(),
   deliveryDays: z.coerce.number().int().min(0).max(365).optional().nullable(),
+  deliveryKind: z.enum(SUPPLY_DELIVERY_KINDS, { error: "نوع تحویل را انتخاب کنید" }),
   listingId: z.coerce.number().int().positive().optional().nullable(),
   depositAmount: z.coerce.number().nonnegative().optional().nullable(),
 });

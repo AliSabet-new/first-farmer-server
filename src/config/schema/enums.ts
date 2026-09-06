@@ -462,6 +462,26 @@ export type SupplyPenaltyBeneficiary = (typeof SUPPLY_PENALTY_BENEFICIARIES)[num
 export const SUPPLY_RFP_CREDIT_REASONS = ["PACK_PURCHASE", "FREE_QUOTA", "VIEW_CONSUME", "ADMIN", "REFUND"] as const;
 export type SupplyRfpCreditReason = (typeof SUPPLY_RFP_CREDIT_REASONS)[number];
 export const SUPPLY_DELIVERY_MODES = ["FLEXIBLE", "URGENT", "WITHIN_WEEK", "WITHIN_MONTH", "EXACT_DATE"] as const;
+/** How the supplier will fulfill the goods (bid-side). Distinct from SUPPLY_DELIVERY_MODES (buyer timing). */
+export const SUPPLY_DELIVERY_KINDS = [
+  "SELLER_DELIVERS",
+  "BUYER_PICKUP",
+  "FREIGHT",
+  "TERMINAL",
+  "WAREHOUSE",
+  "COURIER",
+  "NEGOTIABLE",
+] as const;
+export type SupplyDeliveryKind = (typeof SUPPLY_DELIVERY_KINDS)[number];
+export const SUPPLY_DELIVERY_KIND_LABELS: Record<SupplyDeliveryKind, string> = {
+  SELLER_DELIVERS: "تحویل در محل خریدار",
+  BUYER_PICKUP: "بارگیری از محل تأمین‌کننده",
+  FREIGHT: "ارسال با باربری",
+  TERMINAL: "تحویل در پایانه / میدان",
+  WAREHOUSE: "تحویل در انبار / کارخانه / سردخانه",
+  COURIER: "پست / تیپاکس / پیک",
+  NEGOTIABLE: "توافقی",
+};
 export const SUPPLY_PRICE_PREFERENCES = ["HAS_PRICE", "NEGOTIABLE", "AWAITING_SUPPLIER"] as const;
 
 /**
