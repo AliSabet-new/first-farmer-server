@@ -254,6 +254,11 @@ export class BusinessController {
     res.json(ApiResponse.success(data));
   });
 
+  adminUpdate = catchAsync<UpdateBusinessApplicationSchemaType>(async (req, res) => {
+    const data = await this.service.adminUpdateApplication(Number(req.params.id), req.body);
+    res.json(ApiResponse.success(data, "درخواست به‌روزرسانی شد"));
+  });
+
   adminReview = catchAsync<AdminReviewApplicationSchemaType>(async (req, res) => {
     const data = await this.service.adminReviewApplication(req.userId!, Number(req.params.id), req.body);
     res.json(ApiResponse.success(data, "بررسی انجام شد"));

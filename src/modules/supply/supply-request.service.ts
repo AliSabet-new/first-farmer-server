@@ -1,12 +1,13 @@
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/mysql-core";
 
-import { businessProfiles, cities, provinces } from "@/config";
+import { businessProfiles, cities, provinces, users } from "@/config";
 import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { UploadedFileDetails } from "@/common/types/express";
 import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import {
-  BUSINESS_KINDS,
+  GOODS_BUSINESS_KINDS,
   SUPPLY_DELIVERY_KIND_LABELS,
   type BusinessKind,
   type SupplyDeliveryKind,
@@ -315,11 +316,12 @@ export class SupplyRequestService {
     const total = actionable.length;
     const paged = actionable.slice(page * limit, page * limit + limit);
     const enriched = await this.enrichRequestRows(kind, paged);
+    const withMyBids = await this.withMyPendingBidFlags(kind, parent.id, enriched);
 
     const quota = await supplyRfpCreditsServiceInstance.getQuotaSummary(supplier.businessId, supplier.trustLevel, settings);
 
     return {
-      data: enriched.map((row) => ({ ...row, supplierUnread: row.ownerUnread })),
+      data: withMyBids.map((row) => ({ ...row, supplierUnread: row.ownerUnread })),
       pagination: buildPagePagination(page, limit, total),
       quota,
     };
@@ -845,7 +847,9 @@ export class SupplyRequestService {
       await this.db.instance.update(t.bids).set(payload).where(eq(t.bids.id, bidId));
     }
     const [updated] = await this.db.instance.select().from(t.bids).where(eq(t.bids.id, bidId)).limit(1);
-    return updated;
+    if (!updated) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    const [enriched] = await this.enrichBids(kind, [updated]);
+    return enriched ?? updated;
   }
 
   async withdrawBid(userId: number, kind: BusinessKind, bidId: number) {
@@ -1209,6 +1213,8 @@ export class SupplyRequestService {
   async listMyOrders(userId: number, kind: BusinessKind, query: SupplyOrdersMineQuerySchemaType) {
     const t = tables(kind);
     const child = childBusinessProfileTable(kind);
+    const requesterUsers = alias(users, "order_requester_users");
+    const ownerUsers = alias(users, "order_owner_users");
     const { page, limit, role } = query;
 
     let where;
@@ -1248,11 +1254,17 @@ export class SupplyRequestService {
           businessName: child.name,
           businessSlug: businessProfiles.slug,
           businessContactPhone: businessProfiles.contactPhone,
+          requesterPhone: requesterUsers.phone,
+          requesterFirstName: requesterUsers.firstName,
+          requesterLastName: requesterUsers.lastName,
+          ownerPhone: ownerUsers.phone,
         })
         .from(t.orders)
         .innerJoin(t.requests, eq(t.requests.id, t.orders.requestId))
         .innerJoin(businessProfiles, eq(businessProfiles.id, t.orders.businessId))
         .leftJoin(child, eq(child.businessId, businessProfiles.id))
+        .innerJoin(requesterUsers, eq(requesterUsers.id, t.orders.requesterUserId))
+        .leftJoin(ownerUsers, eq(ownerUsers.id, businessProfiles.ownerUserId))
         .where(where)
         .orderBy(desc(t.orders.createdAt))
         .limit(limit)
@@ -1266,38 +1278,54 @@ export class SupplyRequestService {
     );
 
     return {
-      data: rows.map((row) => ({
-        id: row.id,
-        contractRef: row.contractRef,
-        conversationPublicId: conversationByOrderId.get(row.id) ?? null,
-        requestId: row.requestId,
-        bidId: row.bidId,
-        proposalId: row.bidId,
-        businessId: row.businessId,
-        requesterUserId: row.requesterUserId,
-        agreedPrice: row.agreedPrice,
-        quantity: row.quantity,
-        unit: row.unit,
-        mode: row.mode,
-        status: row.status,
-        depositAmount: row.depositAmount,
-        contractTotal: row.contractTotal,
-        finalDueAmount: row.finalDueAmount,
-        platformFeeAmount: row.platformFeeAmount,
-        amountPaidByBuyer: row.amountPaidByBuyer,
-        amountHeld: row.amountHeld,
-        requestTitle: row.requestTitle,
-        business: {
-          id: row.businessId,
-          name: row.businessName,
-          slug: row.businessSlug ?? undefined,
-          contactPhone: row.businessContactPhone,
-        },
-        role: role === "supplier" ? ("SUPPLIER" as const) : ("BUYER" as const),
-        businessKind: kind,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-      })),
+      data: rows.map((row) => {
+        const revealPhones = row.status !== "CANCELLED";
+        const supplierPhone =
+          row.businessContactPhone?.trim() || row.ownerPhone?.trim() || null;
+        const buyerPhone = row.requesterPhone?.trim() || null;
+        const buyerName = [row.requesterFirstName, row.requesterLastName]
+          .map((part) => part?.trim())
+          .filter(Boolean)
+          .join(" ");
+
+        return {
+          id: row.id,
+          contractRef: row.contractRef,
+          conversationPublicId: conversationByOrderId.get(row.id) ?? null,
+          requestId: row.requestId,
+          bidId: row.bidId,
+          proposalId: row.bidId,
+          businessId: row.businessId,
+          requesterUserId: row.requesterUserId,
+          agreedPrice: row.agreedPrice,
+          quantity: row.quantity,
+          unit: row.unit,
+          mode: row.mode,
+          status: row.status,
+          depositAmount: row.depositAmount,
+          contractTotal: row.contractTotal,
+          finalDueAmount: row.finalDueAmount,
+          platformFeeAmount: row.platformFeeAmount,
+          amountPaidByBuyer: row.amountPaidByBuyer,
+          amountHeld: row.amountHeld,
+          requestTitle: row.requestTitle,
+          business: {
+            id: row.businessId,
+            name: row.businessName,
+            slug: row.businessSlug ?? undefined,
+            contactPhone: revealPhones ? supplierPhone : null,
+          },
+          requester: {
+            id: row.requesterUserId,
+            name: buyerName || null,
+            phone: revealPhones ? buyerPhone : null,
+          },
+          role: role === "supplier" ? ("SUPPLIER" as const) : ("BUYER" as const),
+          businessKind: kind,
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+        };
+      }),
       pagination: buildPagePagination(page, limit, total),
     };
   }
@@ -1379,7 +1407,7 @@ export class SupplyRequestService {
   async expireOpenRequests() {
     const now = new Date();
     let expired = 0;
-    for (const kind of BUSINESS_KINDS) {
+    for (const kind of GOODS_BUSINESS_KINDS) {
       const t = tables(kind);
       const due = await this.db.instance
         .select({ id: t.requests.id })
@@ -1732,6 +1760,33 @@ export class SupplyRequestService {
     }));
   }
 
+  /** Whether the viewing supplier already has an open pending bid on each request. */
+  private async withMyPendingBidFlags<T extends { id: number }>(
+    kind: BusinessKind,
+    businessId: number,
+    rows: T[],
+  ): Promise<Array<T & { hasMyPendingBid: boolean }>> {
+    if (rows.length === 0) return [];
+    const t = tables(kind);
+    const ids = rows.map((row) => row.id);
+    const pending = await this.db.instance
+      .select({ requestId: t.bids.requestId })
+      .from(t.bids)
+      .where(
+        and(
+          inArray(t.bids.requestId, ids),
+          eq(t.bids.businessId, businessId),
+          eq(t.bids.status, "PENDING"),
+          isNull(t.bids.deletedAt),
+        ),
+      );
+    const pendingIds = new Set(pending.map((row) => row.requestId));
+    return rows.map((row) => ({
+      ...row,
+      hasMyPendingBid: pendingIds.has(row.id),
+    }));
+  }
+
   /** Remaining qty = total − Σ(ACCEPTED bid availableQty), same as Meydan preorders. */
   private async withFulfillmentQuantities<
     T extends { id: number; quantity?: string | number | null },
@@ -1847,7 +1902,7 @@ export class SupplyRequestService {
       .limit(1);
     if (row) return row;
 
-    for (const otherKind of BUSINESS_KINDS) {
+    for (const otherKind of GOODS_BUSINESS_KINDS) {
       if (otherKind === kind) continue;
       const other = tables(otherKind);
       const [cross] = await this.db.instance

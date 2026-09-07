@@ -11,6 +11,7 @@ import { AppError, DBService, dbServiceInstance } from "@/core";
 import { businessServiceInstance } from "@modules/business/business.service";
 import { platformSettingsServiceInstance } from "@modules/platform-settings/platform-settings.service";
 import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
+import type { ServiceCategory, ServicePresenceStatus } from "@/config/schema/enums";
 import type {
   ServiceMarkersQuerySchemaType,
   UpsertServicePresenceSchemaType,
@@ -56,13 +57,37 @@ export class ServicePresenceService {
       throw new AppError("خدمت باید فعال و در دسترس باشد.", 400);
     }
 
-    const settings = await this.settings();
     const [existing] = await this.db.instance
       .select()
       .from(servicePresence)
       .where(eq(servicePresence.offeringId, offering.id))
       .limit(1);
 
+    const hasCoords = data.latitude != null && data.longitude != null;
+    if (!hasCoords) {
+      if (!existing) {
+        throw new AppError("ابتدا یک موقعیت مکانی ارسال کنید.", 400);
+      }
+      await this.db.instance
+        .update(servicePresence)
+        .set({
+          status: data.status,
+          source: "MANUAL",
+          updatedAt: new Date(),
+        })
+        .where(eq(servicePresence.id, existing.id));
+      return {
+        offeringId: offering.id,
+        category: offering.category,
+        latitude: parseCoord(existing.latitude)!,
+        longitude: parseCoord(existing.longitude)!,
+        status: data.status,
+        geohash: existing.geohash,
+        updatedAt: new Date(),
+      };
+    }
+
+    const settings = await this.settings();
     if (existing) {
       const elapsedMs = Date.now() - new Date(existing.updatedAt).getTime();
       if (elapsedMs < settings.presenceMinIntervalSeconds * 1000) {
@@ -70,13 +95,15 @@ export class ServicePresenceService {
       }
     }
 
-    const geohash = encodeGeohash(data.latitude, data.longitude);
+    const latitude = data.latitude!;
+    const longitude = data.longitude!;
+    const geohash = encodeGeohash(latitude, longitude);
     const values = {
       offeringId: offering.id,
       businessId: parent.id,
       category: offering.category,
-      latitude: toDecimalString(data.latitude)!,
-      longitude: toDecimalString(data.longitude)!,
+      latitude: toDecimalString(latitude)!,
+      longitude: toDecimalString(longitude)!,
       accuracyM: data.accuracyM != null ? toDecimalString(data.accuracyM) : null,
       heading: data.heading != null ? toDecimalString(data.heading) : null,
       speedKmh: data.speedKmh != null ? toDecimalString(data.speedKmh) : null,
@@ -95,11 +122,72 @@ export class ServicePresenceService {
     return {
       offeringId: offering.id,
       category: offering.category,
-      latitude: data.latitude,
-      longitude: data.longitude,
+      latitude,
+      longitude,
       status: data.status,
       geohash,
       updatedAt: new Date(),
+    };
+  }
+
+  /**
+   * Job lifecycle: snap pin to field coords (BUSY on start, AVAILABLE on complete, OFFLINE on cancel).
+   * Bypasses rate limit; auto-enables presence sharing when starting a job.
+   */
+  async applyJobDrivenPresence(input: {
+    offeringId: number;
+    businessId: number;
+    category: ServiceCategory;
+    latitude: number;
+    longitude: number;
+    status: Extract<ServicePresenceStatus, "BUSY" | "AVAILABLE" | "OFFLINE">;
+    autoEnableSharing?: boolean;
+  }) {
+    const config = getServiceCategoryConfig(input.category);
+    if (!config.supportsLivePresence || config.locationPolicy !== "LIVE") {
+      return null;
+    }
+
+    if (input.autoEnableSharing) {
+      await this.db.instance
+        .update(serviceBusinessProfiles)
+        .set({ presenceSharingEnabled: true })
+        .where(eq(serviceBusinessProfiles.businessId, input.businessId));
+    }
+
+    const geohash = encodeGeohash(input.latitude, input.longitude);
+    const values = {
+      offeringId: input.offeringId,
+      businessId: input.businessId,
+      category: input.category,
+      latitude: toDecimalString(input.latitude)!,
+      longitude: toDecimalString(input.longitude)!,
+      accuracyM: null,
+      heading: null,
+      speedKmh: null,
+      status: input.status,
+      source: "MANUAL" as const,
+      geohash,
+      updatedAt: new Date(),
+    };
+
+    const [existing] = await this.db.instance
+      .select({ id: servicePresence.id })
+      .from(servicePresence)
+      .where(eq(servicePresence.offeringId, input.offeringId))
+      .limit(1);
+
+    if (existing) {
+      await this.db.instance.update(servicePresence).set(values).where(eq(servicePresence.id, existing.id));
+    } else {
+      await this.db.instance.insert(servicePresence).values(values);
+    }
+
+    return {
+      offeringId: input.offeringId,
+      status: input.status,
+      latitude: input.latitude,
+      longitude: input.longitude,
     };
   }
 
@@ -117,7 +205,7 @@ export class ServicePresenceService {
     await serviceOfferingServiceInstance.requireOwnedOffering(parent.id, offeringId);
     await this.db.instance
       .update(servicePresence)
-      .set({ status: "OFFLINE", updatedAt: new Date() })
+      .set({ status: "OFFLINE", source: "MANUAL", updatedAt: new Date() })
       .where(and(eq(servicePresence.offeringId, offeringId), eq(servicePresence.businessId, parent.id)));
     return { offeringId, status: "OFFLINE" as const };
   }

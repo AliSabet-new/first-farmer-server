@@ -172,6 +172,18 @@ export function isLiveLocationPolicy(policy: ServiceLocationPolicy): boolean {
   return policy === "LIVE";
 }
 
+/** STATIC categories need a home city; LIVE/NONE can rely on presence or coverage only. */
+export function serviceCategoriesRequireHomeCity(
+  categories: readonly string[] | null | undefined,
+): boolean {
+  const list = categories ?? [];
+  if (list.length === 0) return true;
+  return list.some((id) => {
+    if (!(SERVICE_CATEGORIES as readonly string[]).includes(id)) return true;
+    return getServiceCategoryConfig(id as ServiceCategory).locationPolicy === "STATIC";
+  });
+}
+
 /** Exhaustiveness guard — fails compile if a category is missing from the registry. */
 void (SERVICE_CATEGORIES satisfies ReadonlyArray<keyof typeof SERVICE_CATEGORY_REGISTRY>);
 void (SERVICE_LOCATION_POLICIES satisfies ReadonlyArray<ServiceLocationPolicy>);

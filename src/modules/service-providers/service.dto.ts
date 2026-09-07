@@ -13,6 +13,7 @@ import {
   STATUSES,
   APPROVAL_STATUSES,
 } from "@/config/schema/enums";
+import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
 
 const emptyToNull = z.literal("").transform(() => null);
 
@@ -129,16 +130,34 @@ export type ServiceMarkersQuerySchemaType = z.infer<typeof ServiceMarkersQuerySc
 
 /* ─── Presence ───────────────────────────────────────────────────────────── */
 
-export const UpsertServicePresenceSchema = z.object({
-  offeringId: z.coerce.number().int().positive(),
-  latitude: z.coerce.number().min(-90).max(90),
-  longitude: z.coerce.number().min(-180).max(180),
-  accuracyM: z.coerce.number().min(0).max(5000).optional().nullable(),
-  heading: z.coerce.number().min(0).max(360).optional().nullable(),
-  speedKmh: z.coerce.number().min(0).max(300).optional().nullable(),
-  status: z.enum(SERVICE_PRESENCE_STATUSES).default("AVAILABLE"),
-});
+export const UpsertServicePresenceSchema = z
+  .object({
+    offeringId: z.coerce.number().int().positive(),
+    latitude: z.coerce.number().min(-90).max(90).optional(),
+    longitude: z.coerce.number().min(-180).max(180).optional(),
+    accuracyM: z.coerce.number().min(0).max(5000).optional().nullable(),
+    heading: z.coerce.number().min(0).max(360).optional().nullable(),
+    speedKmh: z.coerce.number().min(0).max(300).optional().nullable(),
+    status: z.enum(SERVICE_PRESENCE_STATUSES).default("AVAILABLE"),
+  })
+  .superRefine((data, ctx) => {
+    const hasLat = data.latitude != null;
+    const hasLng = data.longitude != null;
+    if (hasLat !== hasLng) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["latitude"],
+        message: "عرض و طول جغرافیایی باید با هم ارسال شوند.",
+      });
+    }
+  });
 export type UpsertServicePresenceSchemaType = z.infer<typeof UpsertServicePresenceSchema>;
+
+export const PatchPresenceStatusSchema = z.object({
+  offeringId: z.coerce.number().int().positive(),
+  status: z.enum(SERVICE_PRESENCE_STATUSES),
+});
+export type PatchPresenceStatusSchemaType = z.infer<typeof PatchPresenceStatusSchema>;
 
 export const PatchPresenceSharingSchema = z.object({
   presenceSharingEnabled: formBoolean,
@@ -183,6 +202,14 @@ export const CreateServiceRequestSchema = z
         code: "custom",
         path: ["jobLatitude"],
         message: "عرض و طول جغرافیایی محل کار باید با هم ارسال شوند.",
+      });
+    }
+    const config = getServiceCategoryConfig(data.category);
+    if (config.locationPolicy === "LIVE" && (!hasLat || !hasLng)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["jobLatitude"],
+        message: "موقعیت محل کار روی نقشه برای این دسته خدمات الزامی است.",
       });
     }
   });

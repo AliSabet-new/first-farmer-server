@@ -57,7 +57,7 @@ import {
 import { normalizeIranPhone } from "@/common/utils/phone";
 import { normalizeGalleryPaths } from "@modules/business/business-child-media.utils";
 import { videoServiceInstance } from "@modules/video";
-import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
+import { getServiceCategoryConfig, serviceCategoriesRequireHomeCity } from "@/config/schema/service-category.registry";
 import type { ServiceCategory } from "@/config/schema/enums";
 
 function mysqlAffectedRows(result: unknown): number {
@@ -303,8 +303,9 @@ export class BusinessService {
 
   async createApplication(userId: number, data: CreateBusinessApplicationSchemaType) {
     await this.assertCanApply(userId, data.kind);
-    const city = await this.requireCity(data.cityId);
+    const city = data.cityId != null ? await this.requireCity(data.cityId) : null;
     const kindPayload = parseKindPayload(data.kind, data.kindPayload);
+    this.assertHomeCityForApplication(data.kind, city?.cityId ?? null, kindPayload);
 
     const [inserted] = await this.db.instance
       .insert(businessApplications)
@@ -336,14 +337,27 @@ export class BusinessService {
 
     let cityId = existing.cityId;
     let provinceId = existing.provinceId;
-    if (data.cityId != null) {
-      const city = await this.requireCity(data.cityId);
-      cityId = city.cityId;
-      provinceId = city.provinceId;
+    if (data.cityId !== undefined) {
+      if (data.cityId == null) {
+        cityId = null;
+        provinceId = null;
+      } else {
+        const city = await this.requireCity(data.cityId);
+        cityId = city.cityId;
+        provinceId = city.provinceId;
+      }
     }
 
     const kindPayload =
-      data.kindPayload !== undefined || data.kind ? parseKindPayload(kind, data.kindPayload ?? existing.kindPayload) : undefined;
+      data.kindPayload !== undefined || data.kind
+        ? parseKindPayload(kind, data.kindPayload ?? existing.kindPayload)
+        : undefined;
+
+    this.assertHomeCityForApplication(
+      kind,
+      cityId,
+      kindPayload ?? existing.kindPayload,
+    );
 
     const payload = patchPayload({
       kind,
@@ -770,6 +784,207 @@ export class BusinessService {
     return serializeApplication(row);
   }
 
+  /**
+   * Admin override: edit application fields in any status (except deleted).
+   * When APPROVED + linked business, sync parent + child profile core fields.
+   */
+  async adminUpdateApplication(id: number, data: UpdateBusinessApplicationSchemaType) {
+    const [existing] = await this.db.instance
+      .select()
+      .from(businessApplications)
+      .where(and(eq(businessApplications.id, id), isNull(businessApplications.deletedAt)))
+      .limit(1);
+    if (!existing) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const kind = data.kind ?? existing.kind;
+    if (data.kind && data.kind !== existing.kind) {
+      throw new AppError("تغییر نوع عضویت از پنل ادمین مجاز نیست.", 400);
+    }
+
+    let cityId = existing.cityId;
+    let provinceId = existing.provinceId;
+    if (data.cityId !== undefined) {
+      if (data.cityId == null) {
+        cityId = null;
+        provinceId = null;
+      } else {
+        const city = await this.requireCity(data.cityId);
+        cityId = city.cityId;
+        provinceId = city.provinceId;
+      }
+    }
+
+    const kindPayload =
+      data.kindPayload !== undefined
+        ? parseKindPayload(kind, data.kindPayload)
+        : undefined;
+
+    this.assertHomeCityForApplication(
+      kind,
+      cityId,
+      kindPayload ?? existing.kindPayload,
+    );
+
+    const payload = patchPayload({
+      displayName: data.displayName,
+      description: data.description,
+      contactPhone: data.contactPhone,
+      whatsappPhone: data.whatsappPhone,
+      websiteUrl: data.websiteUrl,
+      instagramUrl: data.instagramUrl,
+      telegramUrl: data.telegramUrl,
+      cityId,
+      provinceId,
+      latitude: data.latitude !== undefined ? toDecimalString(data.latitude) : undefined,
+      longitude: data.longitude !== undefined ? toDecimalString(data.longitude) : undefined,
+      address: data.address,
+      logoPath: data.logoPath !== undefined ? toStoredPublicPath(data.logoPath) : undefined,
+      coverPath: data.coverPath !== undefined ? toStoredPublicPath(data.coverPath) : undefined,
+      galleryPaths:
+        data.galleryPaths !== undefined
+          ? data.galleryPaths
+              .map((path) => toStoredPublicPath(path))
+              .filter((path): path is string => Boolean(path))
+          : undefined,
+      videoPublicId: data.videoPublicId,
+      kindPayload,
+    });
+
+    if (Object.keys(payload).length > 0) {
+      await this.db.instance.update(businessApplications).set(payload).where(eq(businessApplications.id, id));
+    }
+
+    if (existing.status === "APPROVED" && existing.businessProfileId != null) {
+      await this.syncApprovedBusinessFromApplication(existing.businessProfileId, kind, {
+        displayName: data.displayName ?? existing.displayName,
+        description:
+          data.description !== undefined ? data.description : existing.description,
+        contactPhone: data.contactPhone ?? existing.contactPhone,
+        whatsappPhone:
+          data.whatsappPhone !== undefined ? data.whatsappPhone : existing.whatsappPhone,
+        websiteUrl: data.websiteUrl !== undefined ? data.websiteUrl : existing.websiteUrl,
+        instagramUrl:
+          data.instagramUrl !== undefined ? data.instagramUrl : existing.instagramUrl,
+        telegramUrl:
+          data.telegramUrl !== undefined ? data.telegramUrl : existing.telegramUrl,
+        cityId,
+        provinceId,
+        latitude:
+          data.latitude !== undefined
+            ? toDecimalString(data.latitude)
+            : existing.latitude != null
+              ? String(existing.latitude)
+              : null,
+        longitude:
+          data.longitude !== undefined
+            ? toDecimalString(data.longitude)
+            : existing.longitude != null
+              ? String(existing.longitude)
+              : null,
+        address: data.address !== undefined ? data.address : existing.address,
+        logoPath:
+          data.logoPath !== undefined
+            ? toStoredPublicPath(data.logoPath)
+            : existing.logoPath,
+        coverPath:
+          data.coverPath !== undefined
+            ? toStoredPublicPath(data.coverPath)
+            : existing.coverPath,
+        galleryPaths:
+          data.galleryPaths !== undefined
+            ? data.galleryPaths
+                .map((path) => toStoredPublicPath(path))
+                .filter((path): path is string => Boolean(path))
+            : normalizeGalleryPaths(existing.galleryPaths),
+        videoPublicId:
+          data.videoPublicId !== undefined ? data.videoPublicId : existing.videoPublicId,
+        kindPayload:
+          kindPayload ??
+          parseKindPayload(kind, coerceKindPayloadRaw(existing.kindPayload)),
+      });
+    }
+
+    return this.adminGetApplication(id);
+  }
+
+  private async syncApprovedBusinessFromApplication(
+    businessId: number,
+    kind: BusinessKind,
+    fields: {
+      displayName: string;
+      description: string | null;
+      contactPhone: string | null;
+      whatsappPhone: string | null;
+      websiteUrl: string | null;
+      instagramUrl: string | null;
+      telegramUrl: string | null;
+      cityId: number | null;
+      provinceId: number | null;
+      latitude: string | null;
+      longitude: string | null;
+      address: string | null;
+      logoPath: string | null;
+      coverPath: string | null;
+      galleryPaths: string[];
+      videoPublicId: string | null;
+      kindPayload: KindPayload;
+    },
+  ) {
+    const parentPayload = patchPayload({
+      contactPhone: fields.contactPhone,
+      whatsappPhone: fields.whatsappPhone,
+      websiteUrl: fields.websiteUrl,
+      instagramUrl: fields.instagramUrl,
+      telegramUrl: fields.telegramUrl,
+      cityId: fields.cityId,
+      provinceId: fields.provinceId,
+      latitude: fields.latitude,
+      longitude: fields.longitude,
+      address: fields.address,
+    });
+    if (Object.keys(parentPayload).length > 0) {
+      await this.db.instance
+        .update(businessProfiles)
+        .set(parentPayload)
+        .where(and(eq(businessProfiles.id, businessId), isNull(businessProfiles.deletedAt)));
+    }
+
+    const childBase = {
+      name: fields.displayName.trim(),
+      description: fields.description?.trim() || null,
+      cityId: fields.cityId,
+      provinceId: fields.provinceId,
+      latitude: fields.latitude,
+      longitude: fields.longitude,
+      address: fields.address?.trim() || null,
+      logoPath: fields.logoPath,
+      coverPath: fields.coverPath,
+      galleryPaths: fields.galleryPaths,
+      videoPublicId: fields.videoPublicId,
+    };
+
+    if (kind === "SERVICE") {
+      await this.db.instance
+        .update(serviceBusinessProfiles)
+        .set({
+          ...childBase,
+          ...this.serviceChildColumnsFromPayload(fields.kindPayload as ServiceKindPayload),
+        })
+        .where(eq(serviceBusinessProfiles.businessId, businessId));
+      return;
+    }
+
+    const goodsKind = assertGoodsBusinessKind(kind);
+    const table = childBusinessProfileTable(goodsKind);
+    await this.db.instance
+      .update(table)
+      .set({
+        ...childBase,
+        ...this.goodsChildColumnsFromPayload(fields.kindPayload as GoodsKindPayload),
+      })
+      .where(eq(table.businessId, businessId));
+  }
+
   async adminListApplications(query: AdminApplicationListQuerySchemaType) {
     const { page, limit, kind, status, search } = query;
     const needle = search?.trim();
@@ -846,8 +1061,9 @@ export class BusinessService {
     });
 
     await this.assertCanApply(userId, data.kind);
-    const city = await this.requireCity(data.cityId);
+    const city = data.cityId != null ? await this.requireCity(data.cityId) : null;
     const kindPayload = parseKindPayload(data.kind, data.kindPayload ?? defaultAdminKindPayload(data.kind));
+    this.assertHomeCityForApplication(data.kind, city?.cityId ?? null, kindPayload);
     const contactPhone = data.contactPhone ? normalizeIranPhone(data.contactPhone) : phone;
     const intro = {
       kind: data.kind,
@@ -860,8 +1076,8 @@ export class BusinessService {
       instagramUrl: data.instagramUrl ?? null,
       telegramUrl: data.telegramUrl ?? null,
       cityId: data.cityId,
-      latitude: data.latitude ?? 32.4279,
-      longitude: data.longitude ?? 53.688,
+      latitude: data.latitude,
+      longitude: data.longitude,
       address: data.address ?? null,
       logoPath: data.logoPath ?? null,
       coverPath: data.coverPath ?? null,
@@ -1143,7 +1359,10 @@ export class BusinessService {
     };
   }
 
-  private introColumns(data: CreateBusinessApplicationSchemaType, city: ResolvedCity) {
+  private introColumns(
+    data: CreateBusinessApplicationSchemaType,
+    city: ResolvedCity | null,
+  ) {
     return {
       displayName: data.displayName,
       description: data.description ?? null,
@@ -1152,16 +1371,35 @@ export class BusinessService {
       websiteUrl: data.websiteUrl ?? null,
       instagramUrl: data.instagramUrl ?? null,
       telegramUrl: data.telegramUrl ?? null,
-      cityId: city.cityId,
-      provinceId: city.provinceId,
-      latitude: toDecimalString(data.latitude),
-      longitude: toDecimalString(data.longitude),
+      cityId: city?.cityId ?? null,
+      provinceId: city?.provinceId ?? null,
+      latitude: toDecimalString(data.latitude) ?? null,
+      longitude: toDecimalString(data.longitude) ?? null,
       address: data.address ?? null,
       logoPath: data.logoPath ?? null,
       coverPath: data.coverPath ?? null,
       galleryPaths: data.galleryPaths ?? [],
       videoPublicId: data.videoPublicId ?? null,
     };
+  }
+
+  private assertHomeCityForApplication(
+    kind: BusinessKind,
+    cityId: number | null | undefined,
+    kindPayload: unknown,
+  ) {
+    if (kind !== "SERVICE") {
+      if (cityId == null) {
+        throw new AppError("انتخاب شهر الزامی است.", 400);
+      }
+      return;
+    }
+    const categories = Array.isArray((kindPayload as { categories?: unknown } | null)?.categories)
+      ? ((kindPayload as { categories: string[] }).categories ?? [])
+      : [];
+    if (serviceCategoriesRequireHomeCity(categories) && cityId == null) {
+      throw new AppError("برای این دسته خدمات انتخاب شهر الزامی است.", 400);
+    }
   }
 
   private async assertCanApply(userId: number, kind: BusinessKind, exceptId?: number) {

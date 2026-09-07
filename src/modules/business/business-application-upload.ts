@@ -40,6 +40,7 @@ const EMPTY_TO_NULL_KEYS = [
   "address",
   "logoPath",
   "coverPath",
+  "cityId",
 ] as const;
 
 function hydrateJsonAndEmptyFields(body: Record<string, unknown>) {
@@ -69,7 +70,9 @@ function hydrateJsonAndEmptyFields(body: Record<string, unknown>) {
   for (const key of EMPTY_TO_NULL_KEYS) {
     if (body[key] === "") body[key] = null;
   }
-  if (body.videoPublicId === "" || body.videoPublicId == null) {
+  if (body.videoPublicId === "") {
+    body.videoPublicId = null;
+  } else if (body.videoPublicId == null) {
     delete body.videoPublicId;
   }
 }

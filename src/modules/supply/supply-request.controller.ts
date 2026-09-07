@@ -116,6 +116,11 @@ export class SupplyRequestController {
     res.json(ApiResponse.success(data));
   });
 
+  getMyOrder = catchAsync(async (req, res) => {
+    const data = await this.service.getMyOrder(req.userId!, this.kind, Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
   getOrderPaymentQuote = catchAsync(async (req, res) => {
     const data = await this.contract.getPaymentQuote(req.userId!, this.kind, Number(req.params.id));
     res.json(ApiResponse.success(data));

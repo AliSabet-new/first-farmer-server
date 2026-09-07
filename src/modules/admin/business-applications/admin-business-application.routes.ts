@@ -10,6 +10,7 @@ import {
   AdminReviewApplicationSchema,
   AdminSuspendBusinessSchema,
   BusinessApplicationIdParamSchema,
+  UpdateBusinessApplicationSchema,
 } from "@modules/business/business.dto";
 import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
 import {
@@ -29,6 +30,13 @@ router.post(
   businessControllerInstance.adminProvision,
 );
 router.get("/:id", validate({ params: BusinessApplicationIdParamSchema }), businessControllerInstance.adminGet);
+router.patch(
+  "/:id",
+  businessApplicationMediaUpload,
+  hydrateBusinessApplicationBody,
+  validate({ params: BusinessApplicationIdParamSchema, body: UpdateBusinessApplicationSchema }),
+  businessControllerInstance.adminUpdate,
+);
 router.post(
   "/:id/review",
   validate({ params: BusinessApplicationIdParamSchema, body: AdminReviewApplicationSchema }),

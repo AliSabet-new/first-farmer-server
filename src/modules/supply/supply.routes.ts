@@ -162,6 +162,7 @@ export function createSupplyKindRoutes(kind: GoodsBusinessKind) {
   router.patch("/bids/:id", validate({ params: SupplyIdParamSchema, body: UpdateSupplyBidSchema }), controller.updateBid);
   router.post("/bids/:id/withdraw", validate({ params: SupplyIdParamSchema }), controller.withdrawBid);
   router.get("/orders/mine", validate({ query: SupplyOrdersMineQuerySchema }), controller.listMyOrders);
+  router.get("/orders/:id", validate({ params: SupplyIdParamSchema }), controller.getMyOrder);
   router.post(
     "/orders/:id/start-conversation",
     validate({ params: SupplyIdParamSchema }),

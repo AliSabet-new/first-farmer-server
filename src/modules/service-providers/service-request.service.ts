@@ -6,6 +6,7 @@ import {
   serviceBusinessProfiles,
   serviceJobEvents,
   serviceOfferings,
+  servicePresence,
   serviceQuoteMedia,
   serviceQuotes,
   serviceRequestMedia,
@@ -40,6 +41,8 @@ import {
 import { parseCoord as parseGeoCoord } from "@modules/service-providers/service-geo.utils";
 import { toStoredPublicPath } from "@modules/business/business-child-media.utils";
 import { serviceOfferingServiceInstance } from "@modules/service-providers/service-offering.service";
+import { servicePresenceServiceInstance } from "@modules/service-providers/service-presence.service";
+import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
 
 type RequestRow = typeof serviceRequests.$inferSelect;
 
@@ -527,6 +530,26 @@ export class ServiceRequestService {
 
     if (!allowed) throw new AppError("تغییر وضعیت مجاز نیست.", 409);
 
+    const liveConfig = getServiceCategoryConfig(request.category);
+    if (
+      from === "ACCEPTED" &&
+      to === "IN_PROGRESS" &&
+      liveConfig.locationPolicy === "LIVE" &&
+      liveConfig.supportsLivePresence
+    ) {
+      const lat = parseGeoCoord(request.jobLatitude);
+      const lng = parseGeoCoord(request.jobLongitude);
+      if (lat == null || lng == null) {
+        throw new AppError(
+          "این درخواست موقعیت محل کار ندارد؛ شروع کار برای خدمات متحرک ممکن نیست.",
+          400,
+        );
+      }
+      if (request.targetOfferingId == null || request.targetBusinessId == null) {
+        throw new AppError("خدمت هدف برای شروع کار مشخص نیست.", 400);
+      }
+    }
+
     const stamp: Record<string, unknown> = { status: to };
     if (to === "IN_PROGRESS") stamp.startedAt = new Date();
     if (to === "COMPLETED") stamp.completedAt = new Date();
@@ -544,6 +567,8 @@ export class ServiceRequestService {
       toStatus: to,
       note: data.note?.trim() || null,
     });
+
+    await this.syncLivePresenceForStatusChange(request, from, to);
 
     const notifyUserId = isRequester
       ? parent?.ownerUserId ??
@@ -865,6 +890,65 @@ export class ServiceRequestService {
         return { id: m.id, path, url: toPublicMediaUrl(path), mediaKind: m.mediaKind };
       }),
     };
+  }
+
+  private async syncLivePresenceForStatusChange(
+    request: RequestRow,
+    from: string,
+    to: string,
+  ) {
+    const config = getServiceCategoryConfig(request.category);
+    if (config.locationPolicy !== "LIVE" || !config.supportsLivePresence) return;
+    if (request.targetOfferingId == null || request.targetBusinessId == null) return;
+
+    const lat = parseGeoCoord(request.jobLatitude);
+    const lng = parseGeoCoord(request.jobLongitude);
+
+    if (from === "ACCEPTED" && to === "IN_PROGRESS") {
+      const lat = parseGeoCoord(request.jobLatitude)!;
+      const lng = parseGeoCoord(request.jobLongitude)!;
+      await servicePresenceServiceInstance.applyJobDrivenPresence({
+        offeringId: request.targetOfferingId,
+        businessId: request.targetBusinessId,
+        category: request.category,
+        latitude: lat,
+        longitude: lng,
+        status: "BUSY",
+        autoEnableSharing: true,
+      });
+      return;
+    }
+
+    if (from === "IN_PROGRESS" && to === "COMPLETED") {
+      if (lat == null || lng == null) return;
+      await servicePresenceServiceInstance.applyJobDrivenPresence({
+        offeringId: request.targetOfferingId,
+        businessId: request.targetBusinessId,
+        category: request.category,
+        latitude: lat,
+        longitude: lng,
+        status: "AVAILABLE",
+      });
+      return;
+    }
+
+    if (to === "CANCELLED" && (from === "ACCEPTED" || from === "IN_PROGRESS")) {
+      if (lat == null || lng == null) {
+        await this.db.instance
+          .update(servicePresence)
+          .set({ status: "OFFLINE", source: "MANUAL", updatedAt: new Date() })
+          .where(eq(servicePresence.offeringId, request.targetOfferingId));
+        return;
+      }
+      await servicePresenceServiceInstance.applyJobDrivenPresence({
+        offeringId: request.targetOfferingId,
+        businessId: request.targetBusinessId,
+        category: request.category,
+        latitude: lat,
+        longitude: lng,
+        status: "OFFLINE",
+      });
+    }
   }
 }
 
