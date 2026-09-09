@@ -150,6 +150,7 @@ export class ServiceRequestService {
             SELECT 1 FROM service_quotes q
             WHERE q.request_id = ${serviceRequests.id}
               AND q.service_profile_id = ${profile.id}
+              AND q.status = 'PENDING'
               AND q.deleted_at IS NULL
           )`,
         ),
@@ -181,16 +182,36 @@ export class ServiceRequestService {
         longitude: profile.longitude,
       });
 
+      const requestIds = rows.map((row) => row.id);
+      const pendingMine =
+        requestIds.length === 0
+          ? []
+          : await this.db.instance
+              .select({ requestId: serviceQuotes.requestId })
+              .from(serviceQuotes)
+              .where(
+                and(
+                  eq(serviceQuotes.serviceProfileId, profile.id),
+                  eq(serviceQuotes.status, "PENDING"),
+                  isNull(serviceQuotes.deletedAt),
+                  inArray(serviceQuotes.requestId, requestIds),
+                ),
+              );
+      const pendingMineIds = new Set(pendingMine.map((row) => row.requestId));
+
       const filtered = rows.filter((row) => {
         if (row.targetServiceProfileId === profile.id) return true;
         if (row.acceptedServiceProfileId === profile.id) return true;
-        if (row.kind !== "OPEN_REQUEST") return true;
-        return providerMatchesOpenRequest(matchProfile, {
-          category: row.category,
-          provinceId: row.provinceId,
-          jobLatitude: parseGeoCoord(row.jobLatitude),
-          jobLongitude: parseGeoCoord(row.jobLongitude),
-        });
+        if (pendingMineIds.has(row.id)) return true;
+        if (row.kind === "OPEN_REQUEST" && ["OPEN", "QUOTED"].includes(row.status)) {
+          return providerMatchesOpenRequest(matchProfile, {
+            category: row.category,
+            provinceId: row.provinceId,
+            jobLatitude: parseGeoCoord(row.jobLatitude),
+            jobLongitude: parseGeoCoord(row.jobLongitude),
+          });
+        }
+        return false;
       });
 
       return {
@@ -416,21 +437,43 @@ export class ServiceRequestService {
       if (nextFrom == null || nextTo == null) {
         throw new AppError("بازه پیشنهادی الزامی است.", 400);
       }
+      const previousFrom = quote.proposedWindowFrom;
+      const previousTo = quote.proposedWindowTo;
       await serviceCalendarServiceInstance.releaseHoldForQuote(quoteId);
-      const availabilitySlotId = await serviceCalendarServiceInstance.holdForQuote(
-        profile.id,
-        quoteId,
-        nextFrom,
-        nextTo,
-      );
-      await this.db.instance
-        .update(serviceQuotes)
-        .set({
-          proposedWindowFrom: nextFrom,
-          proposedWindowTo: nextTo,
-          availabilitySlotId,
-        })
-        .where(eq(serviceQuotes.id, quoteId));
+      try {
+        const availabilitySlotId = await serviceCalendarServiceInstance.holdForQuote(
+          profile.id,
+          quoteId,
+          nextFrom,
+          nextTo,
+        );
+        await this.db.instance
+          .update(serviceQuotes)
+          .set({
+            proposedWindowFrom: nextFrom,
+            proposedWindowTo: nextTo,
+            availabilitySlotId,
+          })
+          .where(eq(serviceQuotes.id, quoteId));
+      } catch (error) {
+        if (previousFrom != null && previousTo != null) {
+          try {
+            const restoredId = await serviceCalendarServiceInstance.holdForQuote(
+              profile.id,
+              quoteId,
+              previousFrom,
+              previousTo,
+            );
+            await this.db.instance
+              .update(serviceQuotes)
+              .set({ availabilitySlotId: restoredId })
+              .where(eq(serviceQuotes.id, quoteId));
+          } catch {
+            /* best-effort restore */
+          }
+        }
+        throw error;
+      }
     }
 
     const payload: Record<string, unknown> = {};
@@ -462,6 +505,7 @@ export class ServiceRequestService {
       .update(serviceQuotes)
       .set({ status: "WITHDRAWN", withdrawnAt: new Date(), availabilitySlotId: null })
       .where(eq(serviceQuotes.id, quoteId));
+    await this.syncRequestQuoteAggregate(quote.requestId);
     return this.getQuote(quoteId);
   }
 
@@ -486,15 +530,6 @@ export class ServiceRequestService {
       .limit(1);
     if (!quote) throw new AppError("پیشنهاد یافت نشد.", 404);
 
-    const bookedSlotId = await serviceCalendarServiceInstance.bookHeldSlotForAccept({
-      serviceProfileId: quote.serviceProfileId,
-      quoteId: quote.id,
-      requestId,
-      from: quote.proposedWindowFrom,
-      to: quote.proposedWindowTo,
-      availabilitySlotId: quote.availabilitySlotId,
-    });
-
     const losingQuotes = await this.db.instance
       .select({ id: serviceQuotes.id })
       .from(serviceQuotes)
@@ -506,47 +541,62 @@ export class ServiceRequestService {
           isNull(serviceQuotes.deletedAt),
         ),
       );
+
+    const bookedSlotId = await serviceCalendarServiceInstance.bookHeldSlotForAccept({
+      serviceProfileId: quote.serviceProfileId,
+      quoteId: quote.id,
+      requestId,
+      from: quote.proposedWindowFrom,
+      to: quote.proposedWindowTo,
+      availabilitySlotId: quote.availabilitySlotId,
+    });
+
+    try {
+      await this.db.instance.transaction(async (tx) => {
+        await tx
+          .update(serviceQuotes)
+          .set({ status: "ACCEPTED", acceptedAt: new Date(), availabilitySlotId: bookedSlotId })
+          .where(eq(serviceQuotes.id, quoteId));
+        await tx
+          .update(serviceQuotes)
+          .set({ status: "REJECTED", rejectedAt: new Date(), availabilitySlotId: null })
+          .where(
+            and(
+              eq(serviceQuotes.requestId, requestId),
+              eq(serviceQuotes.status, "PENDING"),
+              sql`${serviceQuotes.id} <> ${quoteId}`,
+            ),
+          );
+        await tx
+          .update(serviceRequests)
+          .set({
+            status: "ACCEPTED",
+            acceptedQuoteId: quote.id,
+            acceptedServiceProfileId: quote.serviceProfileId,
+            targetServiceProfileId: quote.serviceProfileId,
+            targetOfferingId: quote.offeringId,
+            bookedSlotId,
+            providerUnread: true,
+          })
+          .where(eq(serviceRequests.id, requestId));
+        await tx.insert(serviceJobEvents).values({
+          requestId,
+          quoteId,
+          actorUserId: userId,
+          fromStatus: request.status,
+          toStatus: "ACCEPTED",
+          note: "Quote accepted",
+          metadata: { bookedSlotId },
+        });
+      });
+    } catch (error) {
+      await serviceCalendarServiceInstance.releaseBookedForRequest(requestId);
+      throw error;
+    }
+
     for (const losing of losingQuotes) {
       await serviceCalendarServiceInstance.releaseHoldForQuote(losing.id);
     }
-
-    await this.db.instance.transaction(async (tx) => {
-      await tx
-        .update(serviceQuotes)
-        .set({ status: "ACCEPTED", acceptedAt: new Date(), availabilitySlotId: bookedSlotId })
-        .where(eq(serviceQuotes.id, quoteId));
-      await tx
-        .update(serviceQuotes)
-        .set({ status: "REJECTED", rejectedAt: new Date(), availabilitySlotId: null })
-        .where(
-          and(
-            eq(serviceQuotes.requestId, requestId),
-            eq(serviceQuotes.status, "PENDING"),
-            sql`${serviceQuotes.id} <> ${quoteId}`,
-          ),
-        );
-      await tx
-        .update(serviceRequests)
-        .set({
-          status: "ACCEPTED",
-          acceptedQuoteId: quote.id,
-          acceptedServiceProfileId: quote.serviceProfileId,
-          targetServiceProfileId: quote.serviceProfileId,
-          targetOfferingId: quote.offeringId,
-          bookedSlotId,
-          providerUnread: true,
-        })
-        .where(eq(serviceRequests.id, requestId));
-      await tx.insert(serviceJobEvents).values({
-        requestId,
-        quoteId,
-        actorUserId: userId,
-        fromStatus: request.status,
-        toStatus: "ACCEPTED",
-        note: "Quote accepted",
-        metadata: { bookedSlotId },
-      });
-    });
 
     const [owner] = await this.db.instance
       .select({ ownerUserId: serviceProfiles.ownerUserId, name: serviceProfiles.name })
@@ -600,6 +650,7 @@ export class ServiceRequestService {
       .update(serviceQuotes)
       .set({ status: "REJECTED", rejectedAt: new Date(), availabilitySlotId: null })
       .where(eq(serviceQuotes.id, quoteId));
+    await this.syncRequestQuoteAggregate(requestId);
     return this.getByIdForUser(userId, requestId);
   }
 
@@ -661,6 +712,10 @@ export class ServiceRequestService {
       toStatus: to,
       note: data.note?.trim() || null,
     });
+
+    if (to === "CANCELLED" && ["OPEN", "QUOTED"].includes(from)) {
+      await this.releasePendingQuotesForRequest(requestId);
+    }
 
     if (to === "CANCELLED" && ["ACCEPTED", "DELAYED", "IN_PROGRESS"].includes(from)) {
       await serviceCalendarServiceInstance.releaseBookedForRequest(requestId);
@@ -749,6 +804,8 @@ export class ServiceRequestService {
         .update(serviceRequests)
         .set({ approvalStatus: "REJECTED", status: "CANCELLED", cancelReason: data.note ?? null })
         .where(eq(serviceRequests.id, id));
+      await this.releasePendingQuotesForRequest(id);
+      await serviceCalendarServiceInstance.releaseBookedForRequest(id);
     }
     return this.serializeRequest(await this.requireRequest(id));
   }
@@ -1043,7 +1100,7 @@ export class ServiceRequestService {
       return;
     }
 
-    if (to === "CANCELLED" && (from === "ACCEPTED" || from === "IN_PROGRESS")) {
+    if (to === "CANCELLED" && (from === "IN_PROGRESS" || from === "DELAYED")) {
       if (lat == null || lng == null) {
         await this.db.instance
           .update(servicePresence)
@@ -1064,7 +1121,74 @@ export class ServiceRequestService {
         status: "OFFLINE",
         activeRequestId: null,
       });
+      return;
     }
+
+    // Pre-start cancel: never snapped BUSY — clear job link only, stay hireable.
+    if (to === "CANCELLED" && from === "ACCEPTED") {
+      await this.db.instance
+        .update(servicePresence)
+        .set({ activeRequestId: null, updatedAt: new Date() })
+        .where(eq(servicePresence.serviceProfileId, serviceProfileId));
+    }
+  }
+
+  private async releasePendingQuotesForRequest(requestId: number) {
+    const pending = await this.db.instance
+      .select({ id: serviceQuotes.id })
+      .from(serviceQuotes)
+      .where(
+        and(
+          eq(serviceQuotes.requestId, requestId),
+          eq(serviceQuotes.status, "PENDING"),
+          isNull(serviceQuotes.deletedAt),
+        ),
+      );
+    for (const quote of pending) {
+      await serviceCalendarServiceInstance.releaseHoldForQuote(quote.id);
+    }
+    if (pending.length > 0) {
+      await this.db.instance
+        .update(serviceQuotes)
+        .set({ status: "WITHDRAWN", withdrawnAt: new Date(), availabilitySlotId: null })
+        .where(
+          and(
+            eq(serviceQuotes.requestId, requestId),
+            eq(serviceQuotes.status, "PENDING"),
+            isNull(serviceQuotes.deletedAt),
+          ),
+        );
+    }
+    await this.syncRequestQuoteAggregate(requestId);
+  }
+
+  private async syncRequestQuoteAggregate(requestId: number) {
+    const [request] = await this.db.instance
+      .select({ id: serviceRequests.id, status: serviceRequests.status })
+      .from(serviceRequests)
+      .where(and(eq(serviceRequests.id, requestId), isNull(serviceRequests.deletedAt)))
+      .limit(1);
+    if (!request) return;
+    if (!["OPEN", "QUOTED"].includes(request.status)) return;
+
+    const [{ pending = 0 } = {}] = await this.db.instance
+      .select({ pending: count() })
+      .from(serviceQuotes)
+      .where(
+        and(
+          eq(serviceQuotes.requestId, requestId),
+          eq(serviceQuotes.status, "PENDING"),
+          isNull(serviceQuotes.deletedAt),
+        ),
+      );
+
+    await this.db.instance
+      .update(serviceRequests)
+      .set({
+        quoteCount: Number(pending) || 0,
+        status: Number(pending) > 0 ? "QUOTED" : "OPEN",
+      })
+      .where(eq(serviceRequests.id, requestId));
   }
 }
 
