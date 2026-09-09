@@ -1,6 +1,6 @@
 import { and, count, desc, eq, isNull, like, sql } from "drizzle-orm";
 
-import { businessProfiles, cities, serviceBusinessProfiles, serviceOfferings } from "@/config";
+import { cities, serviceOfferings, serviceProfiles } from "@/config";
 import { ErrorDefinitions, parseStringArray } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -15,8 +15,14 @@ import {
 } from "@/config/schema/service-category.registry";
 import type { PublicServiceProviderQuerySchemaType } from "@modules/service-providers/service.dto";
 import { toPublicMediaUrl } from "@modules/service-providers/service.utils";
-import { toStoredPublicPath } from "@modules/business/business-child-media.utils";
+import {
+  normalizeGalleryPaths,
+  toPublicUrl,
+  toStoredPublicPath,
+} from "@modules/business/business-child-media.utils";
 import { serviceOfferingServiceInstance } from "@modules/service-providers/service-offering.service";
+import { serviceCalendarServiceInstance } from "@modules/service-providers/service-calendar.service";
+import { videoServiceInstance } from "@modules/video";
 
 export class ServiceDirectoryService {
   constructor(private readonly db: DBService) {}
@@ -46,54 +52,48 @@ export class ServiceDirectoryService {
     const needle = search?.trim();
 
     const where = and(
-      eq(businessProfiles.status, "ACTIVE"),
-      isNull(businessProfiles.deletedAt),
-      eq(serviceBusinessProfiles.status, "ACTIVE"),
-      cityId ? eq(serviceBusinessProfiles.cityId, cityId) : undefined,
+      eq(serviceProfiles.status, "ACTIVE"),
+      isNull(serviceProfiles.deletedAt),
+      cityId ? eq(serviceProfiles.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
-      needle ? like(serviceBusinessProfiles.name, `%${needle}%`) : undefined,
+      needle ? like(serviceProfiles.name, `%${needle}%`) : undefined,
       category
-        ? sql`CAST(${serviceBusinessProfiles.categories} AS CHAR) LIKE ${`%${category}%`}`
+        ? sql`CAST(${serviceProfiles.categories} AS CHAR) LIKE ${`%${category}%`}`
         : undefined,
     );
 
     const orderBy =
       sort === "experience"
-        ? [desc(serviceBusinessProfiles.yearsOfExperience), desc(businessProfiles.id)]
-        : sort === "rating"
-          ? [desc(businessProfiles.trustLevel), desc(businessProfiles.trustScore), desc(businessProfiles.id)]
-          : sort === "newest"
-            ? [desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
-            : [desc(businessProfiles.publishedAt), desc(businessProfiles.id)];
+        ? [desc(serviceProfiles.yearsOfExperience), desc(serviceProfiles.id)]
+        : sort === "newest"
+          ? [desc(serviceProfiles.publishedAt), desc(serviceProfiles.id)]
+          : [desc(serviceProfiles.publishedAt), desc(serviceProfiles.id)];
 
     const base = this.db.instance
       .select({
-        id: businessProfiles.id,
-        slug: businessProfiles.slug,
-        name: serviceBusinessProfiles.name,
-        description: serviceBusinessProfiles.description,
-        logoPath: serviceBusinessProfiles.logoPath,
-        coverPath: serviceBusinessProfiles.coverPath,
-        cityId: serviceBusinessProfiles.cityId,
-        categories: serviceBusinessProfiles.categories,
-        yearsOfExperience: serviceBusinessProfiles.yearsOfExperience,
-        interestTags: serviceBusinessProfiles.interestTags,
-        trustLevel: businessProfiles.trustLevel,
-        trustScore: businessProfiles.trustScore,
-        publishedAt: businessProfiles.publishedAt,
-        presenceSharingEnabled: serviceBusinessProfiles.presenceSharingEnabled,
+        id: serviceProfiles.id,
+        slug: serviceProfiles.slug,
+        name: serviceProfiles.name,
+        description: serviceProfiles.description,
+        logoPath: serviceProfiles.logoPath,
+        coverPath: serviceProfiles.coverPath,
+        cityId: serviceProfiles.cityId,
+        categories: serviceProfiles.categories,
+        yearsOfExperience: serviceProfiles.yearsOfExperience,
+        interestTags: serviceProfiles.interestTags,
+        publishedAt: serviceProfiles.publishedAt,
+        presenceSharingEnabled: serviceProfiles.presenceSharingEnabled,
+        trustLevel: serviceProfiles.trustLevel,
       })
-      .from(businessProfiles)
-      .innerJoin(serviceBusinessProfiles, eq(serviceBusinessProfiles.businessId, businessProfiles.id))
-      .leftJoin(cities, eq(cities.id, serviceBusinessProfiles.cityId));
+      .from(serviceProfiles)
+      .leftJoin(cities, eq(cities.id, serviceProfiles.cityId));
 
     const [rows, [{ total }]] = await Promise.all([
       base.where(where).orderBy(...orderBy).limit(limit).offset(page * limit),
       this.db.instance
         .select({ total: count() })
-        .from(businessProfiles)
-        .innerJoin(serviceBusinessProfiles, eq(serviceBusinessProfiles.businessId, businessProfiles.id))
-        .leftJoin(cities, eq(cities.id, serviceBusinessProfiles.cityId))
+        .from(serviceProfiles)
+        .leftJoin(cities, eq(cities.id, serviceProfiles.cityId))
         .where(where),
     ]);
 
@@ -119,10 +119,9 @@ export class ServiceDirectoryService {
           categoryMeta: categories.map((id) => getServiceCategoryConfig(id)),
           yearsOfExperience: row.yearsOfExperience,
           interestTags: parseStringArray(row.interestTags),
-          trustLevel: row.trustLevel,
-          trustScore: row.trustScore,
           publishedAt: row.publishedAt,
           presenceSharingEnabled: row.presenceSharingEnabled,
+          trustLevel: row.trustLevel,
           cityId: row.cityId,
           cityName: location?.cityName ?? null,
           provinceName: location?.provinceName ?? null,
@@ -135,40 +134,41 @@ export class ServiceDirectoryService {
   }
 
   async getProviderBySlug(slug: string) {
-    const [row] = await this.db.instance
-      .select({
-        parent: businessProfiles,
-        child: serviceBusinessProfiles,
-      })
-      .from(businessProfiles)
-      .innerJoin(serviceBusinessProfiles, eq(serviceBusinessProfiles.businessId, businessProfiles.id))
+    const [profile] = await this.db.instance
+      .select()
+      .from(serviceProfiles)
       .where(
         and(
-          eq(businessProfiles.slug, slug),
-          eq(businessProfiles.status, "ACTIVE"),
-          isNull(businessProfiles.deletedAt),
-          eq(serviceBusinessProfiles.status, "ACTIVE"),
+          eq(serviceProfiles.slug, slug),
+          eq(serviceProfiles.status, "ACTIVE"),
+          isNull(serviceProfiles.deletedAt),
         ),
       )
       .limit(1);
 
-    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    if (!profile) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
     const labels = await locationServiceInstance.getLabelsByCityIds(
       this.db.instance,
-      row.child.cityId != null ? [row.child.cityId] : [],
+      profile.cityId != null ? [profile.cityId] : [],
     );
-    const location = row.child.cityId != null ? labels.get(row.child.cityId) : undefined;
-    const categories = parseStringArray(row.child.categories) as ServiceCategory[];
-    const logoPath = toStoredPublicPath(row.child.logoPath);
-    const coverPath = toStoredPublicPath(row.child.coverPath);
+    const location = profile.cityId != null ? labels.get(profile.cityId) : undefined;
+    const categories = parseStringArray(profile.categories) as ServiceCategory[];
+    const logoPath = toStoredPublicPath(profile.logoPath);
+    const coverPath = toStoredPublicPath(profile.coverPath);
+    const galleryPaths = normalizeGalleryPaths(profile.galleryPaths);
+    const video = await videoServiceInstance.getOptionalByPublicId(profile.videoPublicId);
+    const specialtyPayload =
+      profile.specialtyPayload && typeof profile.specialtyPayload === "object"
+        ? (profile.specialtyPayload as Record<string, unknown>)
+        : {};
 
     const offerings = await this.db.instance
       .select()
       .from(serviceOfferings)
       .where(
         and(
-          eq(serviceOfferings.businessId, row.parent.id),
+          eq(serviceOfferings.serviceProfileId, profile.id),
           eq(serviceOfferings.status, "ACTIVE"),
           isNull(serviceOfferings.deletedAt),
           sql`${serviceOfferings.publishedAt} IS NOT NULL`,
@@ -177,44 +177,61 @@ export class ServiceDirectoryService {
       .orderBy(desc(serviceOfferings.publishedAt))
       .limit(40);
 
+    const availability = await serviceCalendarServiceInstance.listPublicFreeSlots({
+      serviceProfileId: profile.id,
+      limit: 90,
+    });
+
     return {
-      id: row.parent.id,
-      slug: row.parent.slug,
+      id: profile.id,
+      serviceProfileId: profile.id,
+      slug: profile.slug,
       kind: "SERVICE" as const,
-      name: row.child.name,
-      displayName: row.child.name,
-      description: row.child.description,
+      name: profile.name,
+      displayName: profile.name,
+      description: profile.description,
+      trustLevel: profile.trustLevel,
       logoPath,
       coverPath,
-      logoUrl: toPublicMediaUrl(logoPath),
-      coverUrl: toPublicMediaUrl(coverPath),
+      logoUrl: toPublicMediaUrl(logoPath) ?? toPublicUrl(logoPath),
+      coverUrl: toPublicMediaUrl(coverPath) ?? toPublicUrl(coverPath),
+      galleryPaths,
+      videoPublicId: profile.videoPublicId ?? null,
+      media: {
+        logoUrl: toPublicUrl(logoPath),
+        coverUrl: toPublicUrl(coverPath),
+        gallery: galleryPaths.map((path) => ({ path, url: toPublicUrl(path)! })),
+        galleryUrls: galleryPaths.map((path) => toPublicUrl(path)!),
+        videoPublicId: video?.publicId ?? null,
+        video,
+      },
       categories,
       categoryMeta: categories.map((id) => getServiceCategoryConfig(id)),
-      coverageProvinceIds: Array.isArray(row.child.coverageProvinceIds)
-        ? row.child.coverageProvinceIds
-        : [],
-      coverageNationwide: row.child.coverageNationwide,
-      coverageNotes: row.child.coverageNotes,
-      defaultServiceRadiusKm: row.child.defaultServiceRadiusKm,
-      presenceSharingEnabled: row.child.presenceSharingEnabled,
-      yearsOfExperience: row.child.yearsOfExperience,
-      interestTags: parseStringArray(row.child.interestTags),
-      trustLevel: row.parent.trustLevel,
-      trustScore: row.parent.trustScore,
-      contactPhone: row.parent.contactPhone,
-      whatsappPhone: row.parent.whatsappPhone,
-      websiteUrl: row.parent.websiteUrl,
-      instagramUrl: row.parent.instagramUrl,
-      telegramUrl: row.parent.telegramUrl,
-      provinceId: row.child.provinceId,
-      cityId: row.child.cityId,
-      latitude: row.child.latitude,
-      longitude: row.child.longitude,
-      address: row.child.address,
+      specialtyPayload,
+      coverageProvinceIds: Array.isArray(profile.coverageProvinceIds) ? profile.coverageProvinceIds : [],
+      coverageNationwide: profile.coverageNationwide,
+      coverageNotes: profile.coverageNotes,
+      defaultServiceRadiusKm: profile.defaultServiceRadiusKm,
+      presenceSharingEnabled: profile.presenceSharingEnabled,
+      yearsOfExperience: profile.yearsOfExperience,
+      interestTags: parseStringArray(profile.interestTags),
+      contactPhone: profile.contactPhone,
+      whatsappPhone: profile.whatsappPhone,
+      websiteUrl: profile.websiteUrl,
+      instagramUrl: profile.instagramUrl,
+      telegramUrl: profile.telegramUrl,
+      provinceId: profile.provinceId,
+      cityId: profile.cityId,
+      latitude: profile.latitude,
+      longitude: profile.longitude,
+      address: profile.address,
       cityName: location?.cityName ?? null,
       provinceName: location?.provinceName ?? null,
       locationLabel: location?.label ?? null,
-      publishedAt: row.parent.publishedAt,
+      publishedAt: profile.publishedAt,
+      freeWindows: availability.data,
+      outages: availability.outages,
+      activeOutage: availability.activeOutage,
       offerings: await Promise.all(
         offerings.map((o) => serviceOfferingServiceInstance.serialize(o, { includeMedia: true })),
       ),

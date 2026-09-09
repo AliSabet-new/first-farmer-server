@@ -5,7 +5,6 @@ import {
   equipmentBusinessProfiles,
   inputsBusinessProfiles,
   productBusinessProfiles,
-  serviceBusinessProfiles,
 } from "@/config";
 import type { DbOrTx } from "@/common/types/db.types";
 import { coalesceChildBusinessLogoPath } from "@modules/business/business-brand.utils";
@@ -19,7 +18,7 @@ export type SellerBusinessPreview = {
   id: number;
   slug: string;
   name: string | null;
-  kind: "PRODUCT" | "INPUTS" | "EQUIPMENT" | "SERVICE";
+  kind: "PRODUCT" | "INPUTS" | "EQUIPMENT";
   trustLevel: number;
   trustScore: number | null;
   logoPath: string | null;
@@ -50,29 +49,18 @@ const toPreview = (row: {
   inputsStatus: string | null;
   equipmentName: string | null;
   equipmentStatus: string | null;
-  serviceName: string | null;
-  serviceStatus: string | null;
 }): SellerBusinessPreview | null => {
   const productActive = row.productStatus === "ACTIVE";
   const inputsActive = row.inputsStatus === "ACTIVE";
   const equipmentActive = row.equipmentStatus === "ACTIVE";
-  const serviceActive = row.serviceStatus === "ACTIVE";
-  if (!productActive && !inputsActive && !equipmentActive && !serviceActive) return null;
+  if (!productActive && !inputsActive && !equipmentActive) return null;
 
-  const kind = productActive
-    ? "PRODUCT"
-    : inputsActive
-      ? "INPUTS"
-      : equipmentActive
-        ? "EQUIPMENT"
-        : "SERVICE";
+  const kind = productActive ? "PRODUCT" : inputsActive ? "INPUTS" : "EQUIPMENT";
   const name = productActive
     ? row.productName
     : inputsActive
       ? row.inputsName
-      : equipmentActive
-        ? row.equipmentName
-        : row.serviceName;
+      : row.equipmentName;
   const trustLevel = row.trustLevel ?? 1;
 
   return {
@@ -111,8 +99,6 @@ export async function fetchSellerBusinessByUserIds(
       inputsStatus: inputsBusinessProfiles.status,
       equipmentName: equipmentBusinessProfiles.name,
       equipmentStatus: equipmentBusinessProfiles.status,
-      serviceName: serviceBusinessProfiles.name,
-      serviceStatus: serviceBusinessProfiles.status,
     })
     .from(businessProfiles)
     .leftJoin(productBusinessProfiles, eq(productBusinessProfiles.businessId, businessProfiles.id))
@@ -121,7 +107,6 @@ export async function fetchSellerBusinessByUserIds(
       equipmentBusinessProfiles,
       eq(equipmentBusinessProfiles.businessId, businessProfiles.id),
     )
-    .leftJoin(serviceBusinessProfiles, eq(serviceBusinessProfiles.businessId, businessProfiles.id))
     .where(
       and(
         inArray(businessProfiles.ownerUserId, ids),

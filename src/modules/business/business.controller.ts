@@ -4,6 +4,7 @@ import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
 import { businessServiceInstance, BusinessService } from "@modules/business/business.service";
 import { businessCoworkerServiceInstance } from "@modules/business/business-coworker.service";
+import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
 import { supplierListingServiceInstance } from "@modules/supply/supplier-listing.service";
 import { supplyContractServiceInstance } from "@modules/supply/supply-contract.service";
 import type { LockCollateralBodyType } from "@modules/supply/supply-contract.dto";
@@ -87,7 +88,7 @@ export class BusinessController {
   });
 
   patchServiceChild = catchAsync<PatchBusinessChildSchemaType>(async (req, res) => {
-    const data = await this.service.patchChild(req.userId!, "SERVICE", req.body);
+    const data = await serviceProfileServiceInstance.patchMine(req.userId!, req.body);
     res.json(ApiResponse.success(data));
   });
 

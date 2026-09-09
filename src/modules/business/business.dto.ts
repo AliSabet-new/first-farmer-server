@@ -10,9 +10,7 @@ import {
   EquipmentKindPayloadSchema,
   InputsKindPayloadSchema,
   ProductKindPayloadSchema,
-  ServiceKindPayloadSchema,
 } from "@modules/business/business-kind.registry";
-import { serviceCategoriesRequireHomeCity } from "@/config/schema/service-category.registry";
 
 const emptyToNull = z.literal("").transform(() => null);
 
@@ -37,7 +35,6 @@ const kindPayloadField = z.preprocess((value) => coerceKindPayloadRaw(value), z.
 function validateKindPayload(kind: (typeof BUSINESS_KINDS)[number], kindPayload: unknown) {
   if (kind === "PRODUCT") return ProductKindPayloadSchema.safeParse(kindPayload);
   if (kind === "INPUTS") return InputsKindPayloadSchema.safeParse(kindPayload);
-  if (kind === "SERVICE") return ServiceKindPayloadSchema.safeParse(kindPayload);
   return EquipmentKindPayloadSchema.safeParse(kindPayload);
 }
 
@@ -46,28 +43,15 @@ const optionalCityId = z.preprocess((value) => {
   return value;
 }, z.coerce.number().int().positive().optional());
 
-function assertHomeCityIfRequired(
-  data: { kind: (typeof BUSINESS_KINDS)[number]; cityId?: number; kindPayload?: unknown },
+function assertHomeCityRequired(
+  data: { cityId?: number },
   ctx: z.RefinementCtx,
 ) {
-  if (data.kind !== "SERVICE") {
-    if (data.cityId == null) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["cityId"],
-        message: "انتخاب شهر الزامی است",
-      });
-    }
-    return;
-  }
-  const categories = Array.isArray((data.kindPayload as { categories?: unknown } | undefined)?.categories)
-    ? ((data.kindPayload as { categories: string[] }).categories ?? [])
-    : [];
-  if (serviceCategoriesRequireHomeCity(categories) && data.cityId == null) {
+  if (data.cityId == null) {
     ctx.addIssue({
       code: "custom",
       path: ["cityId"],
-      message: "برای این دسته خدمات انتخاب شهر الزامی است",
+      message: "انتخاب شهر الزامی است",
     });
   }
 }
@@ -128,7 +112,7 @@ export const CreateBusinessApplicationSchema = z.preprocess(
       });
     }
 
-    assertHomeCityIfRequired(data, ctx);
+    assertHomeCityRequired(data, ctx);
   }),
 );
 export type CreateBusinessApplicationSchemaType = z.infer<typeof CreateBusinessApplicationSchema>;
@@ -139,7 +123,6 @@ export const UpdateBusinessApplicationSchema = z.preprocess(
     .extend({
       kind: z.enum(BUSINESS_KINDS).optional(),
       kindPayload: kindPayloadField.optional(),
-      /** Allow clearing home city for LIVE service providers. */
       cityId: z.preprocess((value) => {
         if (value === "" || value === null) return null;
         if (value === undefined) return undefined;
@@ -317,7 +300,7 @@ export const AdminProvisionBusinessSchema = BusinessApplicationIntroSchema.exten
       message: parsed.error.issues[0]?.message ?? "اطلاعات فعالیت نامعتبر است.",
     });
   }
-  assertHomeCityIfRequired(data, ctx);
+  assertHomeCityRequired(data, ctx);
 });
 export type AdminProvisionBusinessSchemaType = z.infer<typeof AdminProvisionBusinessSchema>;
 

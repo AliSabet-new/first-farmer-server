@@ -37,7 +37,7 @@ export const normalizeSupplierRole = (role: string): string => ROLE_ALIASES[role
 
 export const parseSupplierRoles = (
   value: unknown,
-  kind?: BusinessKind,
+  kind?: BusinessKind | "SERVICE",
 ): SupplierRole[] => {
   if (kind === "SERVICE") return [];
 
@@ -738,7 +738,7 @@ const DOC_ACCEPT = `${IMAGE_ACCEPT},application/pdf`;
 
 export const buildSpecialtyFormBlueprint = (
   supplierRoles: unknown,
-  kind?: BusinessKind,
+  kind?: BusinessKind | "SERVICE",
 ): {
   version: number;
   title: string;

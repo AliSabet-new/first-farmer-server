@@ -589,6 +589,41 @@
       "when": 1788685000000,
       "tag": "0083_supply_delivery_location_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "5",
+      "when": 1788686000000,
+      "tag": "0084_service_calendar_mvp",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "5",
+      "when": 1788687000000,
+      "tag": "0085_service_profiles_split",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "5",
+      "when": 1788688000000,
+      "tag": "0086_business_applications_kind_goods_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "5",
+      "when": 1788689000000,
+      "tag": "0087_service_domain_reset",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "5",
+      "when": 1788690000000,
+      "tag": "0088_service_location_optional",
+      "breakpoints": true
     }
   ]
 }

@@ -172,16 +172,15 @@ export function isLiveLocationPolicy(policy: ServiceLocationPolicy): boolean {
   return policy === "LIVE";
 }
 
-/** STATIC categories need a home city; LIVE/NONE can rely on presence or coverage only. */
+/**
+ * All service applications require a home city + map pin so farmers can
+ * see where the provider is based (LIVE presence is still optional later).
+ */
 export function serviceCategoriesRequireHomeCity(
   categories: readonly string[] | null | undefined,
 ): boolean {
-  const list = categories ?? [];
-  if (list.length === 0) return true;
-  return list.some((id) => {
-    if (!(SERVICE_CATEGORIES as readonly string[]).includes(id)) return true;
-    return getServiceCategoryConfig(id as ServiceCategory).locationPolicy === "STATIC";
-  });
+  void categories;
+  return true;
 }
 
 /** Exhaustiveness guard — fails compile if a category is missing from the registry. */

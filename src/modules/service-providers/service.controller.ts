@@ -9,20 +9,28 @@ import { serviceRequestServiceInstance } from "@modules/service-providers/servic
 import type {
   AdminReviewServiceRequestSchemaType,
   AdminServiceRequestQuerySchemaType,
+  ConfirmRescheduleSchemaType,
+  CreateAvailabilitySlotSchemaType,
+  CreateEquipmentOutageSchemaType,
   CreateServiceOfferingSchemaType,
   CreateServiceQuoteSchemaType,
   CreateServiceRequestSchemaType,
+  ListAvailabilitySlotsQuerySchemaType,
   PatchPresenceSharingSchemaType,
   PatchServiceRequestStatusSchemaType,
   PublicServiceOfferingQuerySchemaType,
   PublicServiceProviderQuerySchemaType,
+  PublicAvailabilityQuerySchemaType,
+  RescheduleWindowSchemaType,
   ServiceMarkersQuerySchemaType,
   ServiceOfferingMineQuerySchemaType,
   ServiceRequestMineQuerySchemaType,
+  UpdateAvailabilitySlotSchemaType,
   UpdateServiceOfferingSchemaType,
   UpdateServiceQuoteSchemaType,
   UpsertServicePresenceSchemaType,
 } from "@modules/service-providers/service.dto";
+import { serviceCalendarServiceInstance } from "@modules/service-providers/service-calendar.service";
 
 export class ServiceProvidersController {
   constructor(private readonly files: FileHelpers) {}
@@ -46,6 +54,12 @@ export class ServiceProvidersController {
 
   getProvider = catchAsync(async (req, res) => {
     const data = await serviceDirectoryServiceInstance.getProviderBySlug(String(req.params.slug));
+    res.json(ApiResponse.success(data));
+  });
+
+  listPublicAvailability = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as PublicAvailabilityQuerySchemaType;
+    const data = await serviceCalendarServiceInstance.listPublicFreeSlots(query);
     res.json(ApiResponse.success(data));
   });
 
@@ -107,7 +121,7 @@ export class ServiceProvidersController {
   });
 
   setPresenceOffline = catchAsync(async (req, res) => {
-    const data = await servicePresenceServiceInstance.setOffline(req.userId!, Number(req.params.id));
+    const data = await servicePresenceServiceInstance.setOffline(req.userId!);
     res.json(ApiResponse.success(data));
   });
 
@@ -117,6 +131,68 @@ export class ServiceProvidersController {
       Boolean(req.body.presenceSharingEnabled),
     );
     res.json(ApiResponse.success(data, "تنظیم اشتراک موقعیت ذخیره شد"));
+  });
+
+  /* ─── Calendar / outages ───────────────────────────────────────────────── */
+
+  listAvailabilitySlots = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as ListAvailabilitySlotsQuerySchemaType;
+    const data = await serviceCalendarServiceInstance.listMine(req.userId!, query);
+    res.json(ApiResponse.success(data));
+  });
+
+  createAvailabilitySlot = catchAsync<CreateAvailabilitySlotSchemaType>(async (req, res) => {
+    const data = await serviceCalendarServiceInstance.createFreeSlot(req.userId!, req.body);
+    res.status(201).json(ApiResponse.success(data, "اسلات ثبت شد"));
+  });
+
+  updateAvailabilitySlot = catchAsync<UpdateAvailabilitySlotSchemaType>(async (req, res) => {
+    const data = await serviceCalendarServiceInstance.updateSlot(
+      req.userId!,
+      Number(req.params.id),
+      req.body,
+    );
+    res.json(ApiResponse.success(data, "اسلات به‌روزرسانی شد"));
+  });
+
+  removeAvailabilitySlot = catchAsync(async (req, res) => {
+    const data = await serviceCalendarServiceInstance.removeSlot(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "اسلات حذف شد"));
+  });
+
+  listOutages = catchAsync(async (req, res) => {
+    const data = await serviceCalendarServiceInstance.listOutagesMine(req.userId!);
+    res.json(ApiResponse.success(data));
+  });
+
+  declareOutage = catchAsync<CreateEquipmentOutageSchemaType>(async (req, res) => {
+    const data = await serviceCalendarServiceInstance.declareOutage(req.userId!, req.body);
+    res.status(201).json(ApiResponse.success(data, "عدم دسترسی ثبت شد"));
+  });
+
+  resolveOutage = catchAsync(async (req, res) => {
+    const data = await serviceCalendarServiceInstance.resolveOutage(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "اعلام خرابی بسته شد"));
+  });
+
+  proposeReschedule = catchAsync<RescheduleWindowSchemaType>(async (req, res) => {
+    const data = await serviceCalendarServiceInstance.proposeReschedule(
+      req.userId!,
+      Number(req.params.id),
+      req.body.proposedWindowFrom,
+      req.body.proposedWindowTo,
+    );
+    res.json(ApiResponse.success(data, "زمان جایگزین پیشنهاد شد"));
+  });
+
+  confirmReschedule = catchAsync<ConfirmRescheduleSchemaType>(async (req, res) => {
+    const data = await serviceCalendarServiceInstance.confirmReschedule(
+      req.userId!,
+      Number(req.params.id),
+      req.body.proposedWindowFrom,
+      req.body.proposedWindowTo,
+    );
+    res.json(ApiResponse.success(data, "زمان جدید تأیید شد"));
   });
 
   /* ─── Requests / quotes ────────────────────────────────────────────────── */

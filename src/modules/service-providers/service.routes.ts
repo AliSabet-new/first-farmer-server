@@ -10,20 +10,27 @@ import {
 import {
   AdminReviewServiceRequestSchema,
   AdminServiceRequestQuerySchema,
+  ConfirmRescheduleSchema,
+  CreateAvailabilitySlotSchema,
+  CreateEquipmentOutageSchema,
   CreateServiceOfferingSchema,
   CreateServiceQuoteSchema,
   CreateServiceRequestSchema,
+  ListAvailabilitySlotsQuerySchema,
   PatchPresenceSharingSchema,
   PatchServiceRequestStatusSchema,
   PublicServiceOfferingQuerySchema,
   PublicServiceProviderQuerySchema,
+  PublicAvailabilityQuerySchema,
   QuoteIdParamSchema,
+  RescheduleWindowSchema,
   ServiceCategoryParamSchema,
   ServiceIdParamSchema,
   ServiceMarkersQuerySchema,
   ServiceOfferingMineQuerySchema,
   ServiceRequestMineQuerySchema,
   ServiceSlugParamSchema,
+  UpdateAvailabilitySlotSchema,
   UpdateServiceOfferingSchema,
   UpdateServiceQuoteSchema,
   UpsertServicePresenceSchema,
@@ -35,6 +42,11 @@ const c = serviceProvidersControllerInstance;
 const directoryRouter = Router();
 directoryRouter.get("/categories", c.listCategories);
 directoryRouter.get("/categories/:category", validate({ params: ServiceCategoryParamSchema }), c.getCategory);
+directoryRouter.get(
+  "/availability",
+  validate({ query: PublicAvailabilityQuerySchema }),
+  c.listPublicAvailability,
+);
 directoryRouter.get("/", validate({ query: PublicServiceProviderQuerySchema }), c.listProviders);
 directoryRouter.get("/:slug", validate({ params: ServiceSlugParamSchema }), c.getProvider);
 
@@ -73,6 +85,8 @@ meServiceRouter.patch(
 );
 meServiceRouter.delete("/offerings/:id", validate({ params: ServiceIdParamSchema }), c.removeOffering);
 meServiceRouter.put("/presence", validate({ body: UpsertServicePresenceSchema }), c.upsertPresence);
+meServiceRouter.post("/presence/offline", c.setPresenceOffline);
+/** @deprecated Prefer POST /presence/offline — :id ignored (presence is 1:1 per profile). */
 meServiceRouter.post(
   "/presence/:id/offline",
   validate({ params: ServiceIdParamSchema }),
@@ -82,6 +96,33 @@ meServiceRouter.patch(
   "/presence-sharing",
   validate({ body: PatchPresenceSharingSchema }),
   c.patchPresenceSharing,
+);
+meServiceRouter.get(
+  "/calendar/slots",
+  validate({ query: ListAvailabilitySlotsQuerySchema }),
+  c.listAvailabilitySlots,
+);
+meServiceRouter.post(
+  "/calendar/slots",
+  validate({ body: CreateAvailabilitySlotSchema }),
+  c.createAvailabilitySlot,
+);
+meServiceRouter.patch(
+  "/calendar/slots/:id",
+  validate({ params: ServiceIdParamSchema, body: UpdateAvailabilitySlotSchema }),
+  c.updateAvailabilitySlot,
+);
+meServiceRouter.delete(
+  "/calendar/slots/:id",
+  validate({ params: ServiceIdParamSchema }),
+  c.removeAvailabilitySlot,
+);
+meServiceRouter.get("/outages", c.listOutages);
+meServiceRouter.post("/outages", validate({ body: CreateEquipmentOutageSchema }), c.declareOutage);
+meServiceRouter.post(
+  "/outages/:id/resolve",
+  validate({ params: ServiceIdParamSchema }),
+  c.resolveOutage,
 );
 meServiceRouter.get("/requests", validate({ query: ServiceRequestMineQuerySchema }), c.listMineRequests);
 
@@ -121,6 +162,16 @@ jobsRouter.post(
   "/:id/quotes/:quoteId/reject",
   validate({ params: QuoteIdParamSchema }),
   c.rejectQuote,
+);
+jobsRouter.post(
+  "/:id/propose-reschedule",
+  validate({ params: ServiceIdParamSchema, body: RescheduleWindowSchema }),
+  c.proposeReschedule,
+);
+jobsRouter.post(
+  "/:id/confirm-reschedule",
+  validate({ params: ServiceIdParamSchema, body: ConfirmRescheduleSchema }),
+  c.confirmReschedule,
 );
 
 /** Admin */

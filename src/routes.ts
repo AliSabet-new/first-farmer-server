@@ -48,6 +48,8 @@ import {
   serviceCategoryRoutes,
   serviceOfferingsPublicRoutes,
   serviceJobsRoutes,
+  serviceApplicationRoutes,
+  meServiceRoutes,
 } from "@modules/service-providers";
 
 const rootRouter = Router();
@@ -137,10 +139,12 @@ rootRouter.use("/inputs-supply", inputsSupplyRoutes);
 rootRouter.use("/equipment-supply", equipmentSupplyRoutes);
 
 // ─── Service PROVIDERS (farm work — NOT goods suppliers; no listings/inquiries) ─
+rootRouter.use("/service-applications", serviceApplicationRoutes);
 rootRouter.use("/service-providers", serviceProvidersPublicRoutes);
 rootRouter.use("/services/:category", serviceCategoryRoutes);
 rootRouter.use("/service-offerings", serviceOfferingsPublicRoutes);
 rootRouter.use("/service-jobs", serviceJobsRoutes);
+rootRouter.use("/me/service", meServiceRoutes);
 
 // ─── Admin ───────────────────────────────────────────────────────────────────
 rootRouter.use("/admin", adminRoutes);

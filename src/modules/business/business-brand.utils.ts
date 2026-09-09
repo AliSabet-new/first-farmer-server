@@ -4,23 +4,20 @@ import {
   equipmentBusinessProfiles,
   inputsBusinessProfiles,
   productBusinessProfiles,
-  serviceBusinessProfiles,
 } from "@/config";
 
-/** Display name from any child stack (goods suppliers + service providers). */
+/** Display name from goods supplier child stacks. */
 export const coalesceChildBusinessName = sql<string | null>`COALESCE(
   NULLIF(${productBusinessProfiles.name}, ''),
   NULLIF(${inputsBusinessProfiles.name}, ''),
-  NULLIF(${equipmentBusinessProfiles.name}, ''),
-  NULLIF(${serviceBusinessProfiles.name}, '')
+  NULLIF(${equipmentBusinessProfiles.name}, '')
 )`;
 
-/** Logo path from any child stack. */
+/** Logo path from goods supplier child stacks. */
 export const coalesceChildBusinessLogoPath = sql<string | null>`COALESCE(
   NULLIF(${productBusinessProfiles.logoPath}, ''),
   NULLIF(${inputsBusinessProfiles.logoPath}, ''),
-  NULLIF(${equipmentBusinessProfiles.logoPath}, ''),
-  NULLIF(${serviceBusinessProfiles.logoPath}, '')
+  NULLIF(${equipmentBusinessProfiles.logoPath}, '')
 )`;
 
 export const pickChildBrand = <

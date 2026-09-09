@@ -4,12 +4,12 @@ import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
 import { formBoolean } from "@/common/utils/form-boolean";
 import {
   SERVICE_CATEGORIES,
-  SERVICE_MODES,
+  SERVICE_PRESENCE_SOURCES,
   SERVICE_PRESENCE_STATUSES,
   SERVICE_PRICING_BASES,
-  SERVICE_QUOTE_STATUSES,
+  SERVICE_REQUEST_KINDS,
   SERVICE_REQUEST_STATUSES,
-  SERVICE_VISIBILITIES,
+  SERVICE_AVAILABILITY_SLOT_STATUSES,
   STATUSES,
   APPROVAL_STATUSES,
 } from "@/config/schema/enums";
@@ -27,17 +27,6 @@ const specialtyJsonField = z.preprocess((value) => {
     return value;
   }
 }, z.record(z.string(), z.unknown()).default({}));
-
-const modesField = z.preprocess((value) => {
-  if (typeof value !== "string") return value;
-  const trimmed = value.trim();
-  if (!trimmed) return ["SERVICE"];
-  try {
-    return JSON.parse(trimmed) as unknown;
-  } catch {
-    return value;
-  }
-}, z.array(z.enum(SERVICE_MODES)).min(1).max(2).default(["SERVICE"]));
 
 /* ─── Category / hub ─────────────────────────────────────────────────────── */
 
@@ -72,7 +61,6 @@ export const CreateServiceOfferingSchema = z.object({
   category: z.enum(SERVICE_CATEGORIES),
   title: z.string().trim().min(3).max(255),
   description: z.string().trim().max(4000).optional().nullable().or(emptyToNull),
-  modes: modesField,
   status: z.enum(STATUSES).optional(),
   isAvailable: formBoolean.optional(),
   includesOperator: formBoolean.optional(),
@@ -80,11 +68,6 @@ export const CreateServiceOfferingSchema = z.object({
   priceRate: z.coerce.number().positive().optional().nullable(),
   priceNegotiable: formBoolean.optional(),
   currency: z.string().trim().min(3).max(8).default("IRR"),
-  cityId: z.coerce.number().int().positive().optional().nullable(),
-  baseLatitude: z.coerce.number().min(-90).max(90).optional().nullable(),
-  baseLongitude: z.coerce.number().min(-180).max(180).optional().nullable(),
-  baseAddress: z.string().trim().max(500).optional().nullable().or(emptyToNull),
-  serviceRadiusKm: z.coerce.number().int().min(1).max(500).optional().nullable(),
   specialtyJson: specialtyJsonField,
   sortOrder: z.coerce.number().int().min(0).max(9999).optional(),
   publish: formBoolean.optional(),
@@ -128,17 +111,25 @@ export const ServiceMarkersQuerySchema = z.object({
 });
 export type ServiceMarkersQuerySchemaType = z.infer<typeof ServiceMarkersQuerySchema>;
 
+export const PublicAvailabilityQuerySchema = z.object({
+  serviceProfileId: z.coerce.number().int().positive(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+export type PublicAvailabilityQuerySchemaType = z.infer<typeof PublicAvailabilityQuerySchema>;
+
 /* ─── Presence ───────────────────────────────────────────────────────────── */
 
 export const UpsertServicePresenceSchema = z
   .object({
-    offeringId: z.coerce.number().int().positive(),
     latitude: z.coerce.number().min(-90).max(90).optional(),
     longitude: z.coerce.number().min(-180).max(180).optional(),
     accuracyM: z.coerce.number().min(0).max(5000).optional().nullable(),
     heading: z.coerce.number().min(0).max(360).optional().nullable(),
     speedKmh: z.coerce.number().min(0).max(300).optional().nullable(),
-    status: z.enum(SERVICE_PRESENCE_STATUSES).default("AVAILABLE"),
+    status: z.enum(SERVICE_PRESENCE_STATUSES).optional(),
+    source: z.enum(SERVICE_PRESENCE_SOURCES).optional(),
   })
   .superRefine((data, ctx) => {
     const hasLat = data.latitude != null;
@@ -154,7 +145,6 @@ export const UpsertServicePresenceSchema = z
 export type UpsertServicePresenceSchemaType = z.infer<typeof UpsertServicePresenceSchema>;
 
 export const PatchPresenceStatusSchema = z.object({
-  offeringId: z.coerce.number().int().positive(),
   status: z.enum(SERVICE_PRESENCE_STATUSES),
 });
 export type PatchPresenceStatusSchemaType = z.infer<typeof PatchPresenceStatusSchema>;
@@ -164,78 +154,215 @@ export const PatchPresenceSharingSchema = z.object({
 });
 export type PatchPresenceSharingSchemaType = z.infer<typeof PatchPresenceSharingSchema>;
 
-/* ─── Requests / quotes ──────────────────────────────────────────────────── */
+/* ─── Calendar / outages (MVP) ───────────────────────────────────────────── */
 
-export const CreateServiceRequestSchema = z
+export const ListAvailabilitySlotsQuerySchema = PaginationQuerySchema.extend({
+  status: z.enum(SERVICE_AVAILABILITY_SLOT_STATUSES).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+export type ListAvailabilitySlotsQuerySchemaType = z.infer<typeof ListAvailabilitySlotsQuerySchema>;
+
+export const CreateAvailabilitySlotSchema = z
   .object({
-    category: z.enum(SERVICE_CATEGORIES),
-    visibility: z.enum(SERVICE_VISIBILITIES).default("OPEN"),
-    targetBusinessId: z.coerce.number().int().positive().optional().nullable(),
-    targetOfferingId: z.coerce.number().int().positive().optional().nullable(),
-    title: z.string().trim().min(3).max(255),
-    description: z.string().trim().max(4000).optional().nullable().or(emptyToNull),
-    cityId: z.coerce.number().int().positive().optional().nullable(),
-    jobLatitude: z.coerce.number().min(-90).max(90).optional().nullable(),
-    jobLongitude: z.coerce.number().min(-180).max(180).optional().nullable(),
-    jobAddress: z.string().trim().max(500).optional().nullable().or(emptyToNull),
-    windowFrom: z.coerce.date().optional().nullable(),
-    windowTo: z.coerce.date().optional().nullable(),
-    areaHectare: z.coerce.number().positive().optional().nullable(),
-    estimatedDurationHours: z.coerce.number().positive().optional().nullable(),
-    preferredPricingBasis: z.enum(SERVICE_PRICING_BASES).optional().nullable(),
-    budgetAmount: z.coerce.number().positive().optional().nullable(),
-    specialtyJson: specialtyJsonField,
-    deadlineAt: z.coerce.date().optional().nullable(),
+    startsAt: z.coerce.date(),
+    endsAt: z.coerce.date(),
+    status: z.enum(["FREE", "BLOCKED"] as const).default("FREE"),
+    note: z.string().trim().max(500).optional().nullable().or(emptyToNull),
   })
   .superRefine((data, ctx) => {
-    if (data.visibility === "DIRECT" && !data.targetBusinessId && !data.targetOfferingId) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["targetOfferingId"],
-        message: "برای درخواست مستقیم، ارائه‌دهنده یا خدمت هدف الزامی است.",
-      });
+    if (data.endsAt.getTime() <= data.startsAt.getTime()) {
+      ctx.addIssue({ code: "custom", path: ["endsAt"], message: "پایان باید بعد از شروع باشد." });
     }
-    const hasLat = data.jobLatitude != null;
-    const hasLng = data.jobLongitude != null;
-    if (hasLat !== hasLng) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["jobLatitude"],
-        message: "عرض و طول جغرافیایی محل کار باید با هم ارسال شوند.",
-      });
+  });
+export type CreateAvailabilitySlotSchemaType = z.infer<typeof CreateAvailabilitySlotSchema>;
+
+export const UpdateAvailabilitySlotSchema = CreateAvailabilitySlotSchema.partial();
+export type UpdateAvailabilitySlotSchemaType = z.infer<typeof UpdateAvailabilitySlotSchema>;
+
+export const CreateEquipmentOutageSchema = z
+  .object({
+    startsAt: z.coerce.date(),
+    endsAt: z.coerce.date(),
+    reason: z.string().trim().max(2000).optional().nullable().or(emptyToNull),
+  })
+  .superRefine((data, ctx) => {
+    if (data.endsAt.getTime() <= data.startsAt.getTime()) {
+      ctx.addIssue({ code: "custom", path: ["endsAt"], message: "پایان باید بعد از شروع باشد." });
     }
-    const config = getServiceCategoryConfig(data.category);
-    if (config.locationPolicy === "LIVE" && (!hasLat || !hasLng)) {
+  });
+export type CreateEquipmentOutageSchemaType = z.infer<typeof CreateEquipmentOutageSchema>;
+
+export const RescheduleWindowSchema = z
+  .object({
+    proposedWindowFrom: z.coerce.date(),
+    proposedWindowTo: z.coerce.date(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.proposedWindowTo.getTime() <= data.proposedWindowFrom.getTime()) {
       ctx.addIssue({
         code: "custom",
-        path: ["jobLatitude"],
-        message: "موقعیت محل کار روی نقشه برای این دسته خدمات الزامی است.",
+        path: ["proposedWindowTo"],
+        message: "پایان باید بعد از شروع باشد.",
       });
     }
   });
+export type RescheduleWindowSchemaType = z.infer<typeof RescheduleWindowSchema>;
+
+/** Farmer confirm can omit dates and use the provider's stored proposal. */
+export const ConfirmRescheduleSchema = z
+  .object({
+    proposedWindowFrom: z.coerce.date().optional(),
+    proposedWindowTo: z.coerce.date().optional(),
+  })
+  .superRefine((data, ctx) => {
+    const from = data.proposedWindowFrom;
+    const to = data.proposedWindowTo;
+    if ((from == null) !== (to == null)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["proposedWindowTo"],
+        message: "شروع و پایان باید با هم ارسال شوند.",
+      });
+      return;
+    }
+    if (from != null && to != null && to.getTime() <= from.getTime()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["proposedWindowTo"],
+        message: "پایان باید بعد از شروع باشد.",
+      });
+    }
+  });
+export type ConfirmRescheduleSchemaType = z.infer<typeof ConfirmRescheduleSchema>;
+
+/* ─── Requests / quotes ──────────────────────────────────────────────────── */
+
+export const CreateServiceRequestSchema = z.preprocess(
+  (raw) => {
+    if (raw == null || typeof raw !== "object" || Array.isArray(raw)) return raw;
+    const input = { ...(raw as Record<string, unknown>) };
+
+    if (input.targetServiceProfileId == null && input.targetBusinessId != null) {
+      input.targetServiceProfileId = input.targetBusinessId;
+    }
+    delete input.targetBusinessId;
+
+    if (input.kind == null && typeof input.visibility === "string") {
+      if (input.visibility === "OPEN") input.kind = "OPEN_REQUEST";
+      else if (input.visibility === "DIRECT") input.kind = "DIRECT_INQUIRY";
+    }
+    delete input.visibility;
+
+    return input;
+  },
+  z
+    .object({
+      category: z.enum(SERVICE_CATEGORIES),
+      kind: z.enum(SERVICE_REQUEST_KINDS).default("OPEN_REQUEST"),
+      targetServiceProfileId: z.coerce.number().int().positive().optional().nullable(),
+      targetOfferingId: z.coerce.number().int().positive().optional().nullable(),
+      title: z.string().trim().min(3).max(255),
+      description: z.string().trim().max(4000).optional().nullable().or(emptyToNull),
+      cityId: z.coerce.number().int().positive().optional().nullable(),
+      jobLatitude: z.coerce.number().min(-90).max(90).optional().nullable(),
+      jobLongitude: z.coerce.number().min(-180).max(180).optional().nullable(),
+      jobAddress: z.string().trim().max(500).optional().nullable().or(emptyToNull),
+      windowFrom: z.coerce.date().optional().nullable(),
+      windowTo: z.coerce.date().optional().nullable(),
+      windowFlexible: formBoolean.optional(),
+      areaHectare: z.coerce.number().positive().optional().nullable(),
+      estimatedDurationHours: z.coerce.number().positive().optional().nullable(),
+      preferredPricingBasis: z.enum(SERVICE_PRICING_BASES).optional().nullable(),
+      budgetAmount: z.coerce.number().positive().optional().nullable(),
+      specialtyJson: specialtyJsonField,
+      deadlineAt: z.coerce.date().optional().nullable(),
+    })
+    .superRefine((data, ctx) => {
+      if (data.kind === "DIRECT_INQUIRY" && !data.targetServiceProfileId && !data.targetOfferingId) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["targetServiceProfileId"],
+          message: "برای درخواست مستقیم، ارائه‌دهنده یا خدمت هدف الزامی است.",
+        });
+      }
+      const hasLat = data.jobLatitude != null;
+      const hasLng = data.jobLongitude != null;
+      if (hasLat !== hasLng) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["jobLatitude"],
+          message: "عرض و طول جغرافیایی محل کار باید با هم ارسال شوند.",
+        });
+      }
+      const config = getServiceCategoryConfig(data.category);
+      if (config.locationPolicy === "LIVE" && (!hasLat || !hasLng)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["jobLatitude"],
+          message: "موقعیت محل کار روی نقشه برای این دسته خدمات الزامی است.",
+        });
+      }
+    }),
+);
 export type CreateServiceRequestSchemaType = z.infer<typeof CreateServiceRequestSchema>;
 
 export const ServiceRequestMineQuerySchema = PaginationQuerySchema.extend({
   category: z.enum(SERVICE_CATEGORIES).optional(),
   status: z.enum(SERVICE_REQUEST_STATUSES).optional(),
+  kind: z.enum(SERVICE_REQUEST_KINDS).optional(),
   role: z.enum(["requester", "provider"]).default("requester"),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 export type ServiceRequestMineQuerySchemaType = z.infer<typeof ServiceRequestMineQuerySchema>;
 
-export const CreateServiceQuoteSchema = z.object({
-  offeringId: z.coerce.number().int().positive().optional().nullable(),
-  price: z.coerce.number().positive(),
-  pricingBasis: z.enum(SERVICE_PRICING_BASES).default("PER_JOB"),
-  currency: z.string().trim().min(3).max(8).default("IRR"),
-  proposedWindowFrom: z.coerce.date().optional().nullable(),
-  proposedWindowTo: z.coerce.date().optional().nullable(),
-  includesOperator: formBoolean.optional(),
-  message: z.string().trim().max(2000).optional().nullable().or(emptyToNull),
-  specialtyJson: specialtyJsonField,
-});
+export const CreateServiceQuoteSchema = z
+  .object({
+    offeringId: z.coerce.number().int().positive().optional().nullable(),
+    price: z.coerce.number().positive(),
+    pricingBasis: z.enum(SERVICE_PRICING_BASES).default("PER_JOB"),
+    currency: z.string().trim().min(3).max(8).default("IRR"),
+    proposedWindowFrom: z.coerce.date(),
+    proposedWindowTo: z.coerce.date(),
+    includesOperator: formBoolean.optional(),
+    message: z.string().trim().max(2000).optional().nullable().or(emptyToNull),
+    specialtyJson: specialtyJsonField,
+  })
+  .superRefine((data, ctx) => {
+    if (data.proposedWindowTo.getTime() <= data.proposedWindowFrom.getTime()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["proposedWindowTo"],
+        message: "پایان بازه پیشنهادی باید بعد از شروع باشد.",
+      });
+    }
+  });
 export type CreateServiceQuoteSchemaType = z.infer<typeof CreateServiceQuoteSchema>;
 
-export const UpdateServiceQuoteSchema = CreateServiceQuoteSchema.partial();
+export const UpdateServiceQuoteSchema = z
+  .object({
+    offeringId: z.coerce.number().int().positive().optional().nullable(),
+    price: z.coerce.number().positive().optional(),
+    pricingBasis: z.enum(SERVICE_PRICING_BASES).optional(),
+    currency: z.string().trim().min(3).max(8).optional(),
+    proposedWindowFrom: z.coerce.date().optional().nullable(),
+    proposedWindowTo: z.coerce.date().optional().nullable(),
+    includesOperator: formBoolean.optional(),
+    message: z.string().trim().max(2000).optional().nullable().or(emptyToNull),
+    specialtyJson: specialtyJsonField.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.proposedWindowFrom != null && data.proposedWindowTo != null) {
+      if (data.proposedWindowTo.getTime() <= data.proposedWindowFrom.getTime()) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["proposedWindowTo"],
+          message: "پایان بازه پیشنهادی باید بعد از شروع باشد.",
+        });
+      }
+    }
+  });
 export type UpdateServiceQuoteSchemaType = z.infer<typeof UpdateServiceQuoteSchema>;
 
 export const PatchServiceRequestStatusSchema = z.object({

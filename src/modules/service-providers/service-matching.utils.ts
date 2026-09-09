@@ -3,7 +3,7 @@ import type { ServiceCategory } from "@/config/schema/enums";
 import { haversineKm, parseCoord } from "@modules/service-providers/service-geo.utils";
 
 export type ServiceProviderMatchProfile = {
-  businessId: number;
+  serviceProfileId: number;
   categories: ServiceCategory[];
   coverageProvinceIds: number[];
   coverageNationwide: boolean;
@@ -15,7 +15,7 @@ export type ServiceProviderMatchProfile = {
 };
 
 export function buildServiceMatchProfile(input: {
-  businessId: number;
+  serviceProfileId: number;
   categories?: unknown;
   coverageProvinceIds?: unknown;
   coverageNationwide?: boolean | null;
@@ -26,7 +26,7 @@ export function buildServiceMatchProfile(input: {
   longitude?: string | number | null;
 }): ServiceProviderMatchProfile {
   return {
-    businessId: input.businessId,
+    serviceProfileId: input.serviceProfileId,
     categories: parseStringArray(input.categories) as ServiceCategory[],
     coverageProvinceIds: Array.isArray(input.coverageProvinceIds)
       ? input.coverageProvinceIds.map(Number).filter((n) => Number.isFinite(n))

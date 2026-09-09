@@ -93,8 +93,9 @@ export type ProductKindPayload = z.infer<typeof ProductKindPayloadSchema>;
 export type InputsKindPayload = z.infer<typeof InputsKindPayloadSchema>;
 export type EquipmentKindPayload = z.infer<typeof EquipmentKindPayloadSchema>;
 export type ServiceKindPayload = z.infer<typeof ServiceKindPayloadSchema>;
-export type KindPayload = ProductKindPayload | InputsKindPayload | EquipmentKindPayload | ServiceKindPayload;
 export type GoodsKindPayload = ProductKindPayload | InputsKindPayload | EquipmentKindPayload;
+/** @deprecated Prefer GoodsKindPayload for business; ServiceKindPayload for service module. */
+export type KindPayload = GoodsKindPayload | ServiceKindPayload;
 
 /** Multer FormData and some MySQL JSON reads leave kindPayload as a JSON string. */
 export function coerceKindPayloadRaw(raw: unknown): unknown {
@@ -112,11 +113,11 @@ export function coerceKindPayloadRaw(raw: unknown): unknown {
   return value;
 }
 
-export function parseKindPayload(kind: BusinessKind, raw: unknown): KindPayload {
+/** Goods business kinds only — SERVICE uses ServiceKindPayloadSchema.parse in the service module. */
+export function parseKindPayload(kind: BusinessKind, raw: unknown): GoodsKindPayload {
   const value = coerceKindPayloadRaw(raw);
   if (kind === "PRODUCT") return ProductKindPayloadSchema.parse(value);
   if (kind === "INPUTS") return InputsKindPayloadSchema.parse(value);
-  if (kind === "SERVICE") return ServiceKindPayloadSchema.parse(value);
   return EquipmentKindPayloadSchema.parse(value);
 }
 

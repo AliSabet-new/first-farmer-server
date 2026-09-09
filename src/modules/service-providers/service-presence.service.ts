@@ -1,17 +1,11 @@
-import { and, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 
-import {
-  businessProfiles,
-  serviceBusinessProfiles,
-  serviceOfferings,
-  servicePresence,
-} from "@/config";
+import { servicePresence, serviceProfiles } from "@/config";
 import { toDecimalString } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
-import { businessServiceInstance } from "@modules/business/business.service";
 import { platformSettingsServiceInstance } from "@modules/platform-settings/platform-settings.service";
 import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
-import type { ServiceCategory, ServicePresenceStatus } from "@/config/schema/enums";
+import { SERVICE_CATEGORIES, type ServiceCategory, type ServicePresenceStatus } from "@/config/schema/enums";
 import type {
   ServiceMarkersQuerySchemaType,
   UpsertServicePresenceSchemaType,
@@ -23,7 +17,7 @@ import {
   parseCoord,
 } from "@modules/service-providers/service-geo.utils";
 import { resolveServiceCategoryParam, toPublicMediaUrl } from "@modules/service-providers/service.utils";
-import { serviceOfferingServiceInstance } from "@modules/service-providers/service-offering.service";
+import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
 
 const DEFAULT_TTL_SECONDS = 600;
 const DEFAULT_MIN_INTERVAL_SECONDS = 10;
@@ -42,25 +36,56 @@ export class ServicePresenceService {
     };
   }
 
+  private resolveLiveCategory(rawCategories: unknown): ServiceCategory {
+    const categories = Array.isArray(rawCategories) ? (rawCategories as string[]) : [];
+    for (const id of categories) {
+      if (!(SERVICE_CATEGORIES as readonly string[]).includes(id)) continue;
+      const config = getServiceCategoryConfig(id as ServiceCategory);
+      if (config.supportsLivePresence && config.locationPolicy === "LIVE") {
+        return config.id;
+      }
+    }
+    throw new AppError("این پروفایل دسته خدمات با موقعیت زنده ندارد.", 400);
+  }
+
+  private serializePresence(row: {
+    serviceProfileId: number;
+    category: ServiceCategory;
+    latitude: string | number;
+    longitude: string | number;
+    status: ServicePresenceStatus | string;
+    geohash: string | null;
+    updatedAt: Date;
+    slug?: string | null;
+    name?: string | null;
+    logoPath?: string | null;
+  }) {
+    return {
+      serviceProfileId: row.serviceProfileId,
+      category: row.category,
+      latitude: typeof row.latitude === "number" ? row.latitude : parseCoord(row.latitude)!,
+      longitude: typeof row.longitude === "number" ? row.longitude : parseCoord(row.longitude)!,
+      status: row.status,
+      geohash: row.geohash,
+      updatedAt: row.updatedAt,
+      slug: row.slug ?? null,
+      name: row.name ?? null,
+      logoUrl: toPublicMediaUrl(row.logoPath ?? null),
+    };
+  }
+
   async upsert(userId: number, data: UpsertServicePresenceSchemaType) {
-    const { parent, child } = await businessServiceInstance.requireActiveServiceBusiness(userId);
-    if (!child.presenceSharingEnabled) {
+    const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
+    if (!profile.presenceSharingEnabled) {
       throw new AppError("اشتراک موقعیت زنده برای این پروفایل فعال نیست.", 403);
     }
 
-    const offering = await serviceOfferingServiceInstance.requireOwnedOffering(parent.id, data.offeringId);
-    const config = getServiceCategoryConfig(offering.category);
-    if (!config.supportsLivePresence || config.locationPolicy !== "LIVE") {
-      throw new AppError("این دسته خدمات از موقعیت زنده پشتیبانی نمی‌کند.", 400);
-    }
-    if (offering.status !== "ACTIVE" || !offering.isAvailable) {
-      throw new AppError("خدمت باید فعال و در دسترس باشد.", 400);
-    }
+    const category = this.resolveLiveCategory(profile.categories);
 
     const [existing] = await this.db.instance
       .select()
       .from(servicePresence)
-      .where(eq(servicePresence.offeringId, offering.id))
+      .where(eq(servicePresence.serviceProfileId, profile.id))
       .limit(1);
 
     const hasCoords = data.latitude != null && data.longitude != null;
@@ -68,23 +93,27 @@ export class ServicePresenceService {
       if (!existing) {
         throw new AppError("ابتدا یک موقعیت مکانی ارسال کنید.", 400);
       }
+      const status = data.status ?? existing.status;
       await this.db.instance
         .update(servicePresence)
         .set({
-          status: data.status,
-          source: "MANUAL",
+          status,
+          source: data.source ?? "MANUAL",
           updatedAt: new Date(),
         })
         .where(eq(servicePresence.id, existing.id));
-      return {
-        offeringId: offering.id,
-        category: offering.category,
-        latitude: parseCoord(existing.latitude)!,
-        longitude: parseCoord(existing.longitude)!,
-        status: data.status,
+      return this.serializePresence({
+        serviceProfileId: profile.id,
+        category: existing.category,
+        latitude: existing.latitude,
+        longitude: existing.longitude,
+        status,
         geohash: existing.geohash,
         updatedAt: new Date(),
-      };
+        slug: profile.slug,
+        name: profile.name,
+        logoPath: profile.logoPath,
+      });
     }
 
     const settings = await this.settings();
@@ -98,17 +127,17 @@ export class ServicePresenceService {
     const latitude = data.latitude!;
     const longitude = data.longitude!;
     const geohash = encodeGeohash(latitude, longitude);
+    const status = data.status ?? "AVAILABLE";
     const values = {
-      offeringId: offering.id,
-      businessId: parent.id,
-      category: offering.category,
+      serviceProfileId: profile.id,
+      category,
       latitude: toDecimalString(latitude)!,
       longitude: toDecimalString(longitude)!,
       accuracyM: data.accuracyM != null ? toDecimalString(data.accuracyM) : null,
       heading: data.heading != null ? toDecimalString(data.heading) : null,
       speedKmh: data.speedKmh != null ? toDecimalString(data.speedKmh) : null,
-      status: data.status,
-      source: "APP" as const,
+      status,
+      source: data.source ?? ("APP" as const),
       geohash,
       updatedAt: new Date(),
     };
@@ -119,15 +148,18 @@ export class ServicePresenceService {
       await this.db.instance.insert(servicePresence).values(values);
     }
 
-    return {
-      offeringId: offering.id,
-      category: offering.category,
+    return this.serializePresence({
+      serviceProfileId: profile.id,
+      category,
       latitude,
       longitude,
-      status: data.status,
+      status,
       geohash,
       updatedAt: new Date(),
-    };
+      slug: profile.slug,
+      name: profile.name,
+      logoPath: profile.logoPath,
+    });
   }
 
   /**
@@ -135,13 +167,13 @@ export class ServicePresenceService {
    * Bypasses rate limit; auto-enables presence sharing when starting a job.
    */
   async applyJobDrivenPresence(input: {
-    offeringId: number;
-    businessId: number;
+    serviceProfileId: number;
     category: ServiceCategory;
     latitude: number;
     longitude: number;
     status: Extract<ServicePresenceStatus, "BUSY" | "AVAILABLE" | "OFFLINE">;
     autoEnableSharing?: boolean;
+    activeRequestId?: number | null;
   }) {
     const config = getServiceCategoryConfig(input.category);
     if (!config.supportsLivePresence || config.locationPolicy !== "LIVE") {
@@ -150,64 +182,78 @@ export class ServicePresenceService {
 
     if (input.autoEnableSharing) {
       await this.db.instance
-        .update(serviceBusinessProfiles)
+        .update(serviceProfiles)
         .set({ presenceSharingEnabled: true })
-        .where(eq(serviceBusinessProfiles.businessId, input.businessId));
+        .where(eq(serviceProfiles.id, input.serviceProfileId));
     }
 
     const geohash = encodeGeohash(input.latitude, input.longitude);
     const values = {
-      offeringId: input.offeringId,
-      businessId: input.businessId,
+      serviceProfileId: input.serviceProfileId,
       category: input.category,
       latitude: toDecimalString(input.latitude)!,
       longitude: toDecimalString(input.longitude)!,
-      accuracyM: null,
-      heading: null,
-      speedKmh: null,
+      accuracyM: null as string | null,
+      heading: null as string | null,
+      speedKmh: null as string | null,
       status: input.status,
-      source: "MANUAL" as const,
+      source: "JOB" as const,
       geohash,
       updatedAt: new Date(),
+      ...(input.activeRequestId !== undefined ? { activeRequestId: input.activeRequestId } : {}),
     };
 
     const [existing] = await this.db.instance
       .select({ id: servicePresence.id })
       .from(servicePresence)
-      .where(eq(servicePresence.offeringId, input.offeringId))
+      .where(eq(servicePresence.serviceProfileId, input.serviceProfileId))
       .limit(1);
 
     if (existing) {
       await this.db.instance.update(servicePresence).set(values).where(eq(servicePresence.id, existing.id));
     } else {
-      await this.db.instance.insert(servicePresence).values(values);
+      await this.db.instance.insert(servicePresence).values({
+        ...values,
+        activeRequestId: input.activeRequestId ?? null,
+      });
     }
 
     return {
-      offeringId: input.offeringId,
+      serviceProfileId: input.serviceProfileId,
       status: input.status,
       latitude: input.latitude,
       longitude: input.longitude,
+      activeRequestId: input.activeRequestId ?? null,
     };
   }
 
+  async setBusy(input: {
+    serviceProfileId: number;
+    category: ServiceCategory;
+    latitude: number;
+    longitude: number;
+    activeRequestId?: number | null;
+    autoEnableSharing?: boolean;
+  }) {
+    return this.applyJobDrivenPresence({ ...input, status: "BUSY" });
+  }
+
   async setSharing(userId: number, enabled: boolean) {
-    const { parent } = await businessServiceInstance.requireActiveServiceBusiness(userId);
+    const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
     await this.db.instance
-      .update(serviceBusinessProfiles)
+      .update(serviceProfiles)
       .set({ presenceSharingEnabled: enabled })
-      .where(eq(serviceBusinessProfiles.businessId, parent.id));
+      .where(eq(serviceProfiles.id, profile.id));
     return { presenceSharingEnabled: enabled };
   }
 
-  async setOffline(userId: number, offeringId: number) {
-    const { parent } = await businessServiceInstance.requireActiveServiceBusiness(userId);
-    await serviceOfferingServiceInstance.requireOwnedOffering(parent.id, offeringId);
+  async setOffline(userId: number) {
+    const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
     await this.db.instance
       .update(servicePresence)
-      .set({ status: "OFFLINE", source: "MANUAL", updatedAt: new Date() })
-      .where(and(eq(servicePresence.offeringId, offeringId), eq(servicePresence.businessId, parent.id)));
-    return { offeringId, status: "OFFLINE" as const };
+      .set({ status: "OFFLINE", source: "MANUAL", updatedAt: new Date(), activeRequestId: null })
+      .where(eq(servicePresence.serviceProfileId, profile.id));
+    return { serviceProfileId: profile.id, status: "OFFLINE" as const };
   }
 
   async listMarkers(categoryParam: string, query: ServiceMarkersQuerySchemaType) {
@@ -217,9 +263,6 @@ export class ServicePresenceService {
     }
 
     const settings = await this.settings();
-    if (!settings.liveMapEnabled && config.locationPolicy === "LIVE") {
-      return { category: config, ttlSeconds: settings.presenceTtlSeconds, markers: [] as const };
-    }
 
     let minLat = query.minLat;
     let maxLat = query.maxLat;
@@ -234,154 +277,167 @@ export class ServicePresenceService {
     }
 
     const staleBefore = new Date(Date.now() - settings.presenceTtlSeconds * 1000);
+    const categoryNeedle = `%${config.id}%`;
 
-    if (config.locationPolicy === "LIVE") {
-      const where = and(
+    // Profile HQ pins — approved service providers appear without a separate offering/ad.
+    const profileWhere = and(
+      eq(serviceProfiles.status, "ACTIVE"),
+      isNull(serviceProfiles.deletedAt),
+      sql`${serviceProfiles.latitude} IS NOT NULL`,
+      sql`${serviceProfiles.longitude} IS NOT NULL`,
+      sql`CAST(${serviceProfiles.categories} AS CHAR) LIKE ${categoryNeedle}`,
+      minLat != null ? sql`${serviceProfiles.latitude} >= ${String(minLat)}` : undefined,
+      maxLat != null ? sql`${serviceProfiles.latitude} <= ${String(maxLat)}` : undefined,
+      minLng != null ? sql`${serviceProfiles.longitude} >= ${String(minLng)}` : undefined,
+      maxLng != null ? sql`${serviceProfiles.longitude} <= ${String(maxLng)}` : undefined,
+    );
+
+    const profileRows = await this.db.instance
+      .select({
+        serviceProfileId: serviceProfiles.id,
+        slug: serviceProfiles.slug,
+        name: serviceProfiles.name,
+        latitude: serviceProfiles.latitude,
+        longitude: serviceProfiles.longitude,
+        logoPath: serviceProfiles.logoPath,
+        coverPath: serviceProfiles.coverPath,
+        updatedAt: serviceProfiles.updatedAt,
+      })
+      .from(serviceProfiles)
+      .where(profileWhere)
+      .limit(query.limit);
+
+    type MarkerRow = {
+      id: number;
+      serviceProfileId: number;
+      category: ServiceCategory;
+      title: string;
+      latitude: number;
+      longitude: number;
+      isAvailable: boolean;
+      status: string;
+      isLive: boolean;
+      updatedAt: Date | null;
+      distanceKm: number | null;
+      coverUrl: string | null;
+      slug: string | null;
+      name: string | null;
+      logoUrl: string | null;
+      /** @deprecated Prefer slug/name/logoUrl at top level */
+      business: {
+        name: string | null;
+        slug: string | null;
+        logoUrl: string | null;
+      };
+    };
+
+    const byProfile = new Map<number, MarkerRow>();
+
+    for (const row of profileRows) {
+      const lat = parseCoord(row.latitude);
+      const lng = parseCoord(row.longitude);
+      if (lat == null || lng == null) continue;
+      const distanceKm =
+        query.lat != null && query.lng != null
+          ? Math.round(haversineKm(query.lat, query.lng, lat, lng) * 10) / 10
+          : null;
+      const logoUrl = toPublicMediaUrl(row.logoPath);
+      byProfile.set(row.serviceProfileId, {
+        id: row.serviceProfileId,
+        serviceProfileId: row.serviceProfileId,
+        category: config.id,
+        title: row.name,
+        latitude: lat,
+        longitude: lng,
+        isAvailable: true,
+        status: "STATIC",
+        isLive: false,
+        updatedAt: row.updatedAt ?? null,
+        distanceKm,
+        coverUrl: toPublicMediaUrl(row.coverPath ?? row.logoPath),
+        slug: row.slug,
+        name: row.name,
+        logoUrl,
+        business: {
+          name: row.name,
+          slug: row.slug,
+          logoUrl,
+        },
+      });
+    }
+
+    // LIVE overlay: fresh AVAILABLE/BUSY presence prefers live coordinates for that profile.
+    if (config.locationPolicy === "LIVE" && settings.liveMapEnabled) {
+      const liveWhere = and(
         eq(servicePresence.category, config.id),
-        eq(servicePresence.status, "AVAILABLE"),
+        inArray(servicePresence.status, ["AVAILABLE", "BUSY"]),
         gte(servicePresence.updatedAt, staleBefore),
-        eq(serviceOfferings.status, "ACTIVE"),
-        eq(serviceOfferings.isAvailable, true),
-        isNull(serviceOfferings.deletedAt),
-        sql`${serviceOfferings.publishedAt} IS NOT NULL`,
-        eq(businessProfiles.status, "ACTIVE"),
-        isNull(businessProfiles.deletedAt),
-        eq(serviceBusinessProfiles.status, "ACTIVE"),
-        eq(serviceBusinessProfiles.presenceSharingEnabled, true),
+        eq(serviceProfiles.status, "ACTIVE"),
+        isNull(serviceProfiles.deletedAt),
+        eq(serviceProfiles.presenceSharingEnabled, true),
         minLat != null ? gte(servicePresence.latitude, String(minLat)) : undefined,
         maxLat != null ? sql`${servicePresence.latitude} <= ${String(maxLat)}` : undefined,
         minLng != null ? gte(servicePresence.longitude, String(minLng)) : undefined,
         maxLng != null ? sql`${servicePresence.longitude} <= ${String(maxLng)}` : undefined,
       );
 
-      const rows = await this.db.instance
+      const liveRows = await this.db.instance
         .select({
-          id: serviceOfferings.id,
-          businessId: serviceOfferings.businessId,
-          title: serviceOfferings.title,
-          category: serviceOfferings.category,
-          pricingBasis: serviceOfferings.pricingBasis,
-          priceRate: serviceOfferings.priceRate,
-          priceNegotiable: serviceOfferings.priceNegotiable,
-          isAvailable: serviceOfferings.isAvailable,
+          serviceProfileId: servicePresence.serviceProfileId,
           latitude: servicePresence.latitude,
           longitude: servicePresence.longitude,
           status: servicePresence.status,
           updatedAt: servicePresence.updatedAt,
-          businessName: serviceBusinessProfiles.name,
-          businessSlug: businessProfiles.slug,
-          logoPath: serviceBusinessProfiles.logoPath,
+          name: serviceProfiles.name,
+          slug: serviceProfiles.slug,
+          logoPath: serviceProfiles.logoPath,
+          coverPath: serviceProfiles.coverPath,
         })
         .from(servicePresence)
-        .innerJoin(serviceOfferings, eq(serviceOfferings.id, servicePresence.offeringId))
-        .innerJoin(businessProfiles, eq(businessProfiles.id, serviceOfferings.businessId))
-        .innerJoin(serviceBusinessProfiles, eq(serviceBusinessProfiles.businessId, serviceOfferings.businessId))
-        .where(where)
+        .innerJoin(serviceProfiles, eq(serviceProfiles.id, servicePresence.serviceProfileId))
+        .where(liveWhere)
         .limit(query.limit);
 
-      const markers = rows.map((row) => {
-        const lat = parseCoord(row.latitude)!;
-        const lng = parseCoord(row.longitude)!;
+      for (const row of liveRows) {
+        const lat = parseCoord(row.latitude);
+        const lng = parseCoord(row.longitude);
+        if (lat == null || lng == null) continue;
         const distanceKm =
           query.lat != null && query.lng != null
             ? Math.round(haversineKm(query.lat, query.lng, lat, lng) * 10) / 10
             : null;
-        return {
-          id: row.id,
-          businessId: row.businessId,
-          category: row.category,
-          title: row.title,
+        const logoUrl = toPublicMediaUrl(row.logoPath);
+        byProfile.set(row.serviceProfileId, {
+          id: row.serviceProfileId,
+          serviceProfileId: row.serviceProfileId,
+          category: config.id,
+          title: row.name,
           latitude: lat,
           longitude: lng,
-          priceRate: row.priceRate,
-          pricingBasis: row.pricingBasis,
-          priceNegotiable: row.priceNegotiable,
-          isAvailable: row.isAvailable,
+          isAvailable: row.status === "AVAILABLE",
           status: row.status,
-          updatedAt: row.updatedAt,
+          isLive: true,
+          updatedAt: row.updatedAt ?? null,
           distanceKm,
+          coverUrl: toPublicMediaUrl(row.coverPath ?? row.logoPath),
+          slug: row.slug,
+          name: row.name,
+          logoUrl,
           business: {
-            name: row.businessName,
-            slug: row.businessSlug,
-            logoUrl: toPublicMediaUrl(row.logoPath),
+            name: row.name,
+            slug: row.slug,
+            logoUrl,
           },
-        };
-      });
-
-      return { category: config, ttlSeconds: settings.presenceTtlSeconds, markers };
+        });
+      }
     }
 
-    // STATIC: base pins
-    const where = and(
-      eq(serviceOfferings.category, config.id),
-      eq(serviceOfferings.status, "ACTIVE"),
-      eq(serviceOfferings.isAvailable, true),
-      isNull(serviceOfferings.deletedAt),
-      sql`${serviceOfferings.publishedAt} IS NOT NULL`,
-      sql`${serviceOfferings.baseLatitude} IS NOT NULL`,
-      sql`${serviceOfferings.baseLongitude} IS NOT NULL`,
-      eq(businessProfiles.status, "ACTIVE"),
-      isNull(businessProfiles.deletedAt),
-      eq(serviceBusinessProfiles.status, "ACTIVE"),
-      minLat != null ? sql`${serviceOfferings.baseLatitude} >= ${String(minLat)}` : undefined,
-      maxLat != null ? sql`${serviceOfferings.baseLatitude} <= ${String(maxLat)}` : undefined,
-      minLng != null ? sql`${serviceOfferings.baseLongitude} >= ${String(minLng)}` : undefined,
-      maxLng != null ? sql`${serviceOfferings.baseLongitude} <= ${String(maxLng)}` : undefined,
-    );
-
-    const rows = await this.db.instance
-      .select({
-        id: serviceOfferings.id,
-        businessId: serviceOfferings.businessId,
-        title: serviceOfferings.title,
-        category: serviceOfferings.category,
-        pricingBasis: serviceOfferings.pricingBasis,
-        priceRate: serviceOfferings.priceRate,
-        priceNegotiable: serviceOfferings.priceNegotiable,
-        isAvailable: serviceOfferings.isAvailable,
-        latitude: serviceOfferings.baseLatitude,
-        longitude: serviceOfferings.baseLongitude,
-        updatedAt: serviceOfferings.updatedAt,
-        businessName: serviceBusinessProfiles.name,
-        businessSlug: businessProfiles.slug,
-        logoPath: serviceBusinessProfiles.logoPath,
-      })
-      .from(serviceOfferings)
-      .innerJoin(businessProfiles, eq(businessProfiles.id, serviceOfferings.businessId))
-      .innerJoin(serviceBusinessProfiles, eq(serviceBusinessProfiles.businessId, serviceOfferings.businessId))
-      .where(where)
-      .limit(query.limit);
-
-    const markers = rows.map((row) => {
-      const lat = parseCoord(row.latitude)!;
-      const lng = parseCoord(row.longitude)!;
-      const distanceKm =
-        query.lat != null && query.lng != null
-          ? Math.round(haversineKm(query.lat, query.lng, lat, lng) * 10) / 10
-          : null;
-      return {
-        id: row.id,
-        businessId: row.businessId,
-        category: row.category,
-        title: row.title,
-        latitude: lat,
-        longitude: lng,
-        priceRate: row.priceRate,
-        pricingBasis: row.pricingBasis,
-        priceNegotiable: row.priceNegotiable,
-        isAvailable: row.isAvailable,
-        status: "STATIC" as const,
-        updatedAt: row.updatedAt,
-        distanceKm,
-        business: {
-          name: row.businessName,
-          slug: row.businessSlug,
-          logoUrl: toPublicMediaUrl(row.logoPath),
-        },
-      };
-    });
-
-    return { category: config, ttlSeconds: settings.presenceTtlSeconds, markers };
+    const markers = [...byProfile.values()].slice(0, query.limit);
+    return {
+      category: config,
+      ttlSeconds: settings.presenceTtlSeconds,
+      markers,
+    };
   }
 }
 

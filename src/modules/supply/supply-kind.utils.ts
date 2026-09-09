@@ -20,7 +20,6 @@ import {
   productSupplyBids,
   productSupplyOrders,
   productSupplyRequests,
-  serviceBusinessProfiles,
 } from "@/config/schema/tables";
 import {
   BUSINESS_KINDS,
@@ -40,8 +39,8 @@ export type GoodsChildBusinessProfileTable =
   | typeof inputsBusinessProfiles
   | typeof equipmentBusinessProfiles;
 
-/** Any business child stack including SERVICE. */
-export type ChildBusinessProfileTable = GoodsChildBusinessProfileTable | typeof serviceBusinessProfiles;
+/** @deprecated Prefer GoodsChildBusinessProfileTable — SERVICE is no longer a business child. */
+export type ChildBusinessProfileTable = GoodsChildBusinessProfileTable;
 
 export type SupplierListingTable =
   | typeof productSupplierListings
@@ -222,10 +221,9 @@ export function childBusinessProfileTable(kind: GoodsBusinessKind): GoodsChildBu
   return equipmentBusinessProfiles;
 }
 
-/** Parent hub helper: goods child OR service-provider child. */
+/** Parent hub helper: goods child only (SERVICE lives on service_profiles). */
 export function childProfileTableForKind(kind: BusinessKind): ChildBusinessProfileTable {
-  if (isServiceProviderKind(kind)) return serviceBusinessProfiles;
-  return childBusinessProfileTable(kind);
+  return childBusinessProfileTable(assertGoodsBusinessKind(kind));
 }
 
 export function supplierListingsTableName(kind: GoodsBusinessKind | BusinessKind): string {

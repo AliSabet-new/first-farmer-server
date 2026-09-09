@@ -2,11 +2,10 @@ import { and, count, desc, eq, inArray, isNull, like, or, sql } from "drizzle-or
 import { randomUUID } from "crypto";
 
 import {
-  businessProfiles,
-  serviceBusinessProfiles,
   serviceJobEvents,
   serviceOfferings,
   servicePresence,
+  serviceProfiles,
   serviceQuoteMedia,
   serviceQuotes,
   serviceRequestMedia,
@@ -19,7 +18,7 @@ import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { conversationServiceInstance } from "@modules/conversation";
-import { businessServiceInstance } from "@modules/business/business.service";
+import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
 import type {
   AdminReviewServiceRequestSchemaType,
   AdminServiceRequestQuerySchemaType,
@@ -36,12 +35,15 @@ import {
 import {
   normalizeMediaPaths,
   parseSpecialtyJson,
+  isLegacyIsoDelayNote,
+  readRescheduleProposal,
   toPublicMediaUrl,
 } from "@modules/service-providers/service.utils";
 import { parseCoord as parseGeoCoord } from "@modules/service-providers/service-geo.utils";
 import { toStoredPublicPath } from "@modules/business/business-child-media.utils";
 import { serviceOfferingServiceInstance } from "@modules/service-providers/service-offering.service";
 import { servicePresenceServiceInstance } from "@modules/service-providers/service-presence.service";
+import { serviceCalendarServiceInstance } from "@modules/service-providers/service-calendar.service";
 import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
 
 type RequestRow = typeof serviceRequests.$inferSelect;
@@ -59,7 +61,7 @@ export class ServiceRequestService {
       cityId = city.cityId;
     }
 
-    let targetBusinessId = data.targetBusinessId ?? null;
+    let targetServiceProfileId = data.targetServiceProfileId ?? null;
     let targetOfferingId = data.targetOfferingId ?? null;
 
     if (targetOfferingId != null) {
@@ -78,11 +80,14 @@ export class ServiceRequestService {
       if (offering.category !== data.category) {
         throw new AppError("دسته درخواست با خدمت هدف هم‌خوان نیست.", 400);
       }
-      targetBusinessId = offering.businessId;
+      targetServiceProfileId = offering.serviceProfileId;
     }
 
-    if (data.visibility === "DIRECT" && targetBusinessId != null) {
-      await businessServiceInstance.requireActiveChild("SERVICE", targetBusinessId);
+    if (data.kind === "DIRECT_INQUIRY") {
+      if (targetServiceProfileId == null) {
+        throw new AppError("برای درخواست مستقیم، ارائه‌دهنده هدف الزامی است.", 400);
+      }
+      await serviceProfileServiceInstance.requireActiveById(targetServiceProfileId);
     }
 
     const publicId = randomUUID();
@@ -92,8 +97,8 @@ export class ServiceRequestService {
         publicId,
         requesterUserId: userId,
         category: data.category,
-        visibility: data.visibility,
-        targetBusinessId,
+        kind: data.kind,
+        targetServiceProfileId,
         targetOfferingId,
         title: data.title.trim(),
         description: data.description?.trim() || null,
@@ -104,6 +109,7 @@ export class ServiceRequestService {
         jobAddress: data.jobAddress?.trim() || null,
         windowFrom: data.windowFrom ?? null,
         windowTo: data.windowTo ?? null,
+        windowFlexible: data.windowFlexible ?? false,
         areaHectare: data.areaHectare != null ? toDecimalString(data.areaHectare) : null,
         estimatedDurationHours:
           data.estimatedDurationHours != null ? toDecimalString(data.estimatedDurationHours) : null,
@@ -123,62 +129,63 @@ export class ServiceRequestService {
   }
 
   async listMine(userId: number, query: ServiceRequestMineQuerySchemaType) {
-    const { page, limit, category, status, role } = query;
+    const { page, limit, category, status, kind, role } = query;
 
     if (role === "provider") {
-      const { parent } = await businessServiceInstance.requireActiveServiceBusiness(userId);
+      const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
       const where = and(
         isNull(serviceRequests.deletedAt),
         isNull(serviceRequests.providerDeletedAt),
         category ? eq(serviceRequests.category, category) : undefined,
         status ? eq(serviceRequests.status, status) : undefined,
+        kind ? eq(serviceRequests.kind, kind) : undefined,
         or(
-          eq(serviceRequests.targetBusinessId, parent.id),
+          eq(serviceRequests.targetServiceProfileId, profile.id),
+          eq(serviceRequests.acceptedServiceProfileId, profile.id),
           and(
-            eq(serviceRequests.visibility, "OPEN"),
+            eq(serviceRequests.kind, "OPEN_REQUEST"),
             inArray(serviceRequests.status, ["OPEN", "QUOTED"]),
           ),
           sql`EXISTS (
             SELECT 1 FROM service_quotes q
             WHERE q.request_id = ${serviceRequests.id}
-              AND q.business_id = ${parent.id}
+              AND q.service_profile_id = ${profile.id}
               AND q.deleted_at IS NULL
           )`,
         ),
       );
 
+      const fetchLimit = Math.min(200, Math.max(limit * 4, 80));
       const [rows, [{ total }]] = await Promise.all([
         this.db.instance
           .select()
           .from(serviceRequests)
           .where(where)
           .orderBy(desc(serviceRequests.createdAt))
-          .limit(limit)
+          .limit(fetchLimit)
           .offset(page * limit),
         this.db.instance.select({ total: count() }).from(serviceRequests).where(where),
       ]);
 
       // Filter OPEN inbox to coverage matches in memory (keeps SQL simpler / portable).
-      const child = await businessServiceInstance.findServiceChild(parent.id);
-      const profile = child
-        ? buildServiceMatchProfile({
-            businessId: parent.id,
-            categories: child.categories,
-            coverageProvinceIds: child.coverageProvinceIds,
-            coverageNationwide: child.coverageNationwide,
-            defaultServiceRadiusKm: child.defaultServiceRadiusKm,
-            cityId: child.cityId,
-            provinceId: child.provinceId,
-            latitude: child.latitude,
-            longitude: child.longitude,
-          })
-        : null;
+      // Fetch a wider page first so unmatched OPEN rows don't starve coverage hits.
+      const matchProfile = buildServiceMatchProfile({
+        serviceProfileId: profile.id,
+        categories: profile.categories,
+        coverageProvinceIds: profile.coverageProvinceIds,
+        coverageNationwide: profile.coverageNationwide,
+        defaultServiceRadiusKm: profile.defaultServiceRadiusKm,
+        cityId: profile.cityId,
+        provinceId: profile.provinceId,
+        latitude: profile.latitude,
+        longitude: profile.longitude,
+      });
 
       const filtered = rows.filter((row) => {
-        if (row.targetBusinessId === parent.id) return true;
-        if (row.visibility !== "OPEN") return true;
-        if (!profile) return false;
-        return providerMatchesOpenRequest(profile, {
+        if (row.targetServiceProfileId === profile.id) return true;
+        if (row.acceptedServiceProfileId === profile.id) return true;
+        if (row.kind !== "OPEN_REQUEST") return true;
+        return providerMatchesOpenRequest(matchProfile, {
           category: row.category,
           provinceId: row.provinceId,
           jobLatitude: parseGeoCoord(row.jobLatitude),
@@ -187,7 +194,7 @@ export class ServiceRequestService {
       });
 
       return {
-        data: await Promise.all(filtered.map((row) => this.serializeRequest(row))),
+        data: await Promise.all(filtered.slice(0, limit).map((row) => this.serializeRequest(row))),
         pagination: buildPagePagination(page, limit, total),
       };
     }
@@ -198,6 +205,7 @@ export class ServiceRequestService {
       isNull(serviceRequests.requesterDeletedAt),
       category ? eq(serviceRequests.category, category) : undefined,
       status ? eq(serviceRequests.status, status) : undefined,
+      kind ? eq(serviceRequests.kind, kind) : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([
@@ -222,41 +230,44 @@ export class ServiceRequestService {
     const isRequester = row.requesterUserId === userId;
     let isProvider = false;
     if (!isRequester) {
-      const parent = await businessServiceInstance.findParentByOwner(userId);
-      if (parent) {
+      const owned = await serviceProfileServiceInstance.findByOwner(userId);
+      if (owned) {
         const [quote] = await this.db.instance
           .select({ id: serviceQuotes.id })
           .from(serviceQuotes)
           .where(
             and(
               eq(serviceQuotes.requestId, id),
-              eq(serviceQuotes.businessId, parent.id),
+              eq(serviceQuotes.serviceProfileId, owned.id),
               isNull(serviceQuotes.deletedAt),
             ),
           )
           .limit(1);
-        isProvider = row.targetBusinessId === parent.id || Boolean(quote);
+        isProvider =
+          row.targetServiceProfileId === owned.id ||
+          row.acceptedServiceProfileId === owned.id ||
+          Boolean(quote);
       }
     }
     if (!isRequester && !isProvider) {
-      // OPEN requests visible to matching providers
+      // OPEN_REQUEST visible to matching providers
       try {
-        const { parent, child } = await businessServiceInstance.requireActiveServiceBusiness(userId);
-        const profile = buildServiceMatchProfile({
-          businessId: parent.id,
-          categories: child.categories,
-          coverageProvinceIds: child.coverageProvinceIds,
-          coverageNationwide: child.coverageNationwide,
-          defaultServiceRadiusKm: child.defaultServiceRadiusKm,
-          cityId: child.cityId,
-          provinceId: child.provinceId,
-          latitude: child.latitude,
-          longitude: child.longitude,
+        const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
+        const matchProfile = buildServiceMatchProfile({
+          serviceProfileId: profile.id,
+          categories: profile.categories,
+          coverageProvinceIds: profile.coverageProvinceIds,
+          coverageNationwide: profile.coverageNationwide,
+          defaultServiceRadiusKm: profile.defaultServiceRadiusKm,
+          cityId: profile.cityId,
+          provinceId: profile.provinceId,
+          latitude: profile.latitude,
+          longitude: profile.longitude,
         });
         if (
-          row.visibility === "OPEN" &&
+          row.kind === "OPEN_REQUEST" &&
           ["OPEN", "QUOTED"].includes(row.status) &&
-          providerMatchesOpenRequest(profile, {
+          providerMatchesOpenRequest(matchProfile, {
             category: row.category,
             provinceId: row.provinceId,
             jobLatitude: parseGeoCoord(row.jobLatitude),
@@ -274,7 +285,7 @@ export class ServiceRequestService {
     const quotes = await this.listQuotes(id);
     const base = await this.serializeRequest(row);
     let conversationPublicId: string | null = null;
-    if (["ACCEPTED", "IN_PROGRESS", "COMPLETED"].includes(row.status)) {
+    if (["ACCEPTED", "DELAYED", "IN_PROGRESS", "COMPLETED"].includes(row.status)) {
       try {
         const map =
           await conversationServiceInstance.findSupplyConversationPublicIds(
@@ -290,22 +301,22 @@ export class ServiceRequestService {
   }
 
   async createQuote(userId: number, requestId: number, data: CreateServiceQuoteSchemaType, mediaPaths: string[]) {
-    const { parent, child } = await businessServiceInstance.requireActiveServiceBusiness(userId);
+    const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
     const request = await this.requireRequest(requestId);
     if (!["OPEN", "QUOTED"].includes(request.status)) {
       throw new AppError("امکان ثبت پیشنهاد برای این درخواست وجود ندارد.", 409);
     }
-    if (request.visibility === "DIRECT" && request.targetBusinessId !== parent.id) {
+    if (request.kind === "DIRECT_INQUIRY" && request.targetServiceProfileId !== profile.id) {
       throw new AppError("این درخواست مستقیم متعلق به شما نیست.", 403);
     }
 
-    const categories = parseStringArray(child.categories);
+    const categories = parseStringArray(profile.categories);
     if (!categories.includes(request.category)) {
       throw new AppError("دسته این درخواست در پروفایل شما فعال نیست.", 403);
     }
 
     if (data.offeringId != null) {
-      const offering = await serviceOfferingServiceInstance.requireOwnedOffering(parent.id, data.offeringId);
+      const offering = await serviceOfferingServiceInstance.requireOwnedOffering(profile.id, data.offeringId);
       if (offering.category !== request.category) {
         throw new AppError("خدمت انتخاب‌شده با دسته درخواست هم‌خوان نیست.", 400);
       }
@@ -317,7 +328,7 @@ export class ServiceRequestService {
       .where(
         and(
           eq(serviceQuotes.requestId, requestId),
-          eq(serviceQuotes.businessId, parent.id),
+          eq(serviceQuotes.serviceProfileId, profile.id),
           eq(serviceQuotes.status, "PENDING"),
           isNull(serviceQuotes.deletedAt),
         ),
@@ -325,23 +336,50 @@ export class ServiceRequestService {
       .limit(1);
     if (existing) throw new AppError("پیشنهاد باز برای این درخواست دارید.", 409);
 
+    // MVP: bid only inside a free calendar window (soft HOLD).
+    await serviceCalendarServiceInstance.assertProposedWindowIsFree(
+      profile.id,
+      data.proposedWindowFrom,
+      data.proposedWindowTo,
+    );
+
     const [inserted] = await this.db.instance
       .insert(serviceQuotes)
       .values({
         requestId,
-        businessId: parent.id,
+        serviceProfileId: profile.id,
         offeringId: data.offeringId ?? request.targetOfferingId ?? null,
         price: toDecimalString(data.price)!,
         pricingBasis: data.pricingBasis,
         currency: data.currency,
-        proposedWindowFrom: data.proposedWindowFrom ?? null,
-        proposedWindowTo: data.proposedWindowTo ?? null,
+        proposedWindowFrom: data.proposedWindowFrom,
+        proposedWindowTo: data.proposedWindowTo,
         includesOperator: data.includesOperator ?? true,
         message: data.message?.trim() || null,
         specialtyJson: data.specialtyJson ?? {},
         status: "PENDING",
       })
       .$returningId();
+
+    let availabilitySlotId: number;
+    try {
+      availabilitySlotId = await serviceCalendarServiceInstance.holdForQuote(
+        profile.id,
+        inserted.id,
+        data.proposedWindowFrom,
+        data.proposedWindowTo,
+      );
+      await this.db.instance
+        .update(serviceQuotes)
+        .set({ availabilitySlotId })
+        .where(eq(serviceQuotes.id, inserted.id));
+    } catch (error) {
+      await this.db.instance
+        .update(serviceQuotes)
+        .set({ status: "WITHDRAWN", withdrawnAt: new Date(), deletedAt: new Date() })
+        .where(eq(serviceQuotes.id, inserted.id));
+      throw error;
+    }
 
     await this.replaceQuoteMedia(inserted.id, mediaPaths);
     await this.db.instance
@@ -356,7 +394,7 @@ export class ServiceRequestService {
     await notificationServiceInstance.createForUser(request.requesterUserId, {
       type: "SERVICE_QUOTE",
       title: "پیشنهاد جدید برای درخواست خدمات",
-      message: `${child.name}: پیشنهاد قیمت ثبت شد.`,
+      message: `${profile.name}: پیشنهاد قیمت ثبت شد.`,
       actionUrl: `/services/jobs/${requestId}`,
       metadata: { requestId, quoteId: inserted.id },
     });
@@ -365,22 +403,46 @@ export class ServiceRequestService {
   }
 
   async updateQuote(userId: number, quoteId: number, data: UpdateServiceQuoteSchemaType) {
-    const { parent } = await businessServiceInstance.requireActiveServiceBusiness(userId);
-    const quote = await this.requireOwnedQuote(parent.id, quoteId);
+    const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
+    const quote = await this.requireOwnedQuote(profile.id, quoteId);
     if (quote.status !== "PENDING") throw new AppError("فقط پیشنهاد در انتظار قابل ویرایش است.", 409);
+
+    const nextFrom = data.proposedWindowFrom !== undefined ? data.proposedWindowFrom : quote.proposedWindowFrom;
+    const nextTo = data.proposedWindowTo !== undefined ? data.proposedWindowTo : quote.proposedWindowTo;
+    const windowChanging =
+      data.proposedWindowFrom !== undefined || data.proposedWindowTo !== undefined;
+
+    if (windowChanging) {
+      if (nextFrom == null || nextTo == null) {
+        throw new AppError("بازه پیشنهادی الزامی است.", 400);
+      }
+      await serviceCalendarServiceInstance.releaseHoldForQuote(quoteId);
+      const availabilitySlotId = await serviceCalendarServiceInstance.holdForQuote(
+        profile.id,
+        quoteId,
+        nextFrom,
+        nextTo,
+      );
+      await this.db.instance
+        .update(serviceQuotes)
+        .set({
+          proposedWindowFrom: nextFrom,
+          proposedWindowTo: nextTo,
+          availabilitySlotId,
+        })
+        .where(eq(serviceQuotes.id, quoteId));
+    }
 
     const payload: Record<string, unknown> = {};
     if (data.price !== undefined) payload.price = toDecimalString(data.price);
     if (data.pricingBasis !== undefined) payload.pricingBasis = data.pricingBasis;
     if (data.currency !== undefined) payload.currency = data.currency;
-    if (data.proposedWindowFrom !== undefined) payload.proposedWindowFrom = data.proposedWindowFrom;
-    if (data.proposedWindowTo !== undefined) payload.proposedWindowTo = data.proposedWindowTo;
     if (data.includesOperator !== undefined) payload.includesOperator = data.includesOperator;
     if (data.message !== undefined) payload.message = data.message?.trim() || null;
     if (data.specialtyJson !== undefined) payload.specialtyJson = data.specialtyJson;
     if (data.offeringId !== undefined) {
       if (data.offeringId != null) {
-        await serviceOfferingServiceInstance.requireOwnedOffering(parent.id, data.offeringId);
+        await serviceOfferingServiceInstance.requireOwnedOffering(profile.id, data.offeringId);
       }
       payload.offeringId = data.offeringId;
     }
@@ -392,12 +454,13 @@ export class ServiceRequestService {
   }
 
   async withdrawQuote(userId: number, quoteId: number) {
-    const { parent } = await businessServiceInstance.requireActiveServiceBusiness(userId);
-    const quote = await this.requireOwnedQuote(parent.id, quoteId);
+    const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
+    const quote = await this.requireOwnedQuote(profile.id, quoteId);
     if (quote.status !== "PENDING") throw new AppError("فقط پیشنهاد در انتظار قابل انصراف است.", 409);
+    await serviceCalendarServiceInstance.releaseHoldForQuote(quoteId);
     await this.db.instance
       .update(serviceQuotes)
-      .set({ status: "WITHDRAWN", withdrawnAt: new Date() })
+      .set({ status: "WITHDRAWN", withdrawnAt: new Date(), availabilitySlotId: null })
       .where(eq(serviceQuotes.id, quoteId));
     return this.getQuote(quoteId);
   }
@@ -423,14 +486,38 @@ export class ServiceRequestService {
       .limit(1);
     if (!quote) throw new AppError("پیشنهاد یافت نشد.", 404);
 
+    const bookedSlotId = await serviceCalendarServiceInstance.bookHeldSlotForAccept({
+      serviceProfileId: quote.serviceProfileId,
+      quoteId: quote.id,
+      requestId,
+      from: quote.proposedWindowFrom,
+      to: quote.proposedWindowTo,
+      availabilitySlotId: quote.availabilitySlotId,
+    });
+
+    const losingQuotes = await this.db.instance
+      .select({ id: serviceQuotes.id })
+      .from(serviceQuotes)
+      .where(
+        and(
+          eq(serviceQuotes.requestId, requestId),
+          eq(serviceQuotes.status, "PENDING"),
+          sql`${serviceQuotes.id} <> ${quoteId}`,
+          isNull(serviceQuotes.deletedAt),
+        ),
+      );
+    for (const losing of losingQuotes) {
+      await serviceCalendarServiceInstance.releaseHoldForQuote(losing.id);
+    }
+
     await this.db.instance.transaction(async (tx) => {
       await tx
         .update(serviceQuotes)
-        .set({ status: "ACCEPTED", acceptedAt: new Date() })
+        .set({ status: "ACCEPTED", acceptedAt: new Date(), availabilitySlotId: bookedSlotId })
         .where(eq(serviceQuotes.id, quoteId));
       await tx
         .update(serviceQuotes)
-        .set({ status: "REJECTED", rejectedAt: new Date() })
+        .set({ status: "REJECTED", rejectedAt: new Date(), availabilitySlotId: null })
         .where(
           and(
             eq(serviceQuotes.requestId, requestId),
@@ -442,9 +529,11 @@ export class ServiceRequestService {
         .update(serviceRequests)
         .set({
           status: "ACCEPTED",
-          acceptedQuoteId: quoteId,
-          targetBusinessId: quote.businessId,
+          acceptedQuoteId: quote.id,
+          acceptedServiceProfileId: quote.serviceProfileId,
+          targetServiceProfileId: quote.serviceProfileId,
           targetOfferingId: quote.offeringId,
+          bookedSlotId,
           providerUnread: true,
         })
         .where(eq(serviceRequests.id, requestId));
@@ -455,14 +544,14 @@ export class ServiceRequestService {
         fromStatus: request.status,
         toStatus: "ACCEPTED",
         note: "Quote accepted",
+        metadata: { bookedSlotId },
       });
     });
 
     const [owner] = await this.db.instance
-      .select({ ownerUserId: businessProfiles.ownerUserId, name: serviceBusinessProfiles.name })
-      .from(businessProfiles)
-      .innerJoin(serviceBusinessProfiles, eq(serviceBusinessProfiles.businessId, businessProfiles.id))
-      .where(eq(businessProfiles.id, quote.businessId))
+      .select({ ownerUserId: serviceProfiles.ownerUserId, name: serviceProfiles.name })
+      .from(serviceProfiles)
+      .where(eq(serviceProfiles.id, quote.serviceProfileId))
       .limit(1);
 
     if (owner) {
@@ -506,18 +595,22 @@ export class ServiceRequestService {
       )
       .limit(1);
     if (!quote) throw new AppError("پیشنهاد یافت نشد.", 404);
+    await serviceCalendarServiceInstance.releaseHoldForQuote(quoteId);
     await this.db.instance
       .update(serviceQuotes)
-      .set({ status: "REJECTED", rejectedAt: new Date() })
+      .set({ status: "REJECTED", rejectedAt: new Date(), availabilitySlotId: null })
       .where(eq(serviceQuotes.id, quoteId));
     return this.getByIdForUser(userId, requestId);
   }
 
   async patchStatus(userId: number, requestId: number, data: PatchServiceRequestStatusSchemaType) {
     const request = await this.requireRequest(requestId);
-    const parent = await businessServiceInstance.findParentByOwner(userId);
+    const ownedProfile = await serviceProfileServiceInstance.findByOwner(userId);
     const isRequester = request.requesterUserId === userId;
-    const isProvider = parent != null && request.targetBusinessId === parent.id;
+    const isProvider =
+      ownedProfile != null &&
+      (request.acceptedServiceProfileId === ownedProfile.id ||
+        request.targetServiceProfileId === ownedProfile.id);
     if (!isRequester && !isProvider) throw new AppError(...ErrorDefinitions.Http.Forbidden);
 
     const from = request.status;
@@ -526,7 +619,7 @@ export class ServiceRequestService {
     const allowed =
       (from === "ACCEPTED" && to === "IN_PROGRESS" && isProvider) ||
       (from === "IN_PROGRESS" && to === "COMPLETED" && (isProvider || isRequester)) ||
-      (["OPEN", "QUOTED", "ACCEPTED", "IN_PROGRESS"].includes(from) && to === "CANCELLED");
+      (["OPEN", "QUOTED", "ACCEPTED", "DELAYED", "IN_PROGRESS"].includes(from) && to === "CANCELLED");
 
     if (!allowed) throw new AppError("تغییر وضعیت مجاز نیست.", 409);
 
@@ -545,8 +638,9 @@ export class ServiceRequestService {
           400,
         );
       }
-      if (request.targetOfferingId == null || request.targetBusinessId == null) {
-        throw new AppError("خدمت هدف برای شروع کار مشخص نیست.", 400);
+      const providerProfileId = request.acceptedServiceProfileId ?? request.targetServiceProfileId;
+      if (providerProfileId == null) {
+        throw new AppError("ارائه‌دهنده برای شروع کار مشخص نیست.", 400);
       }
     }
 
@@ -568,17 +662,29 @@ export class ServiceRequestService {
       note: data.note?.trim() || null,
     });
 
+    if (to === "CANCELLED" && ["ACCEPTED", "DELAYED", "IN_PROGRESS"].includes(from)) {
+      await serviceCalendarServiceInstance.releaseBookedForRequest(requestId);
+      await this.db.instance
+        .update(serviceRequests)
+        .set({ bookedSlotId: null })
+        .where(eq(serviceRequests.id, requestId));
+    }
+
     await this.syncLivePresenceForStatusChange(request, from, to);
 
+    const providerProfileIdForNotify =
+      request.acceptedServiceProfileId ?? request.targetServiceProfileId;
     const notifyUserId = isRequester
-      ? parent?.ownerUserId ??
-        (
-          await this.db.instance
-            .select({ ownerUserId: businessProfiles.ownerUserId })
-            .from(businessProfiles)
-            .where(eq(businessProfiles.id, request.targetBusinessId!))
-            .limit(1)
-        )[0]?.ownerUserId
+      ? ownedProfile?.ownerUserId ??
+        (providerProfileIdForNotify != null
+          ? (
+              await this.db.instance
+                .select({ ownerUserId: serviceProfiles.ownerUserId })
+                .from(serviceProfiles)
+                .where(eq(serviceProfiles.id, providerProfileIdForNotify))
+                .limit(1)
+            )[0]?.ownerUserId
+          : undefined)
       : request.requesterUserId;
 
     if (notifyUserId) {
@@ -649,11 +755,11 @@ export class ServiceRequestService {
 
   private async notifyProvidersForRequest(requestId: number) {
     const request = await this.requireRequest(requestId);
-    if (request.visibility === "DIRECT" && request.targetBusinessId) {
+    if (request.kind === "DIRECT_INQUIRY" && request.targetServiceProfileId) {
       const [owner] = await this.db.instance
-        .select({ ownerUserId: businessProfiles.ownerUserId })
-        .from(businessProfiles)
-        .where(eq(businessProfiles.id, request.targetBusinessId))
+        .select({ ownerUserId: serviceProfiles.ownerUserId })
+        .from(serviceProfiles)
+        .where(eq(serviceProfiles.id, request.targetServiceProfileId))
         .limit(1);
       if (owner) {
         await notificationServiceInstance.createForUser(owner.ownerUserId, {
@@ -667,41 +773,31 @@ export class ServiceRequestService {
       return;
     }
 
-    // OPEN: notify a capped set of matching providers
+    // OPEN_REQUEST: notify a capped set of matching providers
     const providers = await this.db.instance
       .select({
-        businessId: serviceBusinessProfiles.businessId,
-        ownerUserId: businessProfiles.ownerUserId,
-        categories: serviceBusinessProfiles.categories,
-        coverageProvinceIds: serviceBusinessProfiles.coverageProvinceIds,
-        coverageNationwide: serviceBusinessProfiles.coverageNationwide,
-        defaultServiceRadiusKm: serviceBusinessProfiles.defaultServiceRadiusKm,
-        cityId: serviceBusinessProfiles.cityId,
-        provinceId: serviceBusinessProfiles.provinceId,
-        latitude: serviceBusinessProfiles.latitude,
-        longitude: serviceBusinessProfiles.longitude,
+        serviceProfileId: serviceProfiles.id,
+        ownerUserId: serviceProfiles.ownerUserId,
+        categories: serviceProfiles.categories,
+        coverageProvinceIds: serviceProfiles.coverageProvinceIds,
+        coverageNationwide: serviceProfiles.coverageNationwide,
+        defaultServiceRadiusKm: serviceProfiles.defaultServiceRadiusKm,
+        cityId: serviceProfiles.cityId,
+        provinceId: serviceProfiles.provinceId,
+        latitude: serviceProfiles.latitude,
+        longitude: serviceProfiles.longitude,
       })
-      .from(serviceBusinessProfiles)
-      .innerJoin(businessProfiles, eq(businessProfiles.id, serviceBusinessProfiles.businessId))
-      .where(
-        and(
-          eq(serviceBusinessProfiles.status, "ACTIVE"),
-          eq(businessProfiles.status, "ACTIVE"),
-          isNull(businessProfiles.deletedAt),
-        ),
-      )
+      .from(serviceProfiles)
+      .where(and(eq(serviceProfiles.status, "ACTIVE"), isNull(serviceProfiles.deletedAt)))
       .limit(200);
 
     const matched = providers.filter((p) =>
-      providerMatchesOpenRequest(
-        buildServiceMatchProfile(p),
-        {
-          category: request.category,
-          provinceId: request.provinceId,
-          jobLatitude: parseGeoCoord(request.jobLatitude),
-          jobLongitude: parseGeoCoord(request.jobLongitude),
-        },
-      ),
+      providerMatchesOpenRequest(buildServiceMatchProfile(p), {
+        category: request.category,
+        provinceId: request.provinceId,
+        jobLatitude: parseGeoCoord(request.jobLatitude),
+        jobLongitude: parseGeoCoord(request.jobLongitude),
+      }),
     );
 
     await Promise.all(
@@ -721,13 +817,12 @@ export class ServiceRequestService {
     const rows = await this.db.instance
       .select({
         quote: serviceQuotes,
-        businessName: serviceBusinessProfiles.name,
-        businessSlug: businessProfiles.slug,
-        logoPath: serviceBusinessProfiles.logoPath,
+        profileName: serviceProfiles.name,
+        profileSlug: serviceProfiles.slug,
+        logoPath: serviceProfiles.logoPath,
       })
       .from(serviceQuotes)
-      .innerJoin(businessProfiles, eq(businessProfiles.id, serviceQuotes.businessId))
-      .innerJoin(serviceBusinessProfiles, eq(serviceBusinessProfiles.businessId, serviceQuotes.businessId))
+      .innerJoin(serviceProfiles, eq(serviceProfiles.id, serviceQuotes.serviceProfileId))
       .where(and(eq(serviceQuotes.requestId, requestId), isNull(serviceQuotes.deletedAt)))
       .orderBy(desc(serviceQuotes.createdAt));
 
@@ -735,9 +830,9 @@ export class ServiceRequestService {
       rows.map(async (row) => ({
         ...(await this.serializeQuote(row.quote)),
         business: {
-          id: row.quote.businessId,
-          name: row.businessName,
-          slug: row.businessSlug,
+          id: row.quote.serviceProfileId,
+          name: row.profileName,
+          slug: row.profileSlug,
           logoUrl: toPublicMediaUrl(row.logoPath),
         },
       })),
@@ -760,14 +855,14 @@ export class ServiceRequestService {
     return row;
   }
 
-  private async requireOwnedQuote(businessId: number, quoteId: number) {
+  private async requireOwnedQuote(serviceProfileId: number, quoteId: number) {
     const [row] = await this.db.instance
       .select()
       .from(serviceQuotes)
       .where(
         and(
           eq(serviceQuotes.id, quoteId),
-          eq(serviceQuotes.businessId, businessId),
+          eq(serviceQuotes.serviceProfileId, serviceProfileId),
           isNull(serviceQuotes.deletedAt),
         ),
       )
@@ -815,13 +910,17 @@ export class ServiceRequestService {
       .from(serviceRequestMedia)
       .where(and(eq(serviceRequestMedia.requestId, row.id), isNull(serviceRequestMedia.deletedAt)));
 
+    const proposal = readRescheduleProposal(row.specialtyJson, row.delayNote);
+
     return {
       id: row.id,
       publicId: row.publicId,
       requesterUserId: row.requesterUserId,
       category: row.category,
-      visibility: row.visibility,
-      targetBusinessId: row.targetBusinessId,
+      kind: row.kind,
+      /** @deprecated Prefer kind. OPEN_REQUEST→OPEN · DIRECT_INQUIRY→DIRECT */
+      visibility: row.kind === "OPEN_REQUEST" ? ("OPEN" as const) : ("DIRECT" as const),
+      targetServiceProfileId: row.targetServiceProfileId,
       targetOfferingId: row.targetOfferingId,
       title: row.title,
       description: row.description,
@@ -835,6 +934,7 @@ export class ServiceRequestService {
       jobAddress: row.jobAddress,
       windowFrom: row.windowFrom,
       windowTo: row.windowTo,
+      windowFlexible: row.windowFlexible,
       areaHectare: row.areaHectare,
       estimatedDurationHours: row.estimatedDurationHours,
       preferredPricingBasis: row.preferredPricingBasis,
@@ -843,12 +943,18 @@ export class ServiceRequestService {
       status: row.status,
       approvalStatus: row.approvalStatus,
       acceptedQuoteId: row.acceptedQuoteId,
+      acceptedServiceProfileId: row.acceptedServiceProfileId,
+      bookedSlotId: row.bookedSlotId,
       deadlineAt: row.deadlineAt,
       expiresAt: row.expiresAt,
       startedAt: row.startedAt,
       completedAt: row.completedAt,
       cancelledAt: row.cancelledAt,
       cancelReason: row.cancelReason,
+      delayedAt: row.delayedAt,
+      delayNote: isLegacyIsoDelayNote(row.delayNote) ? null : row.delayNote,
+      proposedRescheduleFrom: proposal?.from ?? null,
+      proposedRescheduleTo: proposal?.to ?? null,
       quoteCount: row.quoteCount,
       requesterUnread: row.requesterUnread,
       providerUnread: row.providerUnread,
@@ -869,13 +975,16 @@ export class ServiceRequestService {
     return {
       id: row.id,
       requestId: row.requestId,
-      businessId: row.businessId,
+      serviceProfileId: row.serviceProfileId,
+      /** @deprecated Alias of serviceProfileId for older clients */
+      businessId: row.serviceProfileId,
       offeringId: row.offeringId,
       price: row.price,
       pricingBasis: row.pricingBasis,
       currency: row.currency,
       proposedWindowFrom: row.proposedWindowFrom,
       proposedWindowTo: row.proposedWindowTo,
+      availabilitySlotId: row.availabilitySlotId,
       includesOperator: row.includesOperator,
       message: row.message,
       specialtyJson: parseSpecialtyJson(row.specialtyJson),
@@ -899,22 +1008,24 @@ export class ServiceRequestService {
   ) {
     const config = getServiceCategoryConfig(request.category);
     if (config.locationPolicy !== "LIVE" || !config.supportsLivePresence) return;
-    if (request.targetOfferingId == null || request.targetBusinessId == null) return;
+
+    const serviceProfileId = request.acceptedServiceProfileId ?? request.targetServiceProfileId;
+    if (serviceProfileId == null) return;
 
     const lat = parseGeoCoord(request.jobLatitude);
     const lng = parseGeoCoord(request.jobLongitude);
 
     if (from === "ACCEPTED" && to === "IN_PROGRESS") {
-      const lat = parseGeoCoord(request.jobLatitude)!;
-      const lng = parseGeoCoord(request.jobLongitude)!;
+      const jobLat = parseGeoCoord(request.jobLatitude)!;
+      const jobLng = parseGeoCoord(request.jobLongitude)!;
       await servicePresenceServiceInstance.applyJobDrivenPresence({
-        offeringId: request.targetOfferingId,
-        businessId: request.targetBusinessId,
+        serviceProfileId,
         category: request.category,
-        latitude: lat,
-        longitude: lng,
+        latitude: jobLat,
+        longitude: jobLng,
         status: "BUSY",
         autoEnableSharing: true,
+        activeRequestId: request.id,
       });
       return;
     }
@@ -922,12 +1033,12 @@ export class ServiceRequestService {
     if (from === "IN_PROGRESS" && to === "COMPLETED") {
       if (lat == null || lng == null) return;
       await servicePresenceServiceInstance.applyJobDrivenPresence({
-        offeringId: request.targetOfferingId,
-        businessId: request.targetBusinessId,
+        serviceProfileId,
         category: request.category,
         latitude: lat,
         longitude: lng,
         status: "AVAILABLE",
+        activeRequestId: null,
       });
       return;
     }
@@ -936,17 +1047,22 @@ export class ServiceRequestService {
       if (lat == null || lng == null) {
         await this.db.instance
           .update(servicePresence)
-          .set({ status: "OFFLINE", source: "MANUAL", updatedAt: new Date() })
-          .where(eq(servicePresence.offeringId, request.targetOfferingId));
+          .set({
+            status: "OFFLINE",
+            source: "MANUAL",
+            updatedAt: new Date(),
+            activeRequestId: null,
+          })
+          .where(eq(servicePresence.serviceProfileId, serviceProfileId));
         return;
       }
       await servicePresenceServiceInstance.applyJobDrivenPresence({
-        offeringId: request.targetOfferingId,
-        businessId: request.targetBusinessId,
+        serviceProfileId,
         category: request.category,
         latitude: lat,
         longitude: lng,
         status: "OFFLINE",
+        activeRequestId: null,
       });
     }
   }

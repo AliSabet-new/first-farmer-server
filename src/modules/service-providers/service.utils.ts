@@ -70,3 +70,57 @@ export function parseSpecialtyJson(raw: unknown): Record<string, unknown> {
   }
   return {};
 }
+
+export type RescheduleProposal = { from: Date; to: Date };
+
+const LEGACY_ISO_NOTE =
+  /پیشنهاد زمان جدید:\s*(\d{4}-\d{2}-\d{2}T[^\s→]+)\s*→\s*(\d{4}-\d{2}-\d{2}T\S+)/;
+
+const parseInstant = (value: unknown): Date | null => {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
+  if (typeof value !== "string" || !value.trim()) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+/** Stored on specialtyJson so delayNote can stay a human outage reason. */
+export function readRescheduleProposal(
+  specialtyJson: unknown,
+  delayNote?: string | null,
+): RescheduleProposal | null {
+  const spec = parseSpecialtyJson(specialtyJson);
+  const raw = spec.rescheduleProposal;
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const from = parseInstant((raw as { from?: unknown }).from);
+    const to = parseInstant((raw as { to?: unknown }).to);
+    if (from && to && to.getTime() > from.getTime()) return { from, to };
+  }
+  const match = delayNote?.match(LEGACY_ISO_NOTE);
+  if (match) {
+    const from = parseInstant(match[1]);
+    const to = parseInstant(match[2]);
+    if (from && to && to.getTime() > from.getTime()) return { from, to };
+  }
+  return null;
+}
+
+export function withRescheduleProposal(
+  specialtyJson: unknown,
+  from: Date,
+  to: Date,
+): Record<string, unknown> {
+  return {
+    ...parseSpecialtyJson(specialtyJson),
+    rescheduleProposal: { from: from.toISOString(), to: to.toISOString() },
+  };
+}
+
+export function withoutRescheduleProposal(specialtyJson: unknown): Record<string, unknown> {
+  const spec = parseSpecialtyJson(specialtyJson);
+  const { rescheduleProposal: _drop, ...rest } = spec;
+  return rest;
+}
+
+export function isLegacyIsoDelayNote(delayNote?: string | null): boolean {
+  return Boolean(delayNote && LEGACY_ISO_NOTE.test(delayNote));
+}

@@ -35,10 +35,13 @@ import {
   productBusinessProfiles,
   inputsBusinessProfiles,
   equipmentBusinessProfiles,
-  serviceBusinessProfiles,
+  serviceProfiles,
+  serviceApplications,
   productSupplierListings,
   inputsSupplierListings,
   equipmentSupplierListings,
+  serviceEquipmentOutages,
+  serviceAvailabilitySlots,
   serviceOfferings,
   serviceOfferingMedia,
   servicePresence,
@@ -165,14 +168,9 @@ export const businessProfilesRelations = relations(businessProfiles, ({ one, man
     fields: [businessProfiles.id],
     references: [equipmentBusinessProfiles.businessId],
   }),
-  serviceChild: one(serviceBusinessProfiles, {
-    fields: [businessProfiles.id],
-    references: [serviceBusinessProfiles.businessId],
-  }),
   productListings: many(productSupplierListings),
   inputsListings: many(inputsSupplierListings),
   equipmentListings: many(equipmentSupplierListings),
-  serviceOfferings: many(serviceOfferings),
   trustVerifications: many(supplierTrustVerifications),
   coworkers: many(businessCoworkers),
 }));
@@ -237,24 +235,70 @@ export const equipmentSupplierListingsRelations = relations(equipmentSupplierLis
   }),
 }));
 
-export const serviceBusinessProfilesRelations = relations(serviceBusinessProfiles, ({ one, many }) => ({
-  business: one(businessProfiles, {
-    fields: [serviceBusinessProfiles.businessId],
-    references: [businessProfiles.id],
+export const serviceProfilesRelations = relations(serviceProfiles, ({ one, many }) => ({
+  owner: one(users, {
+    fields: [serviceProfiles.ownerUserId],
+    references: [users.id],
   }),
+  applications: many(serviceApplications),
   offerings: many(serviceOfferings),
+  availabilitySlots: many(serviceAvailabilitySlots),
+  equipmentOutages: many(serviceEquipmentOutages),
+  presence: one(servicePresence, {
+    fields: [serviceProfiles.id],
+    references: [servicePresence.serviceProfileId],
+  }),
+  quotes: many(serviceQuotes),
+}));
+
+export const serviceApplicationsRelations = relations(serviceApplications, ({ one }) => ({
+  user: one(users, {
+    fields: [serviceApplications.userId],
+    references: [users.id],
+  }),
+  serviceProfile: one(serviceProfiles, {
+    fields: [serviceApplications.serviceProfileId],
+    references: [serviceProfiles.id],
+  }),
+  reviewedByUser: one(users, {
+    fields: [serviceApplications.reviewedBy],
+    references: [users.id],
+  }),
+}));
+
+export const serviceEquipmentOutagesRelations = relations(serviceEquipmentOutages, ({ one, many }) => ({
+  serviceProfile: one(serviceProfiles, {
+    fields: [serviceEquipmentOutages.serviceProfileId],
+    references: [serviceProfiles.id],
+  }),
+  blockedSlots: many(serviceAvailabilitySlots),
+}));
+
+export const serviceAvailabilitySlotsRelations = relations(serviceAvailabilitySlots, ({ one }) => ({
+  serviceProfile: one(serviceProfiles, {
+    fields: [serviceAvailabilitySlots.serviceProfileId],
+    references: [serviceProfiles.id],
+  }),
+  outage: one(serviceEquipmentOutages, {
+    fields: [serviceAvailabilitySlots.outageId],
+    references: [serviceEquipmentOutages.id],
+  }),
+  heldByQuote: one(serviceQuotes, {
+    fields: [serviceAvailabilitySlots.heldByQuoteId],
+    references: [serviceQuotes.id],
+  }),
+  bookedByRequest: one(serviceRequests, {
+    fields: [serviceAvailabilitySlots.bookedByRequestId],
+    references: [serviceRequests.id],
+  }),
 }));
 
 export const serviceOfferingsRelations = relations(serviceOfferings, ({ one, many }) => ({
-  business: one(businessProfiles, {
-    fields: [serviceOfferings.businessId],
-    references: [businessProfiles.id],
+  serviceProfile: one(serviceProfiles, {
+    fields: [serviceOfferings.serviceProfileId],
+    references: [serviceProfiles.id],
   }),
   media: many(serviceOfferingMedia),
-  presence: one(servicePresence, {
-    fields: [serviceOfferings.id],
-    references: [servicePresence.offeringId],
-  }),
   quotes: many(serviceQuotes),
 }));
 
@@ -266,13 +310,9 @@ export const serviceOfferingMediaRelations = relations(serviceOfferingMedia, ({ 
 }));
 
 export const servicePresenceRelations = relations(servicePresence, ({ one }) => ({
-  offering: one(serviceOfferings, {
-    fields: [servicePresence.offeringId],
-    references: [serviceOfferings.id],
-  }),
-  business: one(businessProfiles, {
-    fields: [servicePresence.businessId],
-    references: [businessProfiles.id],
+  serviceProfile: one(serviceProfiles, {
+    fields: [servicePresence.serviceProfileId],
+    references: [serviceProfiles.id],
   }),
 }));
 
@@ -281,13 +321,23 @@ export const serviceRequestsRelations = relations(serviceRequests, ({ one, many 
     fields: [serviceRequests.requesterUserId],
     references: [users.id],
   }),
-  targetBusiness: one(businessProfiles, {
-    fields: [serviceRequests.targetBusinessId],
-    references: [businessProfiles.id],
+  targetServiceProfile: one(serviceProfiles, {
+    fields: [serviceRequests.targetServiceProfileId],
+    references: [serviceProfiles.id],
+    relationName: "serviceRequestTargetProfile",
+  }),
+  acceptedServiceProfile: one(serviceProfiles, {
+    fields: [serviceRequests.acceptedServiceProfileId],
+    references: [serviceProfiles.id],
+    relationName: "serviceRequestAcceptedProfile",
   }),
   targetOffering: one(serviceOfferings, {
     fields: [serviceRequests.targetOfferingId],
     references: [serviceOfferings.id],
+  }),
+  bookedSlot: one(serviceAvailabilitySlots, {
+    fields: [serviceRequests.bookedSlotId],
+    references: [serviceAvailabilitySlots.id],
   }),
   media: many(serviceRequestMedia),
   quotes: many(serviceQuotes),
@@ -306,13 +356,17 @@ export const serviceQuotesRelations = relations(serviceQuotes, ({ one, many }) =
     fields: [serviceQuotes.requestId],
     references: [serviceRequests.id],
   }),
-  business: one(businessProfiles, {
-    fields: [serviceQuotes.businessId],
-    references: [businessProfiles.id],
+  serviceProfile: one(serviceProfiles, {
+    fields: [serviceQuotes.serviceProfileId],
+    references: [serviceProfiles.id],
   }),
   offering: one(serviceOfferings, {
     fields: [serviceQuotes.offeringId],
     references: [serviceOfferings.id],
+  }),
+  availabilitySlot: one(serviceAvailabilitySlots, {
+    fields: [serviceQuotes.availabilitySlotId],
+    references: [serviceAvailabilitySlots.id],
   }),
   media: many(serviceQuoteMedia),
 }));

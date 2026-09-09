@@ -242,17 +242,30 @@ export const VIDEO_ENTITY_TYPES = [
   "SERVICE_BUSINESS",
 ] as const;
 
-export const BUSINESS_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT", "SERVICE"] as const;
+export const BUSINESS_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT"] as const;
 export type BusinessKind = (typeof BUSINESS_KINDS)[number];
 /**
  * Goods suppliers (catalog / listings / price inquiries / RFP).
- * Does NOT include SERVICE — that is a service-provider domain (offerings + jobs).
+ * Service providers use standalone service_profiles / service_applications.
  */
 export const GOODS_BUSINESS_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT"] as const;
 export type GoodsBusinessKind = (typeof GOODS_BUSINESS_KINDS)[number];
-/** Alias clarity: farming service providers are not goods suppliers. */
+/** @deprecated Prefer service_applications — SERVICE is no longer a business kind. */
 export const SERVICE_PROVIDER_KIND = "SERVICE" as const;
 export type ServiceProviderKind = typeof SERVICE_PROVIDER_KIND;
+export const SERVICE_APPLICATION_STATUSES = [
+  "DRAFT",
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "CHANGES_REQUESTED",
+] as const;
+export type ServiceApplicationStatus = (typeof SERVICE_APPLICATION_STATUSES)[number];
+export const SERVICE_PROFILE_STATUSES = ["ACTIVE", "INACTIVE"] as const;
+export type ServiceProfileStatus = (typeof SERVICE_PROFILE_STATUSES)[number];
+/** Ledger / legacy rows may still mention SERVICE as a stack label. */
+export const SUPPLY_STACK_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT", "SERVICE"] as const;
+export type SupplyStackKind = (typeof SUPPLY_STACK_KINDS)[number];
 export const BUSINESS_APPLICATION_STATUSES = ["DRAFT", "PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED"] as const;
 export const BUSINESS_PROFILE_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"] as const;
 export const BUSINESS_CHILD_STATUSES = ["ACTIVE", "INACTIVE"] as const;
@@ -288,6 +301,17 @@ export const SERVICE_PRICING_BASES = [
 ] as const;
 export type ServicePricingBasis = (typeof SERVICE_PRICING_BASES)[number];
 
+/**
+ * Farmer → provider deal entry (mirrors supplier RFP vs price-inquiry).
+ * OPEN_REQUEST = broadcast bid request · DIRECT_INQUIRY = ask one profile
+ */
+export const SERVICE_REQUEST_KINDS = ["OPEN_REQUEST", "DIRECT_INQUIRY"] as const;
+export type ServiceRequestKind = (typeof SERVICE_REQUEST_KINDS)[number];
+
+/**
+ * @deprecated Prefer SERVICE_REQUEST_KINDS.
+ * OPEN ≈ OPEN_REQUEST · DIRECT ≈ DIRECT_INQUIRY
+ */
 export const SERVICE_VISIBILITIES = ["OPEN", "DIRECT"] as const;
 export type ServiceVisibility = (typeof SERVICE_VISIBILITIES)[number];
 
@@ -298,6 +322,7 @@ export const SERVICE_REQUEST_STATUSES = [
   "OPEN",
   "QUOTED",
   "ACCEPTED",
+  "DELAYED",
   "IN_PROGRESS",
   "COMPLETED",
   "CANCELLED",
@@ -309,16 +334,30 @@ export const SERVICE_QUOTE_STATUSES = ["PENDING", "ACCEPTED", "REJECTED", "WITHD
 export type ServiceQuoteStatus = (typeof SERVICE_QUOTE_STATUSES)[number];
 
 /**
- * Live-map marker status for an offering.
- * AVAILABLE = fresh presence + free to take work
- * BUSY = on an active job (IN_PROGRESS) or manually marked busy
- * OFFLINE = not sharing / stale / toggled off (usually hidden from LIVE map)
+ * Provider calendar slot (MVP: one calendar per service profile).
+ * FREE = bidable · HELD = soft hold for PENDING quote · BOOKED = accepted job · BLOCKED = outage
+ */
+export const SERVICE_AVAILABILITY_SLOT_STATUSES = ["FREE", "HELD", "BOOKED", "BLOCKED"] as const;
+export type ServiceAvailabilitySlotStatus = (typeof SERVICE_AVAILABILITY_SLOT_STATUSES)[number];
+
+/** Simple unavailable window (MVP — before-start → DELAYED jobs). */
+export const SERVICE_OUTAGE_STATUSES = ["ACTIVE", "RESOLVED", "CANCELLED"] as const;
+export type ServiceOutageStatus = (typeof SERVICE_OUTAGE_STATUSES)[number];
+
+/**
+ * Live-map marker status (one pin per service_profile).
+ * AVAILABLE = free to take work · BUSY = on active job · OFFLINE = hidden
  */
 export const SERVICE_PRESENCE_STATUSES = ["AVAILABLE", "BUSY", "OFFLINE"] as const;
 export type ServicePresenceStatus = (typeof SERVICE_PRESENCE_STATUSES)[number];
 
-export const SERVICE_PRESENCE_SOURCES = ["APP", "MANUAL"] as const;
+/** APP = client GPS ping · MANUAL = provider override · JOB = accept/start/complete snap */
+export const SERVICE_PRESENCE_SOURCES = ["APP", "MANUAL", "JOB"] as const;
 export type ServicePresenceSource = (typeof SERVICE_PRESENCE_SOURCES)[number];
+
+/** Lite trust on service profiles (no escrow). 1 = basic published · 2 = docs verified. */
+export const SERVICE_TRUST_LEVELS = [1, 2] as const;
+export type ServiceTrustLevel = (typeof SERVICE_TRUST_LEVELS)[number];
 
 /** PRODUCT apply «نوع فعالیت» — do not change unless product owner asks. */
 export const PRODUCT_SUPPLIER_ROLES = [
