@@ -124,3 +124,59 @@ export function withoutRescheduleProposal(specialtyJson: unknown): Record<string
 export function isLegacyIsoDelayNote(delayNote?: string | null): boolean {
   return Boolean(delayNote && LEGACY_ISO_NOTE.test(delayNote));
 }
+
+/** Phase 1 cancel window: before work starts only (no payment/forfeit yet). */
+export type ServiceRequestCancelParty = {
+  isRequester: boolean;
+  /** Accepted provider for this job (soft schedule / work party). */
+  isAcceptedProvider: boolean;
+  /** Direct-target provider before accept (can decline). */
+  isTargetedProvider: boolean;
+};
+
+export type ServiceRequestCancelDecision = {
+  allowed: boolean;
+  /** Persian message when not allowed (API / UI). */
+  reason: string | null;
+};
+
+/**
+ * When cancel is allowed:
+ * - OPEN / QUOTED: requester, or targeted provider (decline)
+ * - ACCEPTED / DELAYED: requester or accepted provider (before start)
+ * Too late: IN_PROGRESS and all terminal statuses
+ */
+export function resolveServiceRequestCancel(
+  status: string,
+  party: ServiceRequestCancelParty,
+): ServiceRequestCancelDecision {
+  if (status === "IN_PROGRESS") {
+    return {
+      allowed: false,
+      reason:
+        "پس از شروع کار، لغو از این مسیر ممکن نیست. کار را تکمیل کنید یا با پشتیبانی تماس بگیرید.",
+    };
+  }
+  if (["COMPLETED", "CANCELLED", "EXPIRED"].includes(status)) {
+    return { allowed: false, reason: "این درخواست قابل لغو نیست." };
+  }
+  if (["OPEN", "QUOTED"].includes(status)) {
+    if (party.isRequester || party.isTargetedProvider) {
+      return { allowed: true, reason: null };
+    }
+    return {
+      allowed: false,
+      reason: "فقط درخواست‌کننده (یا ارائه‌دهندهٔ هدف) می‌تواند این درخواست را لغو کند.",
+    };
+  }
+  if (["ACCEPTED", "DELAYED"].includes(status)) {
+    if (party.isRequester || party.isAcceptedProvider) {
+      return { allowed: true, reason: null };
+    }
+    return {
+      allowed: false,
+      reason: "فقط طرفین توافق می‌توانند این کار را قبل از شروع لغو کنند.",
+    };
+  }
+  return { allowed: false, reason: "این درخواست قابل لغو نیست." };
+}

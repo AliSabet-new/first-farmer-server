@@ -1,6 +1,12 @@
 import { and, asc, count, desc, eq, isNull, like, or, sql } from "drizzle-orm";
 
-import { classifiedListings, listingReviews, ownerProductRegistrations, users } from "@/config";
+import {
+  classifiedListings,
+  listingReviews,
+  ownerProductRegistrations,
+  serviceProfiles,
+  users,
+} from "@/config";
 import { createError, Errors, patchPayload } from "@/common";
 import { DBService, dbServiceInstance } from "@/core";
 
@@ -14,6 +20,26 @@ const SORT_MAP = {
   approvalStatus: listingReviews.approvalStatus,
   score: listingReviews.score,
 } as const;
+
+type ReviewListRow = {
+  id: number;
+  entityType: (typeof listingReviews.entityType.enumValues)[number] | string;
+  entityId: number;
+  userId: number;
+  score: number | null;
+  body: string;
+  replyToId: number | null;
+  approvalStatus: "APPROVED" | "PENDING" | "REJECTED";
+  createdAt: Date | string;
+  updatedAt: Date | string;
+  authorPhone: string | null;
+  authorFirstName: string | null;
+  authorLastName: string | null;
+  classifiedTitle: string | null;
+  ownerProductTitle: string | null;
+  serviceProfileName: string | null;
+  serviceProfileSlug: string | null;
+};
 
 export class AdminReviewService {
   constructor(private readonly db: DBService) {}
@@ -41,6 +67,8 @@ export class AdminReviewService {
           authorLastName: users.lastName,
           classifiedTitle: classifiedListings.title,
           ownerProductTitle: ownerProductRegistrations.title,
+          serviceProfileName: serviceProfiles.name,
+          serviceProfileSlug: serviceProfiles.slug,
         })
         .from(listingReviews)
         .innerJoin(users, eq(users.id, listingReviews.userId))
@@ -51,6 +79,13 @@ export class AdminReviewService {
         .leftJoin(
           ownerProductRegistrations,
           and(eq(listingReviews.entityType, "OWNER_PRODUCT"), eq(ownerProductRegistrations.id, listingReviews.entityId)),
+        )
+        .leftJoin(
+          serviceProfiles,
+          and(
+            eq(listingReviews.entityType, "SERVICE_PROFILE"),
+            eq(serviceProfiles.id, listingReviews.entityId),
+          ),
         )
         .where(where)
         .orderBy(orderBy)
@@ -83,6 +118,8 @@ export class AdminReviewService {
         authorLastName: users.lastName,
         classifiedTitle: classifiedListings.title,
         ownerProductTitle: ownerProductRegistrations.title,
+        serviceProfileName: serviceProfiles.name,
+        serviceProfileSlug: serviceProfiles.slug,
       })
       .from(listingReviews)
       .innerJoin(users, eq(users.id, listingReviews.userId))
@@ -93,6 +130,13 @@ export class AdminReviewService {
       .leftJoin(
         ownerProductRegistrations,
         and(eq(listingReviews.entityType, "OWNER_PRODUCT"), eq(ownerProductRegistrations.id, listingReviews.entityId)),
+      )
+      .leftJoin(
+        serviceProfiles,
+        and(
+          eq(listingReviews.entityType, "SERVICE_PROFILE"),
+          eq(serviceProfiles.id, listingReviews.entityId),
+        ),
       )
       .where(and(eq(listingReviews.id, id), isNull(listingReviews.deletedAt)))
       .limit(1);
@@ -119,28 +163,24 @@ export class AdminReviewService {
     return { id, deleted: true };
   }
 
-  private mapRow(row: {
-    id: number;
-    entityType: "CLASSIFIED" | "OWNER_PRODUCT";
-    entityId: number;
-    userId: number;
-    score: number | null;
-    body: string;
-    replyToId: number | null;
-    approvalStatus: "APPROVED" | "PENDING" | "REJECTED";
-    createdAt: Date | string;
-    updatedAt: Date | string;
-    authorPhone: string | null;
-    authorFirstName: string | null;
-    authorLastName: string | null;
-    classifiedTitle: string | null;
-    ownerProductTitle: string | null;
-  }) {
+  private mapRow(row: ReviewListRow) {
     const entityTitle =
-      row.entityType === "CLASSIFIED" ? row.classifiedTitle : row.ownerProductTitle;
+      row.entityType === "CLASSIFIED"
+        ? row.classifiedTitle
+        : row.entityType === "OWNER_PRODUCT"
+          ? row.ownerProductTitle
+          : row.entityType === "SERVICE_PROFILE"
+            ? row.serviceProfileName
+            : null;
 
     const publicHref =
-      row.entityType === "CLASSIFIED" ? `/ads/${row.entityId}` : `/products/${row.entityId}`;
+      row.entityType === "CLASSIFIED"
+        ? `/ads/${row.entityId}`
+        : row.entityType === "OWNER_PRODUCT"
+          ? `/products/${row.entityId}`
+          : row.entityType === "SERVICE_PROFILE" && row.serviceProfileSlug
+            ? `/service-providers/${encodeURIComponent(row.serviceProfileSlug)}`
+            : null;
 
     return {
       id: row.id,

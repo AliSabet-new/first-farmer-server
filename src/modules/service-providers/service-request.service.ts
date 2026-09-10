@@ -37,6 +37,7 @@ import {
   parseSpecialtyJson,
   isLegacyIsoDelayNote,
   readRescheduleProposal,
+  resolveServiceRequestCancel,
   toPublicMediaUrl,
 } from "@modules/service-providers/service.utils";
 import { parseCoord as parseGeoCoord } from "@modules/service-providers/service-geo.utils";
@@ -47,6 +48,15 @@ import { serviceCalendarServiceInstance } from "@modules/service-providers/servi
 import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
 
 type RequestRow = typeof serviceRequests.$inferSelect;
+
+/** Targeted request = sent to one provider; otherwise broadcast to matching providers. */
+const isTargetedRequest = (row: Pick<RequestRow, "targetServiceProfileId">) =>
+  row.targetServiceProfileId != null;
+
+const kindFromTarget = (
+  targetServiceProfileId: number | null,
+): "OPEN_REQUEST" | "DIRECT_INQUIRY" =>
+  targetServiceProfileId != null ? "DIRECT_INQUIRY" : "OPEN_REQUEST";
 
 export class ServiceRequestService {
   constructor(private readonly db: DBService) {}
@@ -83,21 +93,23 @@ export class ServiceRequestService {
       targetServiceProfileId = offering.serviceProfileId;
     }
 
-    if (data.kind === "DIRECT_INQUIRY") {
-      if (targetServiceProfileId == null) {
-        throw new AppError("برای درخواست مستقیم، ارائه‌دهنده هدف الزامی است.", 400);
-      }
+    if (targetServiceProfileId != null) {
       await serviceProfileServiceInstance.requireActiveById(targetServiceProfileId);
+      // Phase 1: preferred window is a suggestion only — do not gate on provider calendar.
+      // Phase 2 extension: optional paid request boost (wallet + platform-settings promo), still no calendar hold.
     }
 
+    const kind = kindFromTarget(targetServiceProfileId);
     const publicId = randomUUID();
+    // Phase 2 extension: optional paid visibility boost before insert
+    // (platform-settings + wallet), ranking in provider inbox — free path remains default.
     const [inserted] = await this.db.instance
       .insert(serviceRequests)
       .values({
         publicId,
         requesterUserId: userId,
         category: data.category,
-        kind: data.kind,
+        kind,
         targetServiceProfileId,
         targetOfferingId,
         title: data.title.trim(),
@@ -109,7 +121,7 @@ export class ServiceRequestService {
         jobAddress: data.jobAddress?.trim() || null,
         windowFrom: data.windowFrom ?? null,
         windowTo: data.windowTo ?? null,
-        windowFlexible: data.windowFlexible ?? false,
+        windowFlexible: data.windowFlexible ?? true,
         areaHectare: data.areaHectare != null ? toDecimalString(data.areaHectare) : null,
         estimatedDurationHours:
           data.estimatedDurationHours != null ? toDecimalString(data.estimatedDurationHours) : null,
@@ -143,7 +155,7 @@ export class ServiceRequestService {
           eq(serviceRequests.targetServiceProfileId, profile.id),
           eq(serviceRequests.acceptedServiceProfileId, profile.id),
           and(
-            eq(serviceRequests.kind, "OPEN_REQUEST"),
+            isNull(serviceRequests.targetServiceProfileId),
             inArray(serviceRequests.status, ["OPEN", "QUOTED"]),
           ),
           sql`EXISTS (
@@ -203,7 +215,7 @@ export class ServiceRequestService {
         if (row.targetServiceProfileId === profile.id) return true;
         if (row.acceptedServiceProfileId === profile.id) return true;
         if (pendingMineIds.has(row.id)) return true;
-        if (row.kind === "OPEN_REQUEST" && ["OPEN", "QUOTED"].includes(row.status)) {
+        if (!isTargetedRequest(row) && ["OPEN", "QUOTED"].includes(row.status)) {
           return providerMatchesOpenRequest(matchProfile, {
             category: row.category,
             provinceId: row.provinceId,
@@ -249,29 +261,27 @@ export class ServiceRequestService {
   async getByIdForUser(userId: number, id: number) {
     const row = await this.requireRequest(id);
     const isRequester = row.requesterUserId === userId;
+    const owned = await serviceProfileServiceInstance.findByOwner(userId);
     let isProvider = false;
-    if (!isRequester) {
-      const owned = await serviceProfileServiceInstance.findByOwner(userId);
-      if (owned) {
-        const [quote] = await this.db.instance
-          .select({ id: serviceQuotes.id })
-          .from(serviceQuotes)
-          .where(
-            and(
-              eq(serviceQuotes.requestId, id),
-              eq(serviceQuotes.serviceProfileId, owned.id),
-              isNull(serviceQuotes.deletedAt),
-            ),
-          )
-          .limit(1);
-        isProvider =
-          row.targetServiceProfileId === owned.id ||
-          row.acceptedServiceProfileId === owned.id ||
-          Boolean(quote);
-      }
+    if (!isRequester && owned) {
+      const [quote] = await this.db.instance
+        .select({ id: serviceQuotes.id })
+        .from(serviceQuotes)
+        .where(
+          and(
+            eq(serviceQuotes.requestId, id),
+            eq(serviceQuotes.serviceProfileId, owned.id),
+            isNull(serviceQuotes.deletedAt),
+          ),
+        )
+        .limit(1);
+      isProvider =
+        row.targetServiceProfileId === owned.id ||
+        row.acceptedServiceProfileId === owned.id ||
+        Boolean(quote);
     }
     if (!isRequester && !isProvider) {
-      // OPEN_REQUEST visible to matching providers
+      // Untargeted requests are visible to matching providers
       try {
         const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
         const matchProfile = buildServiceMatchProfile({
@@ -286,7 +296,7 @@ export class ServiceRequestService {
           longitude: profile.longitude,
         });
         if (
-          row.kind === "OPEN_REQUEST" &&
+          !isTargetedRequest(row) &&
           ["OPEN", "QUOTED"].includes(row.status) &&
           providerMatchesOpenRequest(matchProfile, {
             category: row.category,
@@ -318,7 +328,20 @@ export class ServiceRequestService {
         conversationPublicId = null;
       }
     }
-    return { ...base, quotes, conversationPublicId };
+
+    const cancelDecision = resolveServiceRequestCancel(row.status, {
+      isRequester,
+      isAcceptedProvider: owned != null && row.acceptedServiceProfileId === owned.id,
+      isTargetedProvider: owned != null && row.targetServiceProfileId === owned.id,
+    });
+
+    return {
+      ...base,
+      quotes,
+      conversationPublicId,
+      canCancel: cancelDecision.allowed,
+      cancelBlockedReason: cancelDecision.reason,
+    };
   }
 
   async createQuote(userId: number, requestId: number, data: CreateServiceQuoteSchemaType, mediaPaths: string[]) {
@@ -327,8 +350,8 @@ export class ServiceRequestService {
     if (!["OPEN", "QUOTED"].includes(request.status)) {
       throw new AppError("امکان ثبت پیشنهاد برای این درخواست وجود ندارد.", 409);
     }
-    if (request.kind === "DIRECT_INQUIRY" && request.targetServiceProfileId !== profile.id) {
-      throw new AppError("این درخواست مستقیم متعلق به شما نیست.", 403);
+    if (isTargetedRequest(request) && request.targetServiceProfileId !== profile.id) {
+      throw new AppError("این درخواست متعلق به شما نیست.", 403);
     }
 
     const categories = parseStringArray(profile.categories);
@@ -357,12 +380,17 @@ export class ServiceRequestService {
       .limit(1);
     if (existing) throw new AppError("پیشنهاد باز برای این درخواست دارید.", 409);
 
-    // MVP: bid only inside a free calendar window (soft HOLD).
-    await serviceCalendarServiceInstance.assertProposedWindowIsFree(
-      profile.id,
-      data.proposedWindowFrom,
-      data.proposedWindowTo,
-    );
+    // Bid stores a suggested window only — calendar soft-schedule happens on accept (Phase 1).
+    // Phase 3 extension: unpaid HOLD with expiry when بیعانه/reserve is required.
+    const hasWindow =
+      data.proposedWindowFrom != null && data.proposedWindowTo != null;
+    if (hasWindow) {
+      await serviceCalendarServiceInstance.assertWindowNotBusy(
+        profile.id,
+        data.proposedWindowFrom!,
+        data.proposedWindowTo!,
+      );
+    }
 
     const [inserted] = await this.db.instance
       .insert(serviceQuotes)
@@ -373,34 +401,14 @@ export class ServiceRequestService {
         price: toDecimalString(data.price)!,
         pricingBasis: data.pricingBasis,
         currency: data.currency,
-        proposedWindowFrom: data.proposedWindowFrom,
-        proposedWindowTo: data.proposedWindowTo,
+        proposedWindowFrom: data.proposedWindowFrom ?? null,
+        proposedWindowTo: data.proposedWindowTo ?? null,
         includesOperator: data.includesOperator ?? true,
         message: data.message?.trim() || null,
         specialtyJson: data.specialtyJson ?? {},
         status: "PENDING",
       })
       .$returningId();
-
-    let availabilitySlotId: number;
-    try {
-      availabilitySlotId = await serviceCalendarServiceInstance.holdForQuote(
-        profile.id,
-        inserted.id,
-        data.proposedWindowFrom,
-        data.proposedWindowTo,
-      );
-      await this.db.instance
-        .update(serviceQuotes)
-        .set({ availabilitySlotId })
-        .where(eq(serviceQuotes.id, inserted.id));
-    } catch (error) {
-      await this.db.instance
-        .update(serviceQuotes)
-        .set({ status: "WITHDRAWN", withdrawnAt: new Date(), deletedAt: new Date() })
-        .where(eq(serviceQuotes.id, inserted.id));
-      throw error;
-    }
 
     await this.replaceQuoteMedia(inserted.id, mediaPaths);
     await this.db.instance
@@ -434,46 +442,26 @@ export class ServiceRequestService {
       data.proposedWindowFrom !== undefined || data.proposedWindowTo !== undefined;
 
     if (windowChanging) {
-      if (nextFrom == null || nextTo == null) {
-        throw new AppError("بازه پیشنهادی الزامی است.", 400);
+      // Allow clearing both ends (LAB flexible) or setting a full window.
+      if ((nextFrom == null) !== (nextTo == null)) {
+        throw new AppError("شروع و پایان بازه پیشنهادی باید با هم باشند.", 400);
       }
-      const previousFrom = quote.proposedWindowFrom;
-      const previousTo = quote.proposedWindowTo;
       await serviceCalendarServiceInstance.releaseHoldForQuote(quoteId);
-      try {
-        const availabilitySlotId = await serviceCalendarServiceInstance.holdForQuote(
+      if (nextFrom != null && nextTo != null) {
+        await serviceCalendarServiceInstance.assertWindowNotBusy(
           profile.id,
-          quoteId,
           nextFrom,
           nextTo,
         );
-        await this.db.instance
-          .update(serviceQuotes)
-          .set({
-            proposedWindowFrom: nextFrom,
-            proposedWindowTo: nextTo,
-            availabilitySlotId,
-          })
-          .where(eq(serviceQuotes.id, quoteId));
-      } catch (error) {
-        if (previousFrom != null && previousTo != null) {
-          try {
-            const restoredId = await serviceCalendarServiceInstance.holdForQuote(
-              profile.id,
-              quoteId,
-              previousFrom,
-              previousTo,
-            );
-            await this.db.instance
-              .update(serviceQuotes)
-              .set({ availabilitySlotId: restoredId })
-              .where(eq(serviceQuotes.id, quoteId));
-          } catch {
-            /* best-effort restore */
-          }
-        }
-        throw error;
       }
+      await this.db.instance
+        .update(serviceQuotes)
+        .set({
+          proposedWindowFrom: nextFrom,
+          proposedWindowTo: nextTo,
+          availabilitySlotId: null,
+        })
+        .where(eq(serviceQuotes.id, quoteId));
     }
 
     const payload: Record<string, unknown> = {};
@@ -542,6 +530,9 @@ export class ServiceRequestService {
         ),
       );
 
+    // Phase 1: soft schedule on provider calendar (برنامه‌ریزی‌شده — not paid رزرو).
+    // Phase 3 extension: gate on wallet بیعانه / accept-fee like SupplyContractService
+    // before calling bookHeldSlotForAccept (or a future reserveHold helper).
     const bookedSlotId = await serviceCalendarServiceInstance.bookHeldSlotForAccept({
       serviceProfileId: quote.serviceProfileId,
       quoteId: quote.id,
@@ -658,19 +649,31 @@ export class ServiceRequestService {
     const request = await this.requireRequest(requestId);
     const ownedProfile = await serviceProfileServiceInstance.findByOwner(userId);
     const isRequester = request.requesterUserId === userId;
-    const isProvider =
-      ownedProfile != null &&
-      (request.acceptedServiceProfileId === ownedProfile.id ||
-        request.targetServiceProfileId === ownedProfile.id);
+    const isAcceptedProvider =
+      ownedProfile != null && request.acceptedServiceProfileId === ownedProfile.id;
+    const isTargetedProvider =
+      ownedProfile != null && request.targetServiceProfileId === ownedProfile.id;
+    const isProvider = isAcceptedProvider || isTargetedProvider;
     if (!isRequester && !isProvider) throw new AppError(...ErrorDefinitions.Http.Forbidden);
 
     const from = request.status;
     const to = data.status;
 
+    if (to === "CANCELLED") {
+      const cancel = resolveServiceRequestCancel(from, {
+        isRequester,
+        isAcceptedProvider,
+        isTargetedProvider,
+      });
+      if (!cancel.allowed) {
+        throw new AppError(cancel.reason ?? "این درخواست قابل لغو نیست.", 409);
+      }
+    }
+
     const allowed =
-      (from === "ACCEPTED" && to === "IN_PROGRESS" && isProvider) ||
-      (from === "IN_PROGRESS" && to === "COMPLETED" && (isProvider || isRequester)) ||
-      (["OPEN", "QUOTED", "ACCEPTED", "DELAYED", "IN_PROGRESS"].includes(from) && to === "CANCELLED");
+      (from === "ACCEPTED" && to === "IN_PROGRESS" && isAcceptedProvider) ||
+      (from === "IN_PROGRESS" && to === "COMPLETED" && (isAcceptedProvider || isRequester)) ||
+      to === "CANCELLED";
 
     if (!allowed) throw new AppError("تغییر وضعیت مجاز نیست.", 409);
 
@@ -717,7 +720,7 @@ export class ServiceRequestService {
       await this.releasePendingQuotesForRequest(requestId);
     }
 
-    if (to === "CANCELLED" && ["ACCEPTED", "DELAYED", "IN_PROGRESS"].includes(from)) {
+    if (to === "CANCELLED" && ["ACCEPTED", "DELAYED"].includes(from)) {
       await serviceCalendarServiceInstance.releaseBookedForRequest(requestId);
       await this.db.instance
         .update(serviceRequests)
@@ -812,7 +815,7 @@ export class ServiceRequestService {
 
   private async notifyProvidersForRequest(requestId: number) {
     const request = await this.requireRequest(requestId);
-    if (request.kind === "DIRECT_INQUIRY" && request.targetServiceProfileId) {
+    if (isTargetedRequest(request) && request.targetServiceProfileId) {
       const [owner] = await this.db.instance
         .select({ ownerUserId: serviceProfiles.ownerUserId })
         .from(serviceProfiles)
@@ -821,7 +824,7 @@ export class ServiceRequestService {
       if (owner) {
         await notificationServiceInstance.createForUser(owner.ownerUserId, {
           type: "SERVICE_REQUEST",
-          title: "درخواست مستقیم خدمات",
+          title: "درخواست جدید خدمات",
           message: request.title,
           actionUrl: `/services/jobs/${requestId}`,
           metadata: { requestId },
@@ -830,7 +833,7 @@ export class ServiceRequestService {
       return;
     }
 
-    // OPEN_REQUEST: notify a capped set of matching providers
+    // Untargeted: notify a capped set of matching providers
     const providers = await this.db.instance
       .select({
         serviceProfileId: serviceProfiles.id,
@@ -974,9 +977,9 @@ export class ServiceRequestService {
       publicId: row.publicId,
       requesterUserId: row.requesterUserId,
       category: row.category,
-      kind: row.kind,
-      /** @deprecated Prefer kind. OPEN_REQUEST→OPEN · DIRECT_INQUIRY→DIRECT */
-      visibility: row.kind === "OPEN_REQUEST" ? ("OPEN" as const) : ("DIRECT" as const),
+      kind: kindFromTarget(row.targetServiceProfileId),
+      /** @deprecated Prefer targetServiceProfileId. OPEN = broadcast · DIRECT = targeted */
+      visibility: isTargetedRequest(row) ? ("DIRECT" as const) : ("OPEN" as const),
       targetServiceProfileId: row.targetServiceProfileId,
       targetOfferingId: row.targetOfferingId,
       title: row.title,

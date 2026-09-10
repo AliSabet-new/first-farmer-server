@@ -21,7 +21,6 @@ import {
   toStoredPublicPath,
 } from "@modules/business/business-child-media.utils";
 import { serviceOfferingServiceInstance } from "@modules/service-providers/service-offering.service";
-import { serviceCalendarServiceInstance } from "@modules/service-providers/service-calendar.service";
 import { videoServiceInstance } from "@modules/video";
 
 export class ServiceDirectoryService {
@@ -177,11 +176,7 @@ export class ServiceDirectoryService {
       .orderBy(desc(serviceOfferings.publishedAt))
       .limit(40);
 
-    const availability = await serviceCalendarServiceInstance.listPublicFreeSlots({
-      serviceProfileId: profile.id,
-      limit: 90,
-    });
-
+    // Phase 1: public profile does not expose provider calendar / free windows.
     return {
       id: profile.id,
       serviceProfileId: profile.id,
@@ -229,9 +224,9 @@ export class ServiceDirectoryService {
       provinceName: location?.provinceName ?? null,
       locationLabel: location?.label ?? null,
       publishedAt: profile.publishedAt,
-      freeWindows: availability.data,
-      outages: availability.outages,
-      activeOutage: availability.activeOutage,
+      freeWindows: [],
+      outages: [],
+      activeOutage: null,
       offerings: await Promise.all(
         offerings.map((o) => serviceOfferingServiceInstance.serialize(o, { includeMedia: true })),
       ),

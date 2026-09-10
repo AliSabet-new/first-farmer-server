@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNull, lt, ne, or } from "drizzle-orm";
 
 import {
   serviceProfiles,
@@ -56,9 +56,10 @@ export class ServiceCalendarService {
   }
 
   /**
-   * Public calendar windows for a published profile.
-   * Returns FREE capacity plus BOOKED / HELD / BLOCKED occupancy so farmers
-   * can see free time, job time, and blocked/outage days on the grid.
+   * Owner/provider tooling only (via authenticated manage routes).
+   * Phase 1 public HTTP surface returns empty via controller — do not call this
+   * from farmer-facing public endpoints.
+   * Returns FREE capacity plus BOOKED / HELD / BLOCKED occupancy + outages.
    */
   async listPublicFreeSlots(query: {
     serviceProfileId: number;
@@ -135,7 +136,7 @@ export class ServiceCalendarService {
     );
     if (jobConflict) {
       throw new AppError(
-        "این بازه با زمان کار رزرو‌شده هم‌پوشانی دارد و قابل تغییر نیست.",
+        "این بازه با کار برنامه‌ریزی‌شده هم‌پوشانی دارد و قابل تغییر نیست.",
         409,
       );
     }
@@ -148,6 +149,30 @@ export class ServiceCalendarService {
     } else if (status === "BLOCKED") {
       // Manual block replaces free/manual-block capacity (not job holds / outages).
       await this.replaceEditableCapacity(profile.id, data.startsAt, data.endsAt);
+    } else if (status === "BOOKED") {
+      // Provider paints personal/manual work (no linked marketplace request).
+      const hardConflict = await this.findBusyOverlap(
+        profile.id,
+        data.startsAt,
+        data.endsAt,
+        null,
+        ["HELD", "BOOKED", "BLOCKED"],
+      );
+      if (
+        hardConflict &&
+        !(
+          hardConflict.status === "BOOKED" &&
+          hardConflict.bookedByRequestId == null
+        )
+      ) {
+        throw new AppError(
+          "این نوبت با کار پذیرفته‌شده یا بازه مسدود هم‌پوشانی دارد. نوبت دیگری در همان روز ممکن است آزاد باشد.",
+          409,
+        );
+      }
+      await this.replaceEditableCapacity(profile.id, data.startsAt, data.endsAt);
+    } else {
+      throw new AppError("وضعیت بازه نامعتبر است.", 400);
     }
 
     const [inserted] = await this.db.instance
@@ -157,7 +182,9 @@ export class ServiceCalendarService {
         startsAt: data.startsAt,
         endsAt: data.endsAt,
         status,
-        note: data.note?.trim() || null,
+        note:
+          data.note?.trim() ||
+          (status === "BOOKED" ? "کار دستی" : null),
       })
       .$returningId();
 
@@ -169,7 +196,7 @@ export class ServiceCalendarService {
     const slot = await this.requireOwnedSlot(profile.id, slotId);
 
     if (slot.status === "BOOKED" || slot.status === "HELD") {
-      throw new AppError("اسلات رزرو یا نگهداشت‌شده را نمی‌توان مستقیماً ویرایش کرد.", 409);
+      throw new AppError("اسلات برنامه‌ریزی‌شده را نمی‌توان مستقیماً ویرایش کرد.", 409);
     }
 
     const startsAt = data.startsAt ?? slot.startsAt;
@@ -187,7 +214,7 @@ export class ServiceCalendarService {
     );
     if (jobConflict) {
       throw new AppError(
-        "این بازه با زمان کار رزرو‌شده هم‌پوشانی دارد و قابل تغییر نیست.",
+        "این بازه با کار برنامه‌ریزی‌شده هم‌پوشانی دارد و قابل تغییر نیست.",
         409,
       );
     }
@@ -217,8 +244,12 @@ export class ServiceCalendarService {
   async removeSlot(userId: number, slotId: number) {
     const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
     const slot = await this.requireOwnedSlot(profile.id, slotId);
-    if (slot.status === "BOOKED" || slot.status === "HELD") {
-      throw new AppError("اسلات رزرو یا نگهداشت‌شده را نمی‌توان حذف کرد.", 409);
+    if (slot.status === "HELD") {
+      throw new AppError("اسلات رزرو موقت را نمی‌توان حذف کرد.", 409);
+    }
+    // Job-linked soft-schedule must be changed via the job flow; manual BOOKED is removable.
+    if (slot.status === "BOOKED" && slot.bookedByRequestId != null) {
+      throw new AppError("اسلات برنامه‌ریزی‌شده از روی کار را نمی‌توان حذف کرد.", 409);
     }
     await this.db.instance
       .update(serviceAvailabilitySlots)
@@ -230,38 +261,36 @@ export class ServiceCalendarService {
   /* ─── Bid / accept helpers ─────────────────────────────────────────────── */
 
   /**
-   * Proposed window must sit inside a FREE capacity slot and not overlap
-   * HELD / BOOKED / BLOCKED occupancy.
+   * Window must not overlap hard occupancy.
+   * Bids: BOOKED/BLOCKED only (request + other bids are suggestions).
+   * Accept: also HELD so two accepts can't collide.
    */
-  async assertProposedWindowIsFree(serviceProfileId: number, from: Date, to: Date) {
+  async assertWindowNotBusy(
+    serviceProfileId: number,
+    from: Date,
+    to: Date,
+    excludeSlotId: number | null = null,
+    statuses: readonly string[] = ["BOOKED", "BLOCKED"],
+  ) {
     this.assertRange(from, to);
-    const covered = await this.findCoveringFreeSlot(serviceProfileId, from, to);
-    if (!covered) {
-      throw new AppError("بازه پیشنهادی داخل زمان آزاد تقویم شما نیست.", 409);
+    const conflict = await this.findBusyOverlap(
+      serviceProfileId,
+      from,
+      to,
+      excludeSlotId,
+      statuses,
+    );
+      if (conflict) {
+      throw new AppError(
+        statuses.includes("BOOKED")
+          ? "این نوبت با کار پذیرفته‌شده یا بازه مسدود هم‌پوشانی دارد. نوبت دیگری در همان روز (مثلاً بعدازظهر) ممکن است آزاد باشد."
+          : "این بازه روی روزهای عدم‌دسترسی خدمات‌دهنده است — روز دیگری انتخاب کنید.",
+        409,
+      );
     }
-    const conflict = await this.findBusyOverlap(serviceProfileId, from, to, null);
-    if (conflict) {
-      throw new AppError("این بازه با رزرو یا نگهداری دیگر هم‌پوشانی دارد.", 409);
-    }
-    return covered;
   }
 
-  /** Soft HOLD for a PENDING quote (occupancy overlay). */
-  async holdForQuote(serviceProfileId: number, quoteId: number, from: Date, to: Date) {
-    await this.assertProposedWindowIsFree(serviceProfileId, from, to);
-    const [inserted] = await this.db.instance
-      .insert(serviceAvailabilitySlots)
-      .values({
-        serviceProfileId,
-        startsAt: from,
-        endsAt: to,
-        status: "HELD",
-        heldByQuoteId: quoteId,
-      })
-      .$returningId();
-    return inserted.id;
-  }
-
+  /** Release a legacy soft HOLD (bids no longer create them). */
   async releaseHoldForQuote(quoteId: number) {
     await this.db.instance
       .update(serviceAvailabilitySlots)
@@ -275,6 +304,14 @@ export class ServiceCalendarService {
       );
   }
 
+  /**
+   * Phase 1: soft-schedule the accepted quote window on the provider calendar.
+   * Interval overlap only — multi-job same day is allowed.
+   * Returns null when the quote has no proposed window (e.g. LAB price-only bids).
+   *
+   * Phase 3 extension: paid reserve / بیعانه — introduce unpaid HOLD with TTL,
+   * then convert to BOOKED after wallet payment (mirror SupplyContractService).
+   */
   async bookHeldSlotForAccept(input: {
     serviceProfileId: number;
     quoteId: number;
@@ -282,9 +319,9 @@ export class ServiceCalendarService {
     from: Date | null;
     to: Date | null;
     availabilitySlotId: number | null;
-  }) {
+  }): Promise<number | null> {
     if (input.from == null || input.to == null) {
-      throw new AppError("پیشنهاد پذیرفته‌شده بازه زمانی ندارد.", 409);
+      return null;
     }
 
     let slotId = input.availabilitySlotId;
@@ -306,8 +343,21 @@ export class ServiceCalendarService {
     }
 
     if (slotId == null) {
-      // Accept without prior HOLD — still validate and create BOOKED occupancy.
-      await this.assertProposedWindowIsFree(input.serviceProfileId, input.from, input.to);
+      // Accept creates the real calendar reservation (request/bid were suggestions only).
+      // Interval overlap only — other non-overlapping jobs the same day are allowed.
+      await this.assertWindowNotBusy(
+        input.serviceProfileId,
+        input.from,
+        input.to,
+        null,
+        ["HELD", "BOOKED", "BLOCKED"],
+      );
+      // Carve FREE/BLOCKED capacity around this exact job so other day-parts stay open.
+      await this.replaceEditableCapacity(
+        input.serviceProfileId,
+        input.from,
+        input.to,
+      );
       const [inserted] = await this.db.instance
         .insert(serviceAvailabilitySlots)
         .values({
@@ -327,6 +377,13 @@ export class ServiceCalendarService {
     if (conflict) {
       throw new AppError("اسلات دیگر قبل از پذیرش اشغال شده است.", 409);
     }
+
+    await this.replaceEditableCapacity(
+      input.serviceProfileId,
+      input.from,
+      input.to,
+      slotId,
+    );
 
     await this.db.instance
       .update(serviceAvailabilitySlots)
@@ -412,12 +469,13 @@ export class ServiceCalendarService {
       data.reason?.trim() || null,
     );
 
-    // Soft holds (pending bids) in the outage window must drop so farmers aren't locked.
-    await this.releaseHoldsOverlapping(profile.id, data.startsAt, data.endsAt);
-
-    // Carve prior outages in this window, clear editable capacity, then declare.
-    await this.carveOutagesForWindow(profile.id, data.startsAt, data.endsAt);
-    await this.replaceEditableCapacity(profile.id, data.startsAt, data.endsAt);
+    // Independent cleanups: legacy holds, prior outages (outage-linked slots),
+    // and editable capacity (non-outage FREE/BLOCKED) touch disjoint rows.
+    await Promise.all([
+      this.releaseHoldsOverlapping(profile.id, data.startsAt, data.endsAt),
+      this.carveOutagesForWindow(profile.id, data.startsAt, data.endsAt),
+      this.replaceEditableCapacity(profile.id, data.startsAt, data.endsAt),
+    ]);
 
     const [inserted] = await this.db.instance
       .insert(serviceEquipmentOutages)
@@ -442,7 +500,8 @@ export class ServiceCalendarService {
 
     return {
       ...(await this.getOwnedOutage(profile.id, inserted.id)),
-      delayedJobIds: delayed,
+      delayedJobIds: delayed.map((job) => job.id),
+      delayedJobs: delayed,
     };
   }
 
@@ -491,7 +550,8 @@ export class ServiceCalendarService {
       throw new AppError("فقط کار تأخیریافته قابل پیشنهاد زمان جدید است.", 409);
     }
 
-    await this.assertProposedWindowIsFree(profile.id, from, to);
+    // Proposal only — farmer must confirm before it books the calendar.
+    await this.assertWindowNotBusy(profile.id, from, to);
 
     await this.db.instance
       .update(serviceRequests)
@@ -644,48 +704,64 @@ export class ServiceCalendarService {
           ),
           eq(serviceRequests.status, "ACCEPTED"),
           isNull(serviceRequests.deletedAt),
+          // Coarse overlap prefilter; exact check runs in memory below.
+          or(
+            and(
+              lt(serviceAvailabilitySlots.startsAt, to),
+              gt(serviceAvailabilitySlots.endsAt, from),
+            ),
+            and(
+              lt(serviceQuotes.proposedWindowFrom, to),
+              gt(serviceQuotes.proposedWindowTo, from),
+            ),
+          ),
         ),
       );
 
-    const delayedIds: number[] = [];
-    for (const job of accepted) {
+    const overlapping = accepted.filter((job) => {
       const jobFrom = job.slotFrom ?? job.proposedFrom;
       const jobTo = job.slotTo ?? job.proposedTo;
-      if (jobFrom == null || jobTo == null) continue;
-      if (!rangesOverlap(jobFrom, jobTo, from, to)) continue;
+      return (
+        jobFrom != null && jobTo != null && rangesOverlap(jobFrom, jobTo, from, to)
+      );
+    });
+    if (overlapping.length === 0) return [];
 
-      await this.releaseBookedForRequest(job.id);
-      await this.db.instance
-        .update(serviceRequests)
-        .set({
-          status: "DELAYED",
-          delayedAt: new Date(),
-          delayNote: reason,
-          bookedSlotId: null,
-          requesterUnread: true,
-        })
-        .where(eq(serviceRequests.id, job.id));
+    const delayedAt = new Date();
+    await Promise.all(
+      overlapping.map(async (job) => {
+        await this.releaseBookedForRequest(job.id);
+        await Promise.all([
+          this.db.instance
+            .update(serviceRequests)
+            .set({
+              status: "DELAYED",
+              delayedAt,
+              delayNote: reason,
+              bookedSlotId: null,
+              requesterUnread: true,
+            })
+            .where(eq(serviceRequests.id, job.id)),
+          this.db.instance.insert(serviceJobEvents).values({
+            requestId: job.id,
+            quoteId: job.acceptedQuoteId,
+            actorUserId: null,
+            fromStatus: "ACCEPTED",
+            toStatus: "DELAYED",
+            note: reason ?? "Equipment outage",
+          }),
+          notificationServiceInstance.createForUser(job.requesterUserId, {
+            type: "SERVICE_JOB",
+            title: "تأخیر در کار خدمات",
+            message: `کار «${job.title}» به‌خاطر مشکل تجهیزات به تعویق افتاد.`,
+            actionUrl: `/services/jobs/${job.id}`,
+            metadata: { requestId: job.id },
+          }),
+        ]);
+      }),
+    );
 
-      await this.db.instance.insert(serviceJobEvents).values({
-        requestId: job.id,
-        quoteId: job.acceptedQuoteId,
-        actorUserId: null,
-        fromStatus: "ACCEPTED",
-        toStatus: "DELAYED",
-        note: reason ?? "Equipment outage",
-      });
-
-      await notificationServiceInstance.createForUser(job.requesterUserId, {
-        type: "SERVICE_JOB",
-        title: "تأخیر در کار خدمات",
-        message: `کار «${job.title}» به‌خاطر مشکل تجهیزات به تعویق افتاد.`,
-        actionUrl: `/services/jobs/${job.id}`,
-        metadata: { requestId: job.id },
-      });
-
-      delayedIds.push(job.id);
-    }
-    return delayedIds;
+    return overlapping.map((job) => ({ id: job.id, title: job.title }));
   }
 
   /** Drop soft HOLDs that sit inside an outage / free-paint window. */
@@ -710,76 +786,91 @@ export class ServiceCalendarService {
         ),
       );
 
-    for (const hold of holds) {
-      if (hold.heldByQuoteId != null) {
-        const [quote] = await this.db.instance
-          .select({ requestId: serviceQuotes.requestId })
-          .from(serviceQuotes)
-          .where(eq(serviceQuotes.id, hold.heldByQuoteId))
-          .limit(1);
-        await this.releaseHoldForQuote(hold.heldByQuoteId);
-        await this.db.instance
-          .update(serviceQuotes)
-          .set({
-            status: "WITHDRAWN",
-            withdrawnAt: new Date(),
-            availabilitySlotId: null,
-          })
-          .where(
-            and(
-              eq(serviceQuotes.id, hold.heldByQuoteId),
-              eq(serviceQuotes.status, "PENDING"),
-              isNull(serviceQuotes.deletedAt),
-            ),
-          );
-        if (quote?.requestId != null) {
-          const [{ pending = 0 } = {}] = await this.db.instance
-            .select({ pending: count() })
-            .from(serviceQuotes)
-            .where(
-              and(
-                eq(serviceQuotes.requestId, quote.requestId),
-                eq(serviceQuotes.status, "PENDING"),
-                isNull(serviceQuotes.deletedAt),
-              ),
-            );
-          await this.db.instance
-            .update(serviceRequests)
-            .set({
-              quoteCount: Number(pending) || 0,
-              status: Number(pending) > 0 ? "QUOTED" : "OPEN",
-            })
-            .where(
-              and(
-                eq(serviceRequests.id, quote.requestId),
-                inArray(serviceRequests.status, ["OPEN", "QUOTED"]),
-              ),
-            );
-        }
-      } else {
-        await this.db.instance
-          .update(serviceAvailabilitySlots)
-          .set({ deletedAt: new Date() })
-          .where(eq(serviceAvailabilitySlots.id, hold.id));
-      }
+    if (holds.length === 0) return;
+
+    const orphanIds = holds
+      .filter((hold) => hold.heldByQuoteId == null)
+      .map((hold) => hold.id);
+    if (orphanIds.length > 0) {
+      await this.db.instance
+        .update(serviceAvailabilitySlots)
+        .set({ deletedAt: new Date() })
+        .where(inArray(serviceAvailabilitySlots.id, orphanIds));
     }
+
+    const quoteIds = holds
+      .map((hold) => hold.heldByQuoteId)
+      .filter((id): id is number => id != null);
+    if (quoteIds.length === 0) return;
+
+    const quoteRows = await this.db.instance
+      .select({ id: serviceQuotes.id, requestId: serviceQuotes.requestId })
+      .from(serviceQuotes)
+      .where(inArray(serviceQuotes.id, quoteIds));
+
+    await Promise.all([
+      this.db.instance
+        .update(serviceAvailabilitySlots)
+        .set({ deletedAt: new Date(), heldByQuoteId: null })
+        .where(
+          and(
+            inArray(serviceAvailabilitySlots.heldByQuoteId, quoteIds),
+            eq(serviceAvailabilitySlots.status, "HELD"),
+            isNull(serviceAvailabilitySlots.deletedAt),
+          ),
+        ),
+      this.db.instance
+        .update(serviceQuotes)
+        .set({
+          status: "WITHDRAWN",
+          withdrawnAt: new Date(),
+          availabilitySlotId: null,
+        })
+        .where(
+          and(
+            inArray(serviceQuotes.id, quoteIds),
+            eq(serviceQuotes.status, "PENDING"),
+            isNull(serviceQuotes.deletedAt),
+          ),
+        ),
+    ]);
+
+    const requestIds = [
+      ...new Set(
+        quoteRows
+          .map((row) => row.requestId)
+          .filter((id): id is number => id != null),
+      ),
+    ];
+    await Promise.all(
+      requestIds.map((requestId) => this.syncOpenRequestQuoteCount(requestId)),
+    );
   }
 
-  private async findCoveringFreeSlot(serviceProfileId: number, from: Date, to: Date) {
-    const [row] = await this.db.instance
-      .select()
-      .from(serviceAvailabilitySlots)
+  /** Recount PENDING quotes and drop an OPEN/QUOTED request back to OPEN when empty. */
+  private async syncOpenRequestQuoteCount(requestId: number) {
+    const [{ pending = 0 } = {}] = await this.db.instance
+      .select({ pending: count() })
+      .from(serviceQuotes)
       .where(
         and(
-          eq(serviceAvailabilitySlots.serviceProfileId, serviceProfileId),
-          eq(serviceAvailabilitySlots.status, "FREE"),
-          isNull(serviceAvailabilitySlots.deletedAt),
-          sql`${serviceAvailabilitySlots.startsAt} <= ${from}`,
-          sql`${serviceAvailabilitySlots.endsAt} >= ${to}`,
+          eq(serviceQuotes.requestId, requestId),
+          eq(serviceQuotes.status, "PENDING"),
+          isNull(serviceQuotes.deletedAt),
         ),
-      )
-      .limit(1);
-    return row ?? null;
+      );
+    await this.db.instance
+      .update(serviceRequests)
+      .set({
+        quoteCount: Number(pending) || 0,
+        status: Number(pending) > 0 ? "QUOTED" : "OPEN",
+      })
+      .where(
+        and(
+          eq(serviceRequests.id, requestId),
+          inArray(serviceRequests.status, ["OPEN", "QUOTED"]),
+        ),
+      );
   }
 
   private async findBusyOverlap(
@@ -787,7 +878,7 @@ export class ServiceCalendarService {
     from: Date,
     to: Date,
     excludeSlotId: number | null,
-    statuses: readonly string[] = ["HELD", "BOOKED", "BLOCKED"],
+    statuses: readonly string[] = BUSY_STATUSES,
   ) {
     const statusFilters = statuses.map((s) =>
       eq(serviceAvailabilitySlots.status, s as SlotRow["status"]),
@@ -811,9 +902,9 @@ export class ServiceCalendarService {
   }
 
   /**
-   * Soft-delete overlapping FREE / manual BLOCKED slots and re-insert left/right
-   * remnants so painting a single day does not wipe a multi-day range.
-   * Skips outage-linked BLOCKED (handled by carveOutagesForWindow).
+   * Soft-delete overlapping FREE / manual BLOCKED / manual BOOKED slots and
+   * re-insert left/right remnants so painting a single day does not wipe a
+   * multi-day range. Skips outage-linked BLOCKED and job-linked BOOKED.
    */
   private async replaceEditableCapacity(
     serviceProfileId: number,
@@ -832,6 +923,10 @@ export class ServiceCalendarService {
           or(
             eq(serviceAvailabilitySlots.status, "FREE"),
             eq(serviceAvailabilitySlots.status, "BLOCKED"),
+            and(
+              eq(serviceAvailabilitySlots.status, "BOOKED"),
+              isNull(serviceAvailabilitySlots.bookedByRequestId),
+            ),
           ),
           lt(serviceAvailabilitySlots.startsAt, to),
           gt(serviceAvailabilitySlots.endsAt, from),
@@ -839,14 +934,12 @@ export class ServiceCalendarService {
         ),
       );
 
-    for (const row of rows) {
-      await this.db.instance
-        .update(serviceAvailabilitySlots)
-        .set({ deletedAt: new Date() })
-        .where(eq(serviceAvailabilitySlots.id, row.id));
+    if (rows.length === 0) return;
 
+    const remnants = rows.flatMap((row) => {
+      const parts: Array<typeof serviceAvailabilitySlots.$inferInsert> = [];
       if (row.startsAt.getTime() < from.getTime()) {
-        await this.db.instance.insert(serviceAvailabilitySlots).values({
+        parts.push({
           serviceProfileId,
           startsAt: row.startsAt,
           endsAt: from,
@@ -855,7 +948,7 @@ export class ServiceCalendarService {
         });
       }
       if (row.endsAt.getTime() > to.getTime()) {
-        await this.db.instance.insert(serviceAvailabilitySlots).values({
+        parts.push({
           serviceProfileId,
           startsAt: to,
           endsAt: row.endsAt,
@@ -863,6 +956,21 @@ export class ServiceCalendarService {
           note: row.note,
         });
       }
+      return parts;
+    });
+
+    await this.db.instance
+      .update(serviceAvailabilitySlots)
+      .set({ deletedAt: new Date() })
+      .where(
+        inArray(
+          serviceAvailabilitySlots.id,
+          rows.map((row) => row.id),
+        ),
+      );
+
+    if (remnants.length > 0) {
+      await this.db.instance.insert(serviceAvailabilitySlots).values(remnants);
     }
   }
 
@@ -884,30 +992,42 @@ export class ServiceCalendarService {
         ),
       );
 
-    for (const outage of rows) {
-      await this.db.instance
+    if (rows.length === 0) return;
+
+    const ids = rows.map((row) => row.id);
+    await Promise.all([
+      this.db.instance
         .update(serviceEquipmentOutages)
         .set({ status: "RESOLVED" })
-        .where(eq(serviceEquipmentOutages.id, outage.id));
-
-      await this.db.instance
+        .where(inArray(serviceEquipmentOutages.id, ids)),
+      this.db.instance
         .update(serviceAvailabilitySlots)
         .set({ deletedAt: new Date() })
         .where(
           and(
-            eq(serviceAvailabilitySlots.outageId, outage.id),
+            inArray(serviceAvailabilitySlots.outageId, ids),
             eq(serviceAvailabilitySlots.status, "BLOCKED"),
             isNull(serviceAvailabilitySlots.deletedAt),
           ),
-        );
+        ),
+    ]);
 
-      if (outage.startsAt.getTime() < from.getTime()) {
-        await this.insertOutageWithBlock(serviceProfileId, outage.startsAt, from, outage.reason);
-      }
-      if (outage.endsAt.getTime() > to.getTime()) {
-        await this.insertOutageWithBlock(serviceProfileId, to, outage.endsAt, outage.reason);
-      }
-    }
+    await Promise.all(
+      rows.flatMap((outage) => {
+        const tasks: Array<Promise<unknown>> = [];
+        if (outage.startsAt.getTime() < from.getTime()) {
+          tasks.push(
+            this.insertOutageWithBlock(serviceProfileId, outage.startsAt, from, outage.reason),
+          );
+        }
+        if (outage.endsAt.getTime() > to.getTime()) {
+          tasks.push(
+            this.insertOutageWithBlock(serviceProfileId, to, outage.endsAt, outage.reason),
+          );
+        }
+        return tasks;
+      }),
+    );
   }
 
   private async insertOutageWithBlock(

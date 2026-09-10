@@ -2763,7 +2763,8 @@ export const servicePresence = mysqlTable(
 );
 
 /**
- * Farmer need: OPEN_REQUEST (broadcast bid) or DIRECT_INQUIRY (one profile).
+ * Farmer need: one request shape; optional targetServiceProfileId = ask one provider.
+ * kind is stored for DB enum compatibility (derived from target).
  * Mirrors supplier RFP / price-inquiry — not a listing purchase.
  */
 export const serviceRequests = mysqlTable(
@@ -2776,7 +2777,7 @@ export const serviceRequests = mysqlTable(
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
     category: mysqlEnum("category", SERVICE_CATEGORIES).notNull(),
     kind: mysqlEnum("kind", SERVICE_REQUEST_KINDS).notNull().default("OPEN_REQUEST"),
-    /** Required when kind = DIRECT_INQUIRY. */
+    /** Set when the farmer targets one provider; null = broadcast to matching providers. */
     targetServiceProfileId: bigint("target_service_profile_id", { mode: "number", unsigned: true }).references(
       () => serviceProfiles.id,
       { onDelete: "set null", onUpdate: "cascade" },

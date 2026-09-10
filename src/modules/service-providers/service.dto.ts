@@ -160,7 +160,7 @@ export const ListAvailabilitySlotsQuerySchema = PaginationQuerySchema.extend({
   status: z.enum(SERVICE_AVAILABILITY_SLOT_STATUSES).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(100),
+  limit: z.coerce.number().int().min(1).max(400).default(100),
 });
 export type ListAvailabilitySlotsQuerySchemaType = z.infer<typeof ListAvailabilitySlotsQuerySchema>;
 
@@ -168,7 +168,7 @@ export const CreateAvailabilitySlotSchema = z
   .object({
     startsAt: z.coerce.date(),
     endsAt: z.coerce.date(),
-    status: z.enum(["FREE", "BLOCKED"] as const).default("FREE"),
+    status: z.enum(["FREE", "BLOCKED", "BOOKED"] as const).default("FREE"),
     note: z.string().trim().max(500).optional().nullable().or(emptyToNull),
   })
   .superRefine((data, ctx) => {
@@ -249,17 +249,21 @@ export const CreateServiceRequestSchema = z.preprocess(
     }
     delete input.targetBusinessId;
 
-    if (input.kind == null && typeof input.visibility === "string") {
-      if (input.visibility === "OPEN") input.kind = "OPEN_REQUEST";
-      else if (input.visibility === "DIRECT") input.kind = "DIRECT_INQUIRY";
+    // One request shape: targeting is optional. Kind is derived for DB enum only.
+    const hasTarget =
+      input.targetServiceProfileId != null || input.targetOfferingId != null;
+    if (typeof input.visibility === "string" && input.visibility === "DIRECT") {
+      // Legacy clients may send visibility without a target — keep as targeted only if target present.
     }
     delete input.visibility;
+    input.kind = hasTarget ? "DIRECT_INQUIRY" : "OPEN_REQUEST";
 
     return input;
   },
   z
     .object({
       category: z.enum(SERVICE_CATEGORIES),
+      /** @deprecated Derived from target — accepted for compat, overwritten on create. */
       kind: z.enum(SERVICE_REQUEST_KINDS).default("OPEN_REQUEST"),
       targetServiceProfileId: z.coerce.number().int().positive().optional().nullable(),
       targetOfferingId: z.coerce.number().int().positive().optional().nullable(),
@@ -280,13 +284,6 @@ export const CreateServiceRequestSchema = z.preprocess(
       deadlineAt: z.coerce.date().optional().nullable(),
     })
     .superRefine((data, ctx) => {
-      if (data.kind === "DIRECT_INQUIRY" && !data.targetServiceProfileId && !data.targetOfferingId) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["targetServiceProfileId"],
-          message: "برای درخواست مستقیم، ارائه‌دهنده یا خدمت هدف الزامی است.",
-        });
-      }
       const hasLat = data.jobLatitude != null;
       const hasLng = data.jobLongitude != null;
       if (hasLat !== hasLng) {
@@ -304,8 +301,29 @@ export const CreateServiceRequestSchema = z.preprocess(
           message: "موقعیت محل کار روی نقشه برای این دسته خدمات الزامی است.",
         });
       }
+      if (data.windowFrom) {
+        const fromMs = new Date(data.windowFrom).getTime();
+        if (!Number.isNaN(fromMs) && fromMs < startOfTehranTodayMs()) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["windowFrom"],
+            message: "نمی‌توانید روز گذشته را برای درخواست خدمت انتخاب کنید.",
+          });
+        }
+      }
     }),
 );
+
+/** Local calendar midnight for «today» in Asia/Tehran (ms since epoch). */
+function startOfTehranTodayMs(): number {
+  const ymd = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  return new Date(`${ymd}T00:00:00+03:30`).getTime();
+}
 export type CreateServiceRequestSchemaType = z.infer<typeof CreateServiceRequestSchema>;
 
 export const ServiceRequestMineQuerySchema = PaginationQuerySchema.extend({
@@ -323,18 +341,37 @@ export const CreateServiceQuoteSchema = z
     price: z.coerce.number().positive(),
     pricingBasis: z.enum(SERVICE_PRICING_BASES).default("PER_JOB"),
     currency: z.string().trim().min(3).max(8).default("IRR"),
-    proposedWindowFrom: z.coerce.date(),
-    proposedWindowTo: z.coerce.date(),
+    /** Optional for LAB / flexible jobs — both ends required together when set. */
+    proposedWindowFrom: z.coerce.date().optional().nullable(),
+    proposedWindowTo: z.coerce.date().optional().nullable(),
     includesOperator: formBoolean.optional(),
     message: z.string().trim().max(2000).optional().nullable().or(emptyToNull),
     specialtyJson: specialtyJsonField,
   })
   .superRefine((data, ctx) => {
-    if (data.proposedWindowTo.getTime() <= data.proposedWindowFrom.getTime()) {
+    const from = data.proposedWindowFrom;
+    const to = data.proposedWindowTo;
+    if ((from == null) !== (to == null)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["proposedWindowTo"],
+        message: "شروع و پایان بازه پیشنهادی باید با هم ارسال شوند.",
+      });
+      return;
+    }
+    if (from == null || to == null) return;
+    if (to.getTime() <= from.getTime()) {
       ctx.addIssue({
         code: "custom",
         path: ["proposedWindowTo"],
         message: "پایان بازه پیشنهادی باید بعد از شروع باشد.",
+      });
+    }
+    if (from.getTime() < startOfTehranTodayMs()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["proposedWindowFrom"],
+        message: "نمی‌توانید روز گذشته را برای پیشنهاد زمان انتخاب کنید.",
       });
     }
   });

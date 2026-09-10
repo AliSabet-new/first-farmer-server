@@ -12,6 +12,8 @@ export const LISTING_ENTITY_TYPES = [
   "PRODUCT_SUPPLIER_LISTING",
   "INPUTS_SUPPLIER_LISTING",
   "EQUIPMENT_SUPPLIER_LISTING",
+  /** Public comments on a service_profiles row (Phase 1 open; later job-gated). */
+  "SERVICE_PROFILE",
 ] as const;
 export const PROMOTABLE_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT"] as const;
 export type PromotableEntityType = (typeof PROMOTABLE_ENTITY_TYPES)[number];
@@ -302,15 +304,16 @@ export const SERVICE_PRICING_BASES = [
 export type ServicePricingBasis = (typeof SERVICE_PRICING_BASES)[number];
 
 /**
- * Farmer → provider deal entry (mirrors supplier RFP vs price-inquiry).
- * OPEN_REQUEST = broadcast bid request · DIRECT_INQUIRY = ask one profile
+ * Stored discriminator for service_requests.kind (DB enum).
+ * Derived only from whether `targetServiceProfileId` is set — clients send one
+ * “request” shape; targeting is optional.
+ * OPEN_REQUEST = no target (broadcast) · DIRECT_INQUIRY = has target profile
  */
 export const SERVICE_REQUEST_KINDS = ["OPEN_REQUEST", "DIRECT_INQUIRY"] as const;
 export type ServiceRequestKind = (typeof SERVICE_REQUEST_KINDS)[number];
 
 /**
- * @deprecated Prefer SERVICE_REQUEST_KINDS.
- * OPEN ≈ OPEN_REQUEST · DIRECT ≈ DIRECT_INQUIRY
+ * @deprecated Compat alias of targeting. OPEN ≈ no target · DIRECT ≈ targeted.
  */
 export const SERVICE_VISIBILITIES = ["OPEN", "DIRECT"] as const;
 export type ServiceVisibility = (typeof SERVICE_VISIBILITIES)[number];
@@ -335,7 +338,10 @@ export type ServiceQuoteStatus = (typeof SERVICE_QUOTE_STATUSES)[number];
 
 /**
  * Provider calendar slot (MVP: one calendar per service profile).
- * FREE = bidable · HELD = soft hold for PENDING quote · BOOKED = accepted job · BLOCKED = outage
+/**
+ * FREE = optional capacity paint · HELD = legacy only (Phase 1 bids create no holds)
+ * BOOKED = soft-scheduled accepted job (برنامه‌ریزی‌شده) · BLOCKED = outage / manual block
+ * Phase 3 may reintroduce unpaid HOLD for paid reserve / بیعانه.
  */
 export const SERVICE_AVAILABILITY_SLOT_STATUSES = ["FREE", "HELD", "BOOKED", "BLOCKED"] as const;
 export type ServiceAvailabilitySlotStatus = (typeof SERVICE_AVAILABILITY_SLOT_STATUSES)[number];

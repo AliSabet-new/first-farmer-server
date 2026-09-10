@@ -31,6 +31,8 @@ import type {
   UpsertServicePresenceSchemaType,
 } from "@modules/service-providers/service.dto";
 import { serviceCalendarServiceInstance } from "@modules/service-providers/service-calendar.service";
+import { serviceReviewServiceInstance } from "@modules/service-providers/service-review.service";
+import type { CreateServiceProfileReviewSchemaType } from "@modules/service-providers/service-review.dto";
 
 export class ServiceProvidersController {
   constructor(private readonly files: FileHelpers) {}
@@ -57,10 +59,37 @@ export class ServiceProvidersController {
     res.json(ApiResponse.success(data));
   });
 
+  listProviderReviews = catchAsync(async (req, res) => {
+    const data = await serviceReviewServiceInstance.listPublicBySlug(String(req.params.slug));
+    res.json(ApiResponse.success(data));
+  });
+
+  createProviderReview = catchAsync<CreateServiceProfileReviewSchemaType>(async (req, res) => {
+    const data = await serviceReviewServiceInstance.createBySlug(
+      req.userId!,
+      String(req.params.slug),
+      req.body,
+    );
+    res
+      .status(201)
+      .json(ApiResponse.success(data, "نظر شما ثبت شد و پس از تأیید نمایش داده می‌شود"));
+  });
+
+  /**
+   * Phase 1: public calendar is disabled — farmers never see provider occupancy.
+   * Returns empty windows so old clients cannot scrape FREE/BOOKED/outages.
+   * Phase 3 may restore paid-reserve availability.
+   */
   listPublicAvailability = catchAsync(async (req, res) => {
     const query = req.validatedQuery as PublicAvailabilityQuerySchemaType;
-    const data = await serviceCalendarServiceInstance.listPublicFreeSlots(query);
-    res.json(ApiResponse.success(data));
+    res.json(
+      ApiResponse.success({
+        serviceProfileId: query.serviceProfileId,
+        data: [],
+        outages: [],
+        activeOutage: null,
+      }),
+    );
   });
 
   /* ─── Public offerings / markers ───────────────────────────────────────── */

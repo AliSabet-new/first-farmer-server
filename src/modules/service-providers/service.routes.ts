@@ -35,6 +35,10 @@ import {
   UpdateServiceQuoteSchema,
   UpsertServicePresenceSchema,
 } from "@modules/service-providers/service.dto";
+import {
+  CreateServiceProfileReviewSchema,
+  ServiceProfileReviewParamsSchema,
+} from "@modules/service-providers/service-review.dto";
 
 const c = serviceProvidersControllerInstance;
 
@@ -48,6 +52,17 @@ directoryRouter.get(
   c.listPublicAvailability,
 );
 directoryRouter.get("/", validate({ query: PublicServiceProviderQuerySchema }), c.listProviders);
+directoryRouter.get(
+  "/:slug/reviews",
+  validate({ params: ServiceProfileReviewParamsSchema }),
+  c.listProviderReviews,
+);
+directoryRouter.post(
+  "/:slug/reviews",
+  authMiddlewareInstance.authenticate,
+  validate({ params: ServiceProfileReviewParamsSchema, body: CreateServiceProfileReviewSchema }),
+  c.createProviderReview,
+);
 directoryRouter.get("/:slug", validate({ params: ServiceSlugParamSchema }), c.getProvider);
 
 /** Category browse: offerings + LIVE/STATIC markers */
