@@ -10,6 +10,7 @@ export const IMPORT_COLUMNS = [
   "minPrice",
   "maxPrice",
   "referencePrice",
+  "changePercent",
   "effectiveDate",
 ] as const;
 
@@ -38,6 +39,8 @@ const HEADER_ALIASES: Record<string, ImportColumnKey> = {
   "حداکثر قیمت": "maxPrice",
   referenceprice: "referencePrice",
   "قیمت مرجع": "referencePrice",
+  changepercent: "changePercent",
+  "درصد تغییر": "changePercent",
   effectivedate: "effectiveDate",
   "تاریخ اعمال": "effectiveDate",
 };
@@ -51,6 +54,7 @@ export type ImportTemplateRow = {
   minPrice: number | "";
   maxPrice: number | "";
   referencePrice: number | "";
+  changePercent: number | "";
   effectiveDate: string;
 };
 
@@ -62,6 +66,7 @@ export type ParsedImportRow = {
   minPrice: number;
   maxPrice: number;
   referencePrice?: number | null;
+  changePercent?: number | null;
   effectiveDate: Date;
 };
 
@@ -113,6 +118,14 @@ const parseOptionalNumber = (value: unknown): number | null | undefined => {
   return n;
 };
 
+/** Signed change %: empty → null, invalid → undefined. */
+const parseOptionalSignedChangePercent = (value: unknown): number | null | undefined => {
+  if (emptyCell(value)) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < -1000 || n > 1000) return undefined;
+  return n;
+};
+
 const parseRequiredPositiveInt = (value: unknown): number | undefined => {
   if (emptyCell(value)) return undefined;
   const n = Number(value);
@@ -160,6 +173,7 @@ const ImportRowSchema = z
     minPrice: z.number().nonnegative(),
     maxPrice: z.number().nonnegative(),
     referencePrice: z.number().nonnegative().nullable().optional(),
+    changePercent: z.number().min(-1000).max(1000).nullable().optional(),
     effectiveDate: z.date(),
   })
   .superRefine((data, ctx) => {
@@ -215,6 +229,7 @@ export const parseImportRow = (
   const minPrice = parseOptionalNumber(row.minPrice);
   const maxPrice = parseOptionalNumber(row.maxPrice);
   const referencePrice = parseOptionalNumber(row.referencePrice);
+  const changePercent = parseOptionalSignedChangePercent(row.changePercent);
   const effectiveDate = parseEffectiveDate(row.effectiveDate);
 
   if (hubId == null) {
@@ -235,6 +250,9 @@ export const parseImportRow = (
   if (referencePrice === undefined) {
     return { ok: false, error: { rowNumber, message: "قیمت مرجع نامعتبر است" } };
   }
+  if (changePercent === undefined) {
+    return { ok: false, error: { rowNumber, message: "درصد تغییر نامعتبر است" } };
+  }
   if (effectiveDate == null) {
     return { ok: false, error: { rowNumber, message: "تاریخ اعمال نامعتبر است" } };
   }
@@ -246,6 +264,7 @@ export const parseImportRow = (
     minPrice,
     maxPrice,
     referencePrice,
+    changePercent,
     effectiveDate,
   });
 
@@ -315,6 +334,7 @@ export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => 
     "minPrice",
     "maxPrice",
     "referencePrice",
+    "changePercent",
     "effectiveDate",
   ];
 
@@ -329,6 +349,7 @@ export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => 
       row.minPrice,
       row.maxPrice,
       row.referencePrice,
+      row.changePercent,
       // Keep as text so Excel doesn't convert to serial and shift the day.
       String(row.effectiveDate),
     ]),
@@ -336,9 +357,9 @@ export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => 
 
   const sheet = XLSX.utils.aoa_to_sheet(data);
 
-  // Force effectiveDate column (I) as text.
+  // Force effectiveDate column (J) as text.
   for (let index = 1; index <= sortedRows.length; index += 1) {
-    const cell = sheet[`I${index + 1}`];
+    const cell = sheet[`J${index + 1}`];
     if (cell) {
       cell.t = "s";
       cell.z = "@";
@@ -352,6 +373,7 @@ export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => 
     { wch: 14 },
     { wch: 28 },
     { wch: 12 },
+    { wch: 14 },
     { wch: 14 },
     { wch: 14 },
     { wch: 14 },

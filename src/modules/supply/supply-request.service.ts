@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/mysql-core";
 
 import { businessProfiles, cities, provinces, users } from "@/config";
@@ -8,6 +8,7 @@ import type { UploadedFileDetails } from "@/common/types/express";
 import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import {
   GOODS_BUSINESS_KINDS,
+  PRODUCT_ACTIVITY_CATEGORIES,
   SUPPLY_DELIVERY_KIND_LABELS,
   type BusinessKind,
   type SupplyDeliveryKind,
@@ -107,12 +108,19 @@ export class SupplyRequestService {
 
     const deadlineAt = resolveRequestDeadline(data.deadlineAt ?? null);
     const isOpen = data.visibility === "OPEN";
-    const activityCategories =
+    // PRODUCT productType is free-text variety — never use it as a match specialty.
+    // INPUTS/EQUIPMENT productType is the activity category enum chip.
+    const rawCategories =
       data.activityCategories?.length
         ? data.activityCategories
-        : data.productType?.trim()
+        : kind !== "PRODUCT" && data.productType?.trim()
           ? [data.productType.trim()]
           : [];
+    const productSpecialty = new Set<string>(PRODUCT_ACTIVITY_CATEGORIES);
+    const activityCategories =
+      kind === "PRODUCT"
+        ? rawCategories.filter((category) => productSpecialty.has(category))
+        : rawCategories;
 
     const [inserted] = await this.db.instance
       .insert(t.requests)
@@ -1333,16 +1341,91 @@ export class SupplyRequestService {
   async adminList(kind: BusinessKind, query: AdminSupplyRequestListQuerySchemaType) {
     const t = tables(kind);
     const { page, limit, status, approvalStatus } = query;
+    const needle = query.search?.trim();
     const where = and(
       isNull(t.requests.deletedAt),
       status ? eq(t.requests.status, status) : undefined,
-      approvalStatus ? eq(t.requests.approvalStatus, approvalStatus) : eq(t.requests.visibility, "OPEN"),
+      approvalStatus
+        ? eq(t.requests.approvalStatus, approvalStatus)
+        : eq(t.requests.visibility, "OPEN"),
+      needle
+        ? or(
+            like(t.requests.title, `%${needle}%`),
+            like(t.requests.productType, `%${needle}%`),
+            like(users.phone, `%${needle}%`),
+            like(users.firstName, `%${needle}%`),
+            like(users.lastName, `%${needle}%`),
+          )
+        : undefined,
     );
+
     const [rows, [{ total }]] = await Promise.all([
-      this.db.instance.select().from(t.requests).where(where).orderBy(desc(t.requests.createdAt)).limit(limit).offset(page * limit),
-      this.db.instance.select({ total: count() }).from(t.requests).where(where),
+      this.db.instance
+        .select({
+          request: t.requests,
+          userFirstName: users.firstName,
+          userLastName: users.lastName,
+          userPhone: users.phone,
+        })
+        .from(t.requests)
+        .leftJoin(users, eq(users.id, t.requests.requesterUserId))
+        .where(where)
+        .orderBy(desc(t.requests.createdAt))
+        .limit(limit)
+        .offset(page * limit),
+      this.db.instance
+        .select({ total: count() })
+        .from(t.requests)
+        .leftJoin(users, eq(users.id, t.requests.requesterUserId))
+        .where(where),
     ]);
-    return { data: rows, pagination: buildPagePagination(page, limit, total) };
+
+    const mapped = rows.map((row) => ({
+      ...row.request,
+      userName: [row.userFirstName, row.userLastName].filter(Boolean).join(" ") || null,
+      userPhone: row.userPhone ?? null,
+    }));
+    const withFulfillment = await this.withFulfillmentQuantities(kind, mapped);
+    const withCounts = await this.withProposalCounts(kind, withFulfillment);
+    const enriched = await this.enrichRequestRows(kind, withCounts);
+
+    return { data: enriched, pagination: buildPagePagination(page, limit, total) };
+  }
+
+  async adminGet(kind: BusinessKind, id: number) {
+    const t = tables(kind);
+    const [row] = await this.db.instance
+      .select({
+        request: t.requests,
+        userFirstName: users.firstName,
+        userLastName: users.lastName,
+        userPhone: users.phone,
+      })
+      .from(t.requests)
+      .leftJoin(users, eq(users.id, t.requests.requesterUserId))
+      .where(and(eq(t.requests.id, id), isNull(t.requests.deletedAt)))
+      .limit(1);
+
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const [withFulfillment] = await this.withFulfillmentQuantities(kind, [row.request]);
+    const [withCounts] = await this.withProposalCounts(kind, [withFulfillment ?? row.request]);
+    const [enriched] = await this.enrichRequestRows(kind, [withCounts ?? withFulfillment ?? row.request]);
+
+    const rawBids = await this.db.instance
+      .select()
+      .from(t.bids)
+      .where(and(eq(t.bids.requestId, id), isNull(t.bids.deletedAt)))
+      .orderBy(desc(t.bids.createdAt));
+    const bids = await this.enrichBids(kind, rawBids);
+
+    return {
+      ...(enriched ?? withCounts ?? withFulfillment ?? row.request),
+      userName: [row.userFirstName, row.userLastName].filter(Boolean).join(" ") || null,
+      userPhone: row.userPhone ?? null,
+      proposals: bids,
+      bids,
+    };
   }
 
   async adminReview(kind: BusinessKind, id: number, data: AdminSupplyRequestReviewSchemaType) {

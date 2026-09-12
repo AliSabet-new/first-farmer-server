@@ -97,6 +97,10 @@ function commerceColumns(
     capacityAmount: data.capacityAmount !== undefined ? toDecimalString(data.capacityAmount) : undefined,
     capacityUnit: data.capacityUnit === undefined && partial ? undefined : (data.capacityUnit ?? null),
     capacityPeriod: data.capacityPeriod === undefined && partial ? undefined : (data.capacityPeriod ?? null),
+    availabilityStatus:
+      data.availabilityStatus === undefined && partial
+        ? undefined
+        : (data.availabilityStatus ?? "READY"),
   };
 }
 
@@ -125,7 +129,7 @@ export class SupplierListingService {
   async listPublic(kind: BusinessKind, businessId: number) {
     const { listings } = stack(kind);
     const rows = await this.db.instance
-      .select(this.listingCardColumns(listings))
+      .select(this.listingCardColumns(kind, listings))
       .from(listings)
       .where(and(eq(listings.businessId, businessId), eq(listings.status, "ACTIVE"), isNull(listings.deletedAt)))
       .orderBy(desc(listings.publishedAt), desc(listings.id));
@@ -140,7 +144,7 @@ export class SupplierListingService {
     if (businessIds.length === 0) return empty;
     const { listings } = stack(kind);
     const rows = await this.db.instance
-      .select(this.listingCardColumns(listings))
+      .select(this.listingCardColumns(kind, listings))
       .from(listings)
       .where(and(inArray(listings.businessId, businessIds), eq(listings.status, "ACTIVE"), isNull(listings.deletedAt)))
       .orderBy(desc(listings.publishedAt), desc(listings.id));
@@ -213,6 +217,7 @@ export class SupplierListingService {
         cityName: location?.cityName ?? null,
         provinceName: location?.provinceName ?? null,
         ownerUserId: parent.ownerUserId,
+        trustLevel: parent.trustLevel ?? 1,
       },
       stackKind: kind,
     };
@@ -523,6 +528,7 @@ export class SupplierListingService {
         originRegion: extra.originRegion ?? null,
         moistureNotes: extra.moistureNotes ?? null,
         status: "ACTIVE",
+        availabilityStatus: commerce.availabilityStatus ?? "READY",
         publishedAt: new Date(),
       })
       .$returningId();
@@ -554,10 +560,12 @@ export class SupplierListingService {
         activityCategory: extra.activityCategory ?? data.activityCategory,
         brand: extra.brand ?? null,
         originType: extra.originType ?? null,
+        originCountry: extra.originCountry ?? null,
         itemCondition: extra.itemCondition ?? null,
         packSize: extra.packSize ?? null,
         specs: extra.specs ?? {},
         status: "ACTIVE",
+        availabilityStatus: commerce.availabilityStatus ?? "READY",
         publishedAt: new Date(),
       })
       .$returningId();
@@ -589,10 +597,12 @@ export class SupplierListingService {
         activityCategory: extra.activityCategory ?? data.activityCategory,
         brand: extra.brand ?? null,
         originType: extra.originType ?? null,
+        originCountry: extra.originCountry ?? null,
         itemCondition: extra.itemCondition ?? "NEW",
         packSize: extra.packSize ?? null,
         specs: extra.specs ?? {},
         status: "ACTIVE",
+        availabilityStatus: commerce.availabilityStatus ?? "READY",
         publishedAt: new Date(),
       })
       .$returningId();
@@ -621,6 +631,8 @@ export class SupplierListingService {
       activityCategory: data.activityCategory === undefined && partial ? undefined : activity,
       brand: data.brand,
       originType: data.originType === undefined && partial ? undefined : (data.originType ?? null),
+      originCountry:
+        data.originCountry === undefined && partial ? undefined : (data.originCountry?.trim() || null),
       itemCondition: data.itemCondition === undefined && partial ? undefined : (data.itemCondition ?? null),
       packSize: data.packSize,
       specs:
@@ -640,6 +652,8 @@ export class SupplierListingService {
       activityCategory: data.activityCategory === undefined && partial ? undefined : activity,
       brand: data.brand,
       originType: data.originType === undefined && partial ? undefined : (data.originType ?? null),
+      originCountry:
+        data.originCountry === undefined && partial ? undefined : (data.originCountry?.trim() || null),
       itemCondition: data.itemCondition === undefined && partial ? undefined : (data.itemCondition ?? "NEW"),
       packSize: data.packSize,
       specs:
@@ -700,8 +714,8 @@ export class SupplierListingService {
     }
   }
 
-  private listingCardColumns(listings: ListingTable) {
-    return {
+  private listingCardColumns(kind: BusinessKind, listings: ListingTable) {
+    const base = {
       id: listings.id,
       businessId: listings.businessId,
       title: listings.title,
@@ -710,6 +724,17 @@ export class SupplierListingService {
       unit: listings.unit,
       minOrderQty: listings.minOrderQty,
       minOrderUnit: listings.minOrderUnit,
+      capacityAmount: listings.capacityAmount,
+      capacityUnit: listings.capacityUnit,
+      capacityPeriod: listings.capacityPeriod,
+      availabilityStatus: listings.availabilityStatus,
+    };
+    if (kind === "PRODUCT") return base;
+    const catalog = listings as typeof inputsSupplierListings;
+    return {
+      ...base,
+      brand: catalog.brand,
+      packSize: catalog.packSize,
     };
   }
 
@@ -747,6 +772,12 @@ export class SupplierListingService {
       unit: string;
       minOrderQty: string | null;
       minOrderUnit: string | null;
+      capacityAmount?: string | null;
+      capacityUnit?: string | null;
+      capacityPeriod?: string | null;
+      availabilityStatus?: string | null;
+      brand?: string | null;
+      packSize?: string | null;
     }>,
   ) {
     const coverByListingId = await this.loadCoverPaths(
@@ -767,6 +798,12 @@ export class SupplierListingService {
       unit: row.unit,
       minOrderQty: row.minOrderQty,
       minOrderUnit: row.minOrderUnit,
+      capacityAmount: row.capacityAmount ?? null,
+      capacityUnit: row.capacityUnit ?? null,
+      capacityPeriod: row.capacityPeriod ?? null,
+      availabilityStatus: row.availabilityStatus ?? "READY",
+      brand: row.brand?.trim() || null,
+      packSize: row.packSize?.trim() || null,
       coverImage: toPublicUrl(coverByListingId.get(row.id) ?? null),
       averageScore: ratingByListingId.get(row.id) ?? null,
       kind: "SUPPLIER_CATALOG" as const,

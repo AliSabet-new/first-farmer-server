@@ -437,11 +437,27 @@ export class ServiceApplicationService {
         .where(where),
     ]);
 
+    const cityIds = [
+      ...new Set(
+        rows
+          .map((row) => row.application.cityId)
+          .filter((id): id is number => id != null && id > 0),
+      ),
+    ];
+    const labels = await locationServiceInstance.getLabelsByCityIds(this.db.instance, cityIds);
+
     return {
-      data: rows.map((row) => ({
-        ...serializeApplication(row.application),
-        ownerPhone: row.ownerPhone,
-      })),
+      data: rows.map((row) => {
+        const location =
+          row.application.cityId != null ? labels.get(row.application.cityId) : undefined;
+        return {
+          ...serializeApplication(row.application),
+          ownerPhone: row.ownerPhone,
+          cityName: location?.cityName ?? null,
+          provinceName: location?.provinceName ?? null,
+          locationLabel: location?.label ?? null,
+        };
+      }),
       pagination: buildPagePagination(page, limit, total),
     };
   }
@@ -672,7 +688,7 @@ export class ServiceApplicationService {
           cityId: application.cityId,
           latitude: application.latitude,
           longitude: application.longitude,
-          address: application.address.trim(),
+          address: (application.address ?? "").trim(),
           yearsOfExperience: kindPayload.yearsOfExperience ?? null,
           interestTags: kindPayload.interestTags,
           specialtyPayload: nestInitialSpecialtyPayload(
@@ -777,7 +793,7 @@ export class ServiceApplicationService {
         provinceId: fields.provinceId,
         latitude: fields.latitude,
         longitude: fields.longitude,
-        address: fields.address.trim(),
+        address: (fields.address ?? "").trim(),
         logoPath: fields.logoPath,
         coverPath: fields.coverPath,
         galleryPaths: fields.galleryPaths,
@@ -832,7 +848,7 @@ export class ServiceApplicationService {
       provinceId: city?.provinceId ?? null,
       latitude,
       longitude,
-      address: data.address.trim(),
+      address: (data.address ?? "").trim(),
       logoPath: data.logoPath ?? null,
       coverPath: data.coverPath ?? null,
       galleryPaths: data.galleryPaths ?? [],
@@ -854,11 +870,8 @@ export class ServiceApplicationService {
       if (opts.latitude == null || opts.longitude == null) {
         throw new AppError("موقعیت روی نقشه الزامی است.", 400);
       }
-      if (!opts.address?.trim()) {
-        throw new AppError("آدرس دقیق محل فعالیت الزامی است.", 400);
-      }
-      if (!opts.description?.trim() || opts.description.trim().length < 40) {
-        throw new AppError("معرفی خدمات باید حداقل ۴۰ کاراکتر باشد.", 400);
+      if (!opts.description?.trim() || opts.description.trim().length < 10) {
+        throw new AppError("معرفی خدمات باید حداقل ۱۰ کاراکتر باشد.", 400);
       }
     }
   }

@@ -25,6 +25,7 @@ type SnapshotRow = {
   minPrice: string;
   maxPrice: string;
   referencePrice: string | null;
+  changePercent: string | null;
   effectiveDate: string | Date;
 };
 
@@ -49,30 +50,13 @@ function toPositivePrice(value: string | number | null | undefined): number | nu
   return numeric;
 }
 
-function roundChangePercent(current: number, previous: number): number {
-  return Number((((current - previous) / previous) * 100).toFixed(2));
-}
-
-/**
- * Change % vs previous baseline — max price only (field price).
- * Invalid/zero max prices never produce -100% style ghosts.
- */
-function computePriceChangePercent(
-  current: {
-    maxPrice: string | number | null | undefined;
-  },
-  previous: {
-    maxPrice: string | number | null | undefined;
-  } | null,
+/** Manual signed change % from snapshot; null when unset. */
+function resolveStoredChangePercent(
+  value: string | number | null | undefined,
 ): number | null {
-  if (!previous) return null;
-
-  const currentMax = toPositivePrice(current.maxPrice);
-  const previousMax = toPositivePrice(previous.maxPrice);
-
-  if (currentMax == null || previousMax == null) return null;
-  if (currentMax === previousMax) return 0;
-  return roundChangePercent(currentMax, previousMax);
+  if (value == null || value === "") return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? Number(numeric.toFixed(2)) : null;
 }
 
 const publicTrackedItemFilters = () =>
@@ -222,6 +206,7 @@ export class MarketPriceService {
         minPrice: marketPriceSnapshots.minPrice,
         maxPrice: marketPriceSnapshots.maxPrice,
         referencePrice: marketPriceSnapshots.referencePrice,
+        changePercent: marketPriceSnapshots.changePercent,
         effectiveDate: marketPriceSnapshots.effectiveDate,
       })
       .from(marketPriceSnapshots)
@@ -304,7 +289,7 @@ export class MarketPriceService {
             maxPrice: latest.maxPrice,
             referencePrice: latest.referencePrice,
             effectiveDate: normalizeDate(latest.effectiveDate),
-            changePercent: computePriceChangePercent(latest, baseline?.previous ?? null),
+            changePercent: resolveStoredChangePercent(latest.changePercent),
             priceHistory,
           };
 
@@ -358,6 +343,7 @@ export class MarketPriceService {
         minPrice: marketPriceSnapshots.minPrice,
         maxPrice: marketPriceSnapshots.maxPrice,
         referencePrice: marketPriceSnapshots.referencePrice,
+        changePercent: marketPriceSnapshots.changePercent,
         effectiveDate: marketPriceSnapshots.effectiveDate,
       })
       .from(marketPriceSnapshots)
@@ -425,7 +411,7 @@ export class MarketPriceService {
         maxPrice: latest.maxPrice,
         referencePrice: latest.referencePrice,
         effectiveDate: normalizeDate(latest.effectiveDate),
-        changePercent: computePriceChangePercent(latest, baseline?.previous ?? null),
+        changePercent: resolveStoredChangePercent(latest.changePercent),
         priceHistory,
       });
     }

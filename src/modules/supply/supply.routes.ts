@@ -216,6 +216,7 @@ export function createAdminSupplyRoutes(kind: GoodsBusinessKind) {
   const router = Router();
   const controller = supplyController(kind);
   router.get("/requests", validate({ query: AdminSupplyRequestListQuerySchema }), controller.adminList);
+  router.get("/requests/:id", validate({ params: SupplyIdParamSchema }), controller.adminGet);
   router.post(
     "/requests/:id/review",
     validate({ params: SupplyIdParamSchema, body: AdminSupplyRequestReviewSchema }),

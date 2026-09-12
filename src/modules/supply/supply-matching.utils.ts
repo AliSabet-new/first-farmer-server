@@ -1,6 +1,18 @@
 import { parseJsonArray, parseStringArray } from "@/common";
-import type { BusinessKind } from "@/config/schema/enums";
+import {
+  EQUIPMENT_ACTIVITY_CATEGORIES,
+  INPUTS_ACTIVITY_CATEGORIES,
+  PRODUCT_ACTIVITY_CATEGORIES,
+  type BusinessKind,
+} from "@/config/schema/enums";
 import type { SupplyMarketplaceSettings } from "@modules/platform-settings/platform-settings.registry";
+
+/** Specialty codes that may gate inbox matching — free-text variety is excluded. */
+const KNOWN_SUPPLY_ACTIVITY_CATEGORIES = new Set<string>([
+  ...PRODUCT_ACTIVITY_CATEGORIES,
+  ...INPUTS_ACTIVITY_CATEGORIES,
+  ...EQUIPMENT_ACTIVITY_CATEGORIES,
+]);
 
 export type SupplierMatchProfile = {
   businessId: number;
@@ -120,10 +132,17 @@ export function categoriesOverlap(
   const requested = normalizeCategories(requestCategories);
   // Unscoped RFPs are visible to any specialty in coverage (still gated by coverage/wave).
   if (requested.length === 0) return true;
+  // PRODUCT forms store free-text variety in productType and historically copied it into
+  // activityCategories. Those strings never match specialty enums (FRUIT, VEGETABLES, …)
+  // and must not hide the request from otherwise-matching suppliers.
+  const specialtyRequested = requested.filter((category) =>
+    KNOWN_SUPPLY_ACTIVITY_CATEGORIES.has(category),
+  );
+  if (specialtyRequested.length === 0) return true;
   const supplier = normalizeCategories(supplierCategories);
   // No specialty on the child profile → do not surface category-scoped OPEN RFPs.
   if (supplier.length === 0) return false;
-  return requested.some((category) => supplier.includes(category));
+  return specialtyRequested.some((category) => supplier.includes(category));
 }
 
 export function coverageMatches(

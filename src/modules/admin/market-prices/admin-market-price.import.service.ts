@@ -39,6 +39,7 @@ type SnapshotPriceFields = {
   minPrice: string | number | null | undefined;
   maxPrice: string | number | null | undefined;
   referencePrice?: string | number | null | undefined;
+  changePercent?: string | number | null | undefined;
 };
 
 const snapshotPricesEqual = (left: SnapshotPriceFields, right: SnapshotPriceFields) => {
@@ -51,7 +52,8 @@ const snapshotPricesEqual = (left: SnapshotPriceFields, right: SnapshotPriceFiel
   return (
     norm(left.minPrice) === norm(right.minPrice) &&
     norm(left.maxPrice) === norm(right.maxPrice) &&
-    norm(left.referencePrice) === norm(right.referencePrice)
+    norm(left.referencePrice) === norm(right.referencePrice) &&
+    norm(left.changePercent) === norm(right.changePercent)
   );
 };
 
@@ -180,6 +182,7 @@ export class AdminMarketPriceImportService {
       minPrice: row.minPrice,
       maxPrice: row.maxPrice,
       referencePrice: row.referencePrice ?? null,
+      changePercent: row.changePercent ?? null,
     };
 
     // Skip only when today's snapshot already has the same prices.
@@ -195,6 +198,7 @@ export class AdminMarketPriceImportService {
         minPrice: row.minPrice,
         maxPrice: row.maxPrice,
         referencePrice: row.referencePrice ?? null,
+        changePercent: row.changePercent ?? null,
         effectiveDate,
         source: "IMPORT",
         note: null,
@@ -218,6 +222,7 @@ export class AdminMarketPriceImportService {
         minPrice: marketPriceSnapshots.minPrice,
         maxPrice: marketPriceSnapshots.maxPrice,
         referencePrice: marketPriceSnapshots.referencePrice,
+        changePercent: marketPriceSnapshots.changePercent,
       })
       .from(marketPriceSnapshots)
       .where(
@@ -309,6 +314,7 @@ export class AdminMarketPriceImportService {
         minPrice: marketPriceSnapshots.minPrice,
         maxPrice: marketPriceSnapshots.maxPrice,
         referencePrice: marketPriceSnapshots.referencePrice,
+        changePercent: marketPriceSnapshots.changePercent,
         effectiveDate: marketPriceSnapshots.effectiveDate,
       })
       .from(marketPriceSnapshots)
@@ -339,6 +345,7 @@ export class AdminMarketPriceImportService {
         minPrice: latest ? Number(latest.minPrice) : "",
         maxPrice: latest ? Number(latest.maxPrice) : "",
         referencePrice: latest?.referencePrice != null ? Number(latest.referencePrice) : "",
+        changePercent: latest?.changePercent != null ? Number(latest.changePercent) : "",
         effectiveDate: today,
       });
     }

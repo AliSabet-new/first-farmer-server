@@ -624,6 +624,27 @@
       "when": 1788690000000,
       "tag": "0088_service_location_optional",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "5",
+      "when": 1788691000000,
+      "tag": "0090_listing_origin_country",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "5",
+      "when": 1788692000000,
+      "tag": "0091_listing_availability_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "5",
+      "when": 1788693000000,
+      "tag": "0092_market_price_change_percent",
+      "breakpoints": true
     }
   ]
 }

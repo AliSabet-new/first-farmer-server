@@ -9,6 +9,7 @@ import {
   INPUTS_ORIGIN_TYPES,
   PRICE_UNITS,
   STATUSES,
+  SUPPLIER_LISTING_AVAILABILITY_STATUSES,
 } from "@/config/schema/enums";
 import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
 import { keptMediaIdsField } from "@modules/listing/listing-update-media.dto";
@@ -53,6 +54,7 @@ const listingCommerceFields = {
   capacityAmount: optionalPositive,
   capacityUnit: optionalUnit,
   capacityPeriod: z.preprocess(emptyToNull, z.enum(CAPACITY_PERIODS).nullable().optional()),
+  availabilityStatus: z.enum(SUPPLIER_LISTING_AVAILABILITY_STATUSES).default("READY"),
 };
 
 export const CreateProductListingSchema = z.object({
@@ -74,6 +76,7 @@ export const CreateInputsListingSchema = z.object({
   activityCategory: z.enum(INPUTS_ACTIVITY_CATEGORIES),
   brand: optionalText(120),
   originType: z.preprocess(emptyToNull, z.enum(INPUTS_ORIGIN_TYPES).nullable().optional()),
+  originCountry: optionalText(120),
   itemCondition: z.preprocess(emptyToNull, z.enum(INPUTS_ITEM_CONDITIONS).nullable().optional()),
   packSize: optionalText(80),
   specs: jsonRecord,
@@ -87,6 +90,7 @@ export const CreateEquipmentListingSchema = z.object({
   activityCategory: z.enum(EQUIPMENT_ACTIVITY_CATEGORIES),
   brand: optionalText(120),
   originType: z.preprocess(emptyToNull, z.enum(INPUTS_ORIGIN_TYPES).nullable().optional()),
+  originCountry: optionalText(120),
   itemCondition: z.enum(EQUIPMENT_ITEM_CONDITIONS).default("NEW"),
   packSize: optionalText(80),
   specs: jsonRecord,

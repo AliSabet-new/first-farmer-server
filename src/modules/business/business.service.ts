@@ -888,11 +888,28 @@ export class BusinessService {
         .where(where),
     ]);
 
+    const cityIds = [
+      ...new Set(
+        rows
+          .map((row) => row.application.cityId)
+          .filter((id): id is number => id != null && id > 0),
+      ),
+    ];
+    const labels = await locationServiceInstance.getLabelsByCityIds(this.db.instance, cityIds);
+
     return {
-      data: rows.map((row) => ({
-        ...serializeApplication(row.application),
-        ownerPhone: row.ownerPhone,
-      })),
+      data: rows.map((row) => {
+        const serialized = serializeApplication(row.application);
+        const location =
+          row.application.cityId != null ? labels.get(row.application.cityId) : undefined;
+        return {
+          ...serialized,
+          ownerPhone: row.ownerPhone,
+          cityName: location?.cityName ?? null,
+          provinceName: location?.provinceName ?? null,
+          locationLabel: location?.label ?? null,
+        };
+      }),
       pagination: buildPagePagination(page, limit, total),
     };
   }

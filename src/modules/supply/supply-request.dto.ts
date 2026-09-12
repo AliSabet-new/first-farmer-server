@@ -102,6 +102,7 @@ export type AdminSupplyRequestReviewSchemaType = z.infer<typeof AdminSupplyReque
 export const AdminSupplyRequestListQuerySchema = PaginationQuerySchema.extend({
   status: z.enum(SUPPLY_REQUEST_STATUSES).optional(),
   approvalStatus: z.enum(["APPROVED", "PENDING", "REJECTED"]).optional(),
+  search: z.string().trim().max(150).optional(),
 });
 export type AdminSupplyRequestListQuerySchemaType = z.infer<typeof AdminSupplyRequestListQuerySchema>;
 

@@ -58,6 +58,7 @@ import {
   SAVE_ENTITY_TYPES,
   SEARCH_EVENT_RESOURCES,
   STATUSES,
+  SUPPLIER_LISTING_AVAILABILITY_STATUSES,
   TICKET_CATEGORIES,
   TICKET_PRIORITIES,
   TICKET_STATUSES,
@@ -1193,6 +1194,8 @@ export const marketPriceSnapshots = mysqlTable(
     minPrice: decimal("min_price", { precision: 15, scale: 2 }).notNull(),
     maxPrice: decimal("max_price", { precision: 15, scale: 2 }).notNull(),
     referencePrice: decimal("reference_price", { precision: 15, scale: 2 }),
+    /** Manual signed change % vs prior period; null = hide badge (not auto-calculated). */
+    changePercent: decimal("change_percent", { precision: 8, scale: 2 }),
     currencyCode: char("currency_code", { length: 3 }).notNull().default("IRR"),
     effectiveDate: date("effective_date").notNull(),
     source: mysqlEnum("source", MARKET_PRICE_SOURCES).notNull().default("MANUAL"),
@@ -1813,6 +1816,9 @@ export const productSupplierListings = mysqlTable(
     originRegion: varchar("origin_region", { length: 160 }),
     moistureNotes: text("moisture_notes"),
     status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
+    availabilityStatus: mysqlEnum("availability_status", SUPPLIER_LISTING_AVAILABILITY_STATUSES)
+      .notNull()
+      .default("READY"),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
@@ -1865,10 +1871,14 @@ export const inputsSupplierListings = mysqlTable(
     activityCategory: mysqlEnum("activity_category", INPUTS_ACTIVITY_CATEGORIES).notNull().default("FERTILIZER"),
     brand: varchar("brand", { length: 120 }),
     originType: mysqlEnum("origin_type", INPUTS_ORIGIN_TYPES),
+    originCountry: varchar("origin_country", { length: 120 }),
     itemCondition: mysqlEnum("item_condition", INPUTS_ITEM_CONDITIONS),
     packSize: varchar("pack_size", { length: 80 }),
     specs: json("specs").$type<Record<string, string>>().notNull().default({}),
     status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
+    availabilityStatus: mysqlEnum("availability_status", SUPPLIER_LISTING_AVAILABILITY_STATUSES)
+      .notNull()
+      .default("READY"),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },
@@ -1969,10 +1979,14 @@ export const equipmentSupplierListings = mysqlTable(
     activityCategory: mysqlEnum("activity_category", EQUIPMENT_ACTIVITY_CATEGORIES).notNull().default("SPECIALTY"),
     brand: varchar("brand", { length: 120 }),
     originType: mysqlEnum("origin_type", INPUTS_ORIGIN_TYPES),
+    originCountry: varchar("origin_country", { length: 120 }),
     itemCondition: mysqlEnum("item_condition", EQUIPMENT_ITEM_CONDITIONS),
     packSize: varchar("pack_size", { length: 80 }),
     specs: json("specs").$type<Record<string, string>>().notNull().default({}),
     status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
+    availabilityStatus: mysqlEnum("availability_status", SUPPLIER_LISTING_AVAILABILITY_STATUSES)
+      .notNull()
+      .default("READY"),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     ...timestamps(),
   },

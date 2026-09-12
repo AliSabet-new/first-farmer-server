@@ -104,6 +104,11 @@ export const AdminMarketPriceSnapshotBodySchema = z.object({
   minPrice: z.coerce.number().min(0),
   maxPrice: z.coerce.number().min(0),
   referencePrice: z.coerce.number().min(0).optional().nullable(),
+  /** Signed manual change % (e.g. 5 up, -3 down). Null/omit = no badge. */
+  changePercent: z.preprocess(
+    (value) => (value === "" || value === undefined ? undefined : value === null ? null : value),
+    z.coerce.number().min(-1000).max(1000).nullable().optional(),
+  ),
   effectiveDate: coerceLocalDate,
   source: z.enum(MARKET_PRICE_SOURCES).default("MANUAL"),
   note: z.string().trim().max(1000).optional().nullable(),

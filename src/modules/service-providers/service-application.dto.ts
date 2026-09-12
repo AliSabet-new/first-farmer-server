@@ -66,7 +66,7 @@ export const ServiceApplicationIntroSchema = z.object({
   description: z
     .string()
     .trim()
-    .min(40, "معرفی باید حداقل ۴۰ کاراکتر باشد تا کشاورز بداند چه خدمتی ارائه می‌دهید")
+    .min(10, "معرفی باید حداقل ۱۰ کاراکتر باشد")
     .max(4000),
   contactPhone: iranPhoneSchema,
   whatsappPhone: iranPhoneSchema.optional().nullable(),
@@ -76,11 +76,7 @@ export const ServiceApplicationIntroSchema = z.object({
   cityId: optionalCityId,
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
-  address: z
-    .string()
-    .trim()
-    .min(5, "آدرس دقیق محل فعالیت را وارد کنید")
-    .max(500),
+  address: z.string().trim().max(500).optional().nullable().default(""),
   logoPath: z.string().trim().min(1).max(512).optional().nullable(),
   coverPath: z.string().trim().min(1).max(512).optional().nullable(),
   galleryPaths: z.array(z.string().trim().min(1).max(512)).max(12).default([]),

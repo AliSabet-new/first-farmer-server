@@ -73,21 +73,31 @@ export const EquipmentKindPayloadSchema = z.object({
 });
 
 /** Farming SERVICE PROVIDERS — categories, not goods-supplier roles. No listings / inquiries. */
-export const ServiceKindPayloadSchema = z.object({
-  schemaVersion: z.literal(1).default(1),
-  categories: z
-    .array(z.enum(SERVICE_CATEGORIES))
-    .min(1, "حداقل یک دسته خدمات انتخاب کنید")
-    .max(10),
-  coverageProvinceIds: z.array(z.coerce.number().int().positive()).max(50).default([]),
-  coverageNationwide: z.boolean().default(false),
-  coverageNotes: z.string().trim().max(2000).optional().nullable(),
-  defaultServiceRadiusKm: z.coerce.number().int().min(1).max(500).optional().nullable(),
-  presenceSharingEnabled: formBoolean.default(false),
-  yearsOfExperience: z.coerce.number().int().min(0).max(80).optional().nullable(),
-  interestTags: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
-  specialtyPayload: z.record(z.string(), z.unknown()).default({}),
-});
+export const ServiceKindPayloadSchema = z
+  .object({
+    schemaVersion: z.literal(1).default(1),
+    categories: z
+      .array(z.enum(SERVICE_CATEGORIES))
+      .min(1, "حداقل یک دسته خدمات انتخاب کنید")
+      .max(10),
+    coverageProvinceIds: z.array(z.coerce.number().int().positive()).max(50).default([]),
+    coverageNationwide: z.boolean().default(false),
+    coverageNotes: z.string().trim().max(2000).optional().nullable(),
+    defaultServiceRadiusKm: z.coerce.number().int().min(1).max(500).optional().nullable(),
+    presenceSharingEnabled: formBoolean.default(false),
+    yearsOfExperience: z.coerce.number().int().min(0).max(80).optional().nullable(),
+    interestTags: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
+    specialtyPayload: z.record(z.string(), z.unknown()).default({}),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.coverageNationwide && data.coverageProvinceIds.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["coverageProvinceIds"],
+        message: "محدوده پوشش را انتخاب کنید (سراسر کشور یا حداقل یک استان)",
+      });
+    }
+  });
 
 export type ProductKindPayload = z.infer<typeof ProductKindPayloadSchema>;
 export type InputsKindPayload = z.infer<typeof InputsKindPayloadSchema>;

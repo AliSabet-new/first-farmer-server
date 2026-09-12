@@ -1,6 +1,14 @@
 export const ROLES = ["SUPER_ADMIN", "ADMIN", "SELLER", "CUSTOMER", "VERIFIED_CUSTOMER", "SERVICE_PROVIDER"] as const;
 
 export const STATUSES = ["ACTIVE", "INACTIVE"] as const;
+/** Supplier catalog storefront availability (not ACTIVE/INACTIVE visibility). */
+export const SUPPLIER_LISTING_AVAILABILITY_STATUSES = [
+  "READY",
+  "INQUIRY",
+  "LIMITED",
+] as const;
+export type SupplierListingAvailabilityStatus =
+  (typeof SUPPLIER_LISTING_AVAILABILITY_STATUSES)[number];
 export const USER_RESPONSE_STATUSES = ["AVAILABLE", "BUSY"] as const;
 export const APPROVAL_STATUSES = ["APPROVED", "PENDING", "REJECTED"] as const;
 export const CATEGORY_DOMAINS = ["CLASSIFIED", "OWNER_PRODUCT", "EVENT"] as const;
@@ -408,6 +416,16 @@ export const PRODUCT_SUPPLIER_COOPERATION_TYPES = [
   "SPOT_TRANSACTION",
   "LONG_TERM_CONTRACT",
 ] as const;
+/** PRODUCT supplier «حوزه فعالیت» — specialty codes used for RFP matching. */
+export const PRODUCT_ACTIVITY_CATEGORIES = [
+  "FRUIT",
+  "VEGETABLES",
+  "MELONS",
+  "PULSES",
+  "GRAINS",
+  "DRIED_NUTS",
+] as const;
+export type ProductActivityCategory = (typeof PRODUCT_ACTIVITY_CATEGORIES)[number];
 export const INPUTS_SUPPLIER_ROLES = [
   "MANUFACTURER",
   "IMPORTER",

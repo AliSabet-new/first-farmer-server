@@ -242,8 +242,8 @@ export class ServiceProfileService {
     if (data.name !== undefined) payload.name = data.name.trim();
     if (data.description !== undefined) {
       const trimmed = data.description?.trim() ?? "";
-      if (trimmed.length < 40) {
-        throw new AppError("معرفی خدمات باید حداقل ۴۰ کاراکتر باشد.", 400);
+      if (trimmed.length < 10) {
+        throw new AppError("معرفی خدمات باید حداقل ۱۰ کاراکتر باشد.", 400);
       }
       payload.description = trimmed;
     }

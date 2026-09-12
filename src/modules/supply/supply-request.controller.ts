@@ -172,6 +172,11 @@ export class SupplyRequestController {
     res.json(ApiResponse.success(data));
   });
 
+  adminGet = catchAsync(async (req, res) => {
+    const data = await this.service.adminGet(this.kind, Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
   adminReview = catchAsync<AdminSupplyRequestReviewSchemaType>(async (req, res) => {
     const data = await this.service.adminReview(this.kind, Number(req.params.id), req.body);
     res.json(ApiResponse.success(data, "بررسی انجام شد"));

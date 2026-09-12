@@ -82,32 +82,22 @@ function resolveComparablePrice(rule: { maxPrice: string }): number | null {
   return null;
 }
 
-/** Change % vs previous baseline — max price only. */
-function computePriceChangePercent(
-  current: { maxPrice: string },
-  previous: { maxPrice: string } | null,
+/** Map stored signed change % to admin history badge fields. */
+function resolveStoredChange(
+  changePercent: string | number | null | undefined,
 ): { percent: number | null; direction: "up" | "down" | "neutral" } {
-  if (!previous) return { percent: null, direction: "neutral" };
-
-  const currentMax = Number(current.maxPrice);
-  const previousMax = Number(previous.maxPrice);
-
-  if (!(Number.isFinite(currentMax) && currentMax > 0 && Number.isFinite(previousMax) && previousMax > 0)) {
+  if (changePercent == null || changePercent === "") {
     return { percent: null, direction: "neutral" };
   }
-
-  if (currentMax === previousMax) {
-    return { percent: 0, direction: "neutral" };
-  }
-
-  const delta = ((currentMax - previousMax) / previousMax) * 100;
-  if (!Number.isFinite(delta)) {
+  const signed = Number(changePercent);
+  if (!Number.isFinite(signed)) {
     return { percent: null, direction: "neutral" };
   }
-
-  const percent = Math.round(Math.abs(delta));
-  if (percent === 0) return { percent: 0, direction: "neutral" };
-  return { percent, direction: delta > 0 ? "up" : "down" };
+  if (signed === 0) return { percent: 0, direction: "neutral" };
+  return {
+    percent: Math.abs(signed),
+    direction: signed > 0 ? "up" : "down",
+  };
 }
 
 export class AdminMarketPriceService {
@@ -378,7 +368,7 @@ export class AdminMarketPriceService {
       .innerJoin(priceCommodities, eq(priceCommodities.id, marketHubTrackedItems.commodityId))
       .leftJoin(priceCommodityVariants, eq(priceCommodityVariants.id, marketHubTrackedItems.variantId))
       .where(eq(marketHubTrackedItems.hubId, hubId))
-      .orderBy(desc(marketHubTrackedItems.isFeatured), asc(marketHubTrackedItems.displayOrder));
+      .orderBy(asc(marketHubTrackedItems.displayOrder), asc(marketHubTrackedItems.id));
 
     if (rows.length === 0) return rows;
 
@@ -389,6 +379,7 @@ export class AdminMarketPriceService {
         minPrice: marketPriceSnapshots.minPrice,
         maxPrice: marketPriceSnapshots.maxPrice,
         referencePrice: marketPriceSnapshots.referencePrice,
+        changePercent: marketPriceSnapshots.changePercent,
         effectiveDate: marketPriceSnapshots.effectiveDate,
       })
       .from(marketPriceSnapshots)
@@ -408,6 +399,7 @@ export class AdminMarketPriceService {
         latestMinPrice: latest?.minPrice ?? null,
         latestMaxPrice: latest?.maxPrice ?? null,
         latestReferencePrice: latest?.referencePrice ?? null,
+        latestChangePercent: latest?.changePercent ?? null,
         latestEffectiveDate: latest?.effectiveDate ?? null,
       };
     });
@@ -439,6 +431,7 @@ export class AdminMarketPriceService {
         minPrice: marketPriceSnapshots.minPrice,
         maxPrice: marketPriceSnapshots.maxPrice,
         referencePrice: marketPriceSnapshots.referencePrice,
+        changePercent: marketPriceSnapshots.changePercent,
         effectiveDate: marketPriceSnapshots.effectiveDate,
         source: marketPriceSnapshots.source,
         note: marketPriceSnapshots.note,
@@ -455,8 +448,7 @@ export class AdminMarketPriceService {
       .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id));
 
     const entries = rows.map((row, index) => {
-      const older = rows[index + 1] ?? null;
-      const change = computePriceChangePercent(row, older);
+      const change = resolveStoredChange(row.changePercent);
       const price = resolveComparablePrice(row);
 
       return {
@@ -579,6 +571,12 @@ export class AdminMarketPriceService {
     const minPrice = toSnapshotDecimal(data.minPrice)!;
     const maxPrice = toSnapshotDecimal(data.maxPrice)!;
     const referencePrice = data.referencePrice != null ? toSnapshotDecimal(data.referencePrice)! : null;
+    const changePercent =
+      data.changePercent === undefined
+        ? undefined
+        : data.changePercent == null
+          ? null
+          : toSnapshotDecimal(data.changePercent);
     const variantId = data.variantId ?? null;
     const incoming = { minPrice, maxPrice, referencePrice };
 
@@ -658,6 +656,7 @@ export class AdminMarketPriceService {
           minPrice,
           maxPrice,
           referencePrice,
+          ...(changePercent !== undefined ? { changePercent } : {}),
           source: data.source ?? "MANUAL",
           note: data.note ?? null,
           createdByUserId: userId ?? null,
@@ -681,6 +680,7 @@ export class AdminMarketPriceService {
       minPrice,
       maxPrice,
       referencePrice,
+      changePercent: changePercent === undefined ? null : changePercent,
       effectiveDate: effectiveDateValue as unknown as Date,
       source: data.source ?? "MANUAL",
       note: data.note ?? null,
@@ -706,6 +706,12 @@ export class AdminMarketPriceService {
       minPrice: data.minPrice != null ? toDecimalString(data.minPrice) : undefined,
       maxPrice: data.maxPrice != null ? toDecimalString(data.maxPrice) : undefined,
       referencePrice: data.referencePrice !== undefined ? toDecimalString(data.referencePrice ?? undefined) : undefined,
+      changePercent:
+        data.changePercent === undefined
+          ? undefined
+          : data.changePercent == null
+            ? null
+            : toDecimalString(data.changePercent),
       effectiveDate:
         data.effectiveDate != null
           ? data.effectiveDate instanceof Date
