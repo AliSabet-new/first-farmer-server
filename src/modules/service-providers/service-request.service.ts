@@ -94,7 +94,15 @@ export class ServiceRequestService {
     }
 
     if (targetServiceProfileId != null) {
-      await serviceProfileServiceInstance.requireActiveById(targetServiceProfileId);
+      const targetProfile =
+        await serviceProfileServiceInstance.requireActiveById(targetServiceProfileId);
+      const targetCategories = parseStringArray(targetProfile.categories);
+      if (!targetCategories.includes(data.category)) {
+        throw new AppError(
+          "دسته درخواست با ارائه‌دهنده انتخاب‌شده هم‌خوان نیست.",
+          400,
+        );
+      }
       // Phase 1: preferred window is a suggestion only — do not gate on provider calendar.
       // Phase 2 extension: optional paid request boost (wallet + platform-settings promo), still no calendar hold.
     }
@@ -219,6 +227,7 @@ export class ServiceRequestService {
           return providerMatchesOpenRequest(matchProfile, {
             category: row.category,
             provinceId: row.provinceId,
+            cityId: row.cityId,
             jobLatitude: parseGeoCoord(row.jobLatitude),
             jobLongitude: parseGeoCoord(row.jobLongitude),
           });
@@ -301,6 +310,7 @@ export class ServiceRequestService {
           providerMatchesOpenRequest(matchProfile, {
             category: row.category,
             provinceId: row.provinceId,
+            cityId: row.cityId,
             jobLatitude: parseGeoCoord(row.jobLatitude),
             jobLongitude: parseGeoCoord(row.jobLongitude),
           })
@@ -855,6 +865,7 @@ export class ServiceRequestService {
       providerMatchesOpenRequest(buildServiceMatchProfile(p), {
         category: request.category,
         provinceId: request.provinceId,
+        cityId: request.cityId,
         jobLatitude: parseGeoCoord(request.jobLatitude),
         jobLongitude: parseGeoCoord(request.jobLongitude),
       }),

@@ -301,6 +301,19 @@ export const CreateServiceRequestSchema = z.preprocess(
           message: "موقعیت محل کار روی نقشه برای این دسته خدمات الزامی است.",
         });
       }
+      const isOpen =
+        data.targetServiceProfileId == null && data.targetOfferingId == null;
+      if (
+        config.locationPolicy === "NONE" &&
+        isOpen &&
+        (data.cityId == null || data.cityId <= 0)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["cityId"],
+          message: "شهر محل نمونه‌گیری برای درخواست عمومی آزمایشگاه الزامی است.",
+        });
+      }
       if (data.windowFrom) {
         const fromMs = new Date(data.windowFrom).getTime();
         if (!Number.isNaN(fromMs) && fromMs < startOfTehranTodayMs()) {

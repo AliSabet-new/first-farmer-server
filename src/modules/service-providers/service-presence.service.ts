@@ -1,6 +1,7 @@
-import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 
-import { servicePresence, serviceProfiles } from "@/config";
+import { serviceOfferings, servicePresence, serviceProfiles } from "@/config";
+import { locationServiceInstance } from "@modules/location";
 import { toDecimalString } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { platformSettingsServiceInstance } from "@modules/platform-settings/platform-settings.service";
@@ -297,6 +298,7 @@ export class ServicePresenceService {
         serviceProfileId: serviceProfiles.id,
         slug: serviceProfiles.slug,
         name: serviceProfiles.name,
+        cityId: serviceProfiles.cityId,
         latitude: serviceProfiles.latitude,
         longitude: serviceProfiles.longitude,
         logoPath: serviceProfiles.logoPath,
@@ -306,6 +308,50 @@ export class ServicePresenceService {
       .from(serviceProfiles)
       .where(profileWhere)
       .limit(query.limit);
+
+    const profileIds = profileRows.map((row) => row.serviceProfileId);
+    const cityLabels =
+      profileIds.length > 0
+        ? await locationServiceInstance.getLabelsByCityIds(
+            this.db.instance,
+            profileRows
+              .map((row) => row.cityId)
+              .filter((id): id is number => id != null),
+          )
+        : new Map<number, { cityName?: string; provinceName?: string; label?: string }>();
+
+    const rateByProfile = new Map<
+      number,
+      { priceRate: string | null; pricingBasis: string }
+    >();
+    if (profileIds.length > 0) {
+      const rateRows = await this.db.instance
+        .select({
+          serviceProfileId: serviceOfferings.serviceProfileId,
+          priceRate: serviceOfferings.priceRate,
+          pricingBasis: serviceOfferings.pricingBasis,
+        })
+        .from(serviceOfferings)
+        .where(
+          and(
+            inArray(serviceOfferings.serviceProfileId, profileIds),
+            eq(serviceOfferings.category, config.id),
+            eq(serviceOfferings.status, "ACTIVE"),
+            eq(serviceOfferings.isAvailable, true),
+            isNull(serviceOfferings.deletedAt),
+          ),
+        )
+        .orderBy(asc(serviceOfferings.sortOrder));
+
+      for (const row of rateRows) {
+        if (!rateByProfile.has(row.serviceProfileId)) {
+          rateByProfile.set(row.serviceProfileId, {
+            priceRate: row.priceRate != null ? String(row.priceRate) : null,
+            pricingBasis: row.pricingBasis,
+          });
+        }
+      }
+    }
 
     type MarkerRow = {
       id: number;
@@ -323,11 +369,29 @@ export class ServicePresenceService {
       slug: string | null;
       name: string | null;
       logoUrl: string | null;
+      priceRate?: string | null;
+      pricingBasis?: string | null;
+      cityName?: string | null;
       /** @deprecated Prefer slug/name/logoUrl at top level */
       business: {
         name: string | null;
         slug: string | null;
         logoUrl: string | null;
+      };
+    };
+
+    const cityIdByProfile = new Map(
+      profileRows.map((row) => [row.serviceProfileId, row.cityId] as const),
+    );
+
+    const markerExtras = (serviceProfileId: number) => {
+      const rate = rateByProfile.get(serviceProfileId);
+      const cityId = cityIdByProfile.get(serviceProfileId) ?? null;
+      const location = cityId != null ? cityLabels.get(cityId) : undefined;
+      return {
+        priceRate: rate?.priceRate ?? null,
+        pricingBasis: rate?.pricingBasis ?? null,
+        cityName: location?.cityName ?? null,
       };
     };
 
@@ -358,6 +422,7 @@ export class ServicePresenceService {
         slug: row.slug,
         name: row.name,
         logoUrl,
+        ...markerExtras(row.serviceProfileId),
         business: {
           name: row.name,
           slug: row.slug,
@@ -423,6 +488,7 @@ export class ServicePresenceService {
           slug: row.slug,
           name: row.name,
           logoUrl,
+          ...markerExtras(row.serviceProfileId),
           business: {
             name: row.name,
             slug: row.slug,

@@ -47,6 +47,7 @@ export function providerMatchesOpenRequest(
   request: {
     category: ServiceCategory;
     provinceId: number | null;
+    cityId?: number | null;
     jobLatitude: number | null;
     jobLongitude: number | null;
     maxRadiusKm?: number;
@@ -55,6 +56,13 @@ export function providerMatchesOpenRequest(
   if (!provider.categories.includes(request.category)) return false;
   if (provider.coverageNationwide) return true;
   if (request.provinceId != null && provider.coverageProvinceIds.includes(request.provinceId)) {
+    return true;
+  }
+  if (
+    request.cityId != null &&
+    provider.cityId != null &&
+    request.cityId === provider.cityId
+  ) {
     return true;
   }
   const radius = request.maxRadiusKm ?? provider.defaultServiceRadiusKm ?? 80;
