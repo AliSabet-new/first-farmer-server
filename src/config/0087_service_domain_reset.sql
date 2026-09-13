@@ -382,6 +382,7 @@ CREATE TABLE `service_requests` (
   `completed_at` timestamp(3) NULL,
   `cancelled_at` timestamp(3) NULL,
   `cancel_reason` text,
+  `cancelled_by` enum('REQUESTER','PROVIDER') NULL,
   `delayed_at` timestamp(3) NULL,
   `delay_note` text,
   `quote_count` int unsigned NOT NULL DEFAULT 0,

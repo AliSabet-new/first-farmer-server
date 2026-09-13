@@ -263,6 +263,21 @@ export const PatchBusinessChildSchema = z.object({
 });
 export type PatchBusinessChildSchemaType = z.infer<typeof PatchBusinessChildSchema>;
 
+/** POST-approval SERVICE profile patch — contacts live on service_profiles (not business shell). */
+export const PatchServiceProfileSchema = PatchBusinessChildSchema.extend({
+  contactPhone: iranPhoneSchema.optional().nullable().or(emptyToNull),
+  whatsappPhone: iranPhoneSchema.optional().nullable().or(emptyToNull),
+  websiteUrl: optionalWebsiteLink,
+  instagramUrl: optionalSocialLink,
+  telegramUrl: optionalSocialLink,
+  coverageNationwide: z.boolean().optional(),
+  presenceSharingEnabled: z.boolean().optional(),
+  yearsOfExperience: z.coerce.number().int().min(0).max(80).optional().nullable(),
+  specialtyPayload: z.record(z.string(), z.unknown()).optional(),
+  cityId: z.coerce.number().int().positive().optional().nullable(),
+});
+export type PatchServiceProfileSchemaType = z.infer<typeof PatchServiceProfileSchema>;
+
 export const AdminReviewApplicationSchema = z
   .object({
     action: z.enum(["APPROVE", "REJECT", "CHANGES_REQUESTED"]),

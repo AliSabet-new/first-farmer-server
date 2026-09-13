@@ -34,10 +34,12 @@ import {
 } from "@modules/service-providers/service-matching.utils";
 import {
   normalizeMediaPaths,
+  normalizeServiceCancelReason,
   parseSpecialtyJson,
   isLegacyIsoDelayNote,
   readRescheduleProposal,
   resolveServiceRequestCancel,
+  SERVICE_CANCEL_REASON_MIN_LENGTH,
   toPublicMediaUrl,
 } from "@modules/service-providers/service.utils";
 import { parseCoord as parseGeoCoord } from "@modules/service-providers/service-geo.utils";
@@ -351,6 +353,7 @@ export class ServiceRequestService {
       conversationPublicId,
       canCancel: cancelDecision.allowed,
       cancelBlockedReason: cancelDecision.reason,
+      cancelReasonRequired: cancelDecision.requiresReason,
     };
   }
 
@@ -678,6 +681,15 @@ export class ServiceRequestService {
       if (!cancel.allowed) {
         throw new AppError(cancel.reason ?? "این درخواست قابل لغو نیست.", 409);
       }
+      const reasonText = normalizeServiceCancelReason(data.cancelReason, data.note);
+      if (cancel.requiresReason) {
+        if (!reasonText || reasonText.length < SERVICE_CANCEL_REASON_MIN_LENGTH) {
+          throw new AppError(
+            `پس از پذیرش کار، دلیل لغو الزامی است (حداقل ${SERVICE_CANCEL_REASON_MIN_LENGTH} نویسه).`,
+            400,
+          );
+        }
+      }
     }
 
     const allowed =
@@ -708,12 +720,18 @@ export class ServiceRequestService {
       }
     }
 
+    const cancelReasonText =
+      to === "CANCELLED" ? normalizeServiceCancelReason(data.cancelReason, data.note) : null;
+    const cancelledBy =
+      to === "CANCELLED" ? (isRequester ? ("REQUESTER" as const) : ("PROVIDER" as const)) : null;
+
     const stamp: Record<string, unknown> = { status: to };
     if (to === "IN_PROGRESS") stamp.startedAt = new Date();
     if (to === "COMPLETED") stamp.completedAt = new Date();
     if (to === "CANCELLED") {
       stamp.cancelledAt = new Date();
-      stamp.cancelReason = data.cancelReason?.trim() || data.note?.trim() || null;
+      stamp.cancelReason = cancelReasonText;
+      stamp.cancelledBy = cancelledBy;
     }
 
     await this.db.instance.update(serviceRequests).set(stamp).where(eq(serviceRequests.id, requestId));
@@ -723,14 +741,20 @@ export class ServiceRequestService {
       actorUserId: userId,
       fromStatus: from,
       toStatus: to,
-      note: data.note?.trim() || null,
+      note:
+        to === "CANCELLED"
+          ? cancelReasonText
+          : data.note?.trim() || null,
     });
 
     if (to === "CANCELLED" && ["OPEN", "QUOTED"].includes(from)) {
       await this.releasePendingQuotesForRequest(requestId);
     }
 
-    if (to === "CANCELLED" && ["ACCEPTED", "DELAYED"].includes(from)) {
+    if (
+      (to === "CANCELLED" && ["ACCEPTED", "DELAYED"].includes(from)) ||
+      to === "COMPLETED"
+    ) {
       await serviceCalendarServiceInstance.releaseBookedForRequest(requestId);
       await this.db.instance
         .update(serviceRequests)
@@ -742,26 +766,48 @@ export class ServiceRequestService {
 
     const providerProfileIdForNotify =
       request.acceptedServiceProfileId ?? request.targetServiceProfileId;
-    const notifyUserId = isRequester
-      ? ownedProfile?.ownerUserId ??
-        (providerProfileIdForNotify != null
-          ? (
-              await this.db.instance
-                .select({ ownerUserId: serviceProfiles.ownerUserId })
-                .from(serviceProfiles)
-                .where(eq(serviceProfiles.id, providerProfileIdForNotify))
-                .limit(1)
-            )[0]?.ownerUserId
-          : undefined)
-      : request.requesterUserId;
+    let notifyUserId: number | undefined;
+    if (isRequester) {
+      if (providerProfileIdForNotify != null) {
+        notifyUserId = (
+          await this.db.instance
+            .select({ ownerUserId: serviceProfiles.ownerUserId })
+            .from(serviceProfiles)
+            .where(eq(serviceProfiles.id, providerProfileIdForNotify))
+            .limit(1)
+        )[0]?.ownerUserId;
+      }
+    } else {
+      notifyUserId = request.requesterUserId;
+    }
 
     if (notifyUserId) {
+      const cancelNotify =
+        to === "CANCELLED"
+          ? {
+              title: isRequester
+                ? "درخواست خدمت توسط کشاورز لغو شد"
+                : "کار توسط ارائه‌دهنده لغو شد",
+              message: cancelReasonText
+                ? `«${request.title}» لغو شد: ${cancelReasonText}`
+                : `درخواست «${request.title}» لغو شد.`,
+            }
+          : {
+              title: "وضعیت کار خدمات به‌روز شد",
+              message: `درخواست «${request.title}» → ${to}`,
+            };
+
       await notificationServiceInstance.createForUser(notifyUserId, {
         type: "SERVICE_JOB",
-        title: "وضعیت کار خدمات به‌روز شد",
-        message: `درخواست «${request.title}» → ${to}`,
+        title: cancelNotify.title,
+        message: cancelNotify.message,
         actionUrl: `/services/jobs/${requestId}`,
-        metadata: { requestId, status: to },
+        metadata: {
+          requestId,
+          status: to,
+          cancelledBy: cancelledBy ?? undefined,
+          cancelReason: cancelReasonText ?? undefined,
+        },
       });
     }
 
@@ -1022,6 +1068,7 @@ export class ServiceRequestService {
       completedAt: row.completedAt,
       cancelledAt: row.cancelledAt,
       cancelReason: row.cancelReason,
+      cancelledBy: row.cancelledBy ?? null,
       delayedAt: row.delayedAt,
       delayNote: isLegacyIsoDelayNote(row.delayNote) ? null : row.delayNote,
       proposedRescheduleFrom: proposal?.from ?? null,

@@ -138,12 +138,17 @@ export type ServiceRequestCancelDecision = {
   allowed: boolean;
   /** Persian message when not allowed (API / UI). */
   reason: string | null;
+  /** After a job is accepted, cancel requires an explicit reason. */
+  requiresReason: boolean;
 };
+
+/** Minimum length for post-accept cancel reasons (trimmed). */
+export const SERVICE_CANCEL_REASON_MIN_LENGTH = 10;
 
 /**
  * When cancel is allowed:
- * - OPEN / QUOTED: requester, or targeted provider (decline)
- * - ACCEPTED / DELAYED: requester or accepted provider (before start)
+ * - OPEN / QUOTED: requester, or targeted provider (decline) — reason optional
+ * - ACCEPTED / DELAYED: requester or accepted provider (before start) — reason required
  * Too late: IN_PROGRESS and all terminal statuses
  */
 export function resolveServiceRequestCancel(
@@ -155,28 +160,39 @@ export function resolveServiceRequestCancel(
       allowed: false,
       reason:
         "پس از شروع کار، لغو از این مسیر ممکن نیست. کار را تکمیل کنید یا با پشتیبانی تماس بگیرید.",
+      requiresReason: false,
     };
   }
   if (["COMPLETED", "CANCELLED", "EXPIRED"].includes(status)) {
-    return { allowed: false, reason: "این درخواست قابل لغو نیست." };
+    return { allowed: false, reason: "این درخواست قابل لغو نیست.", requiresReason: false };
   }
   if (["OPEN", "QUOTED"].includes(status)) {
     if (party.isRequester || party.isTargetedProvider) {
-      return { allowed: true, reason: null };
+      return { allowed: true, reason: null, requiresReason: false };
     }
     return {
       allowed: false,
       reason: "فقط درخواست‌کننده (یا ارائه‌دهندهٔ هدف) می‌تواند این درخواست را لغو کند.",
+      requiresReason: false,
     };
   }
   if (["ACCEPTED", "DELAYED"].includes(status)) {
     if (party.isRequester || party.isAcceptedProvider) {
-      return { allowed: true, reason: null };
+      return { allowed: true, reason: null, requiresReason: true };
     }
     return {
       allowed: false,
       reason: "فقط طرفین توافق می‌توانند این کار را قبل از شروع لغو کنند.",
+      requiresReason: false,
     };
   }
-  return { allowed: false, reason: "این درخواست قابل لغو نیست." };
+  return { allowed: false, reason: "این درخواست قابل لغو نیست.", requiresReason: false };
+}
+
+export function normalizeServiceCancelReason(
+  cancelReason?: string | null,
+  note?: string | null,
+): string | null {
+  const raw = cancelReason?.trim() || note?.trim() || "";
+  return raw.length > 0 ? raw : null;
 }

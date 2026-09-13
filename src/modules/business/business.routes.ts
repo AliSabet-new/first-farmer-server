@@ -9,6 +9,7 @@ import {
   BusinessSlugParamSchema,
   CreateBusinessApplicationSchema,
   PatchBusinessChildSchema,
+  PatchServiceProfileSchema,
   PatchMyBusinessSchema,
   PublicSupplierQuerySchema,
   SubmitBusinessApplicationSchema,
@@ -95,7 +96,7 @@ meRouter.patch(
   "/service",
   businessProfileMediaUpload,
   hydrateBusinessProfileBody,
-  validate({ body: PatchBusinessChildSchema }),
+  validate({ body: PatchServiceProfileSchema }),
   businessControllerInstance.patchServiceChild,
 );
 meRouter.get(

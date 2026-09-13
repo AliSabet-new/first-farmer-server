@@ -10,8 +10,10 @@ import {
 } from "@/config";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
+import { conversationServiceInstance } from "@modules/conversation";
 import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
 import {
+  isLegacyIsoDelayNote,
   readRescheduleProposal,
   withRescheduleProposal,
   withoutRescheduleProposal,
@@ -25,6 +27,19 @@ import type {
 
 type SlotRow = typeof serviceAvailabilitySlots.$inferSelect;
 type OutageRow = typeof serviceEquipmentOutages.$inferSelect;
+
+type SlotJobSummary = {
+  id: number;
+  title: string;
+  status: string;
+  category: string;
+  jobLatitude: string | null;
+  jobLongitude: string | null;
+  conversationPublicId: string | null;
+  proposedRescheduleFrom: string | null;
+  proposedRescheduleTo: string | null;
+  delayNote: string | null;
+};
 
 /** Occupancy statuses that block bidding into a time range. */
 const BUSY_STATUSES = ["HELD", "BOOKED", "BLOCKED"] as const;
@@ -52,7 +67,20 @@ export class ServiceCalendarService {
       .limit(query.limit)
       .offset(query.page * query.limit);
 
-    return { data: rows.map((row) => this.serializeSlot(row)) };
+    const jobMap = await this.loadSlotJobSummaries(
+      rows
+        .map((row) => row.bookedByRequestId)
+        .filter((id): id is number => id != null),
+    );
+
+    return {
+      data: rows.map((row) =>
+        this.serializeSlot(
+          row,
+          row.bookedByRequestId != null ? (jobMap.get(row.bookedByRequestId) ?? null) : null,
+        ),
+      ),
+    };
   }
 
   /**
@@ -1111,7 +1139,59 @@ export class ServiceCalendarService {
     return this.serializeOutage(await this.requireOwnedOutage(serviceProfileId, outageId));
   }
 
-  private serializeSlot(row: SlotRow) {
+  private async loadSlotJobSummaries(requestIds: number[]) {
+    const uniqueIds = [...new Set(requestIds)];
+    const map = new Map<number, SlotJobSummary>();
+    if (uniqueIds.length === 0) return map;
+
+    const rows = await this.db.instance
+      .select({
+        id: serviceRequests.id,
+        title: serviceRequests.title,
+        status: serviceRequests.status,
+        category: serviceRequests.category,
+        jobLatitude: serviceRequests.jobLatitude,
+        jobLongitude: serviceRequests.jobLongitude,
+        specialtyJson: serviceRequests.specialtyJson,
+        delayNote: serviceRequests.delayNote,
+      })
+      .from(serviceRequests)
+      .where(
+        and(inArray(serviceRequests.id, uniqueIds), isNull(serviceRequests.deletedAt)),
+      );
+
+    let conversationMap = new Map<number, string>();
+    try {
+      conversationMap =
+        await conversationServiceInstance.findSupplyConversationPublicIds(
+          "SERVICE_REQUEST",
+          uniqueIds,
+        );
+    } catch {
+      conversationMap = new Map();
+    }
+
+    for (const row of rows) {
+      const proposal = readRescheduleProposal(row.specialtyJson, row.delayNote);
+      map.set(row.id, {
+        id: row.id,
+        title: row.title,
+        status: row.status,
+        category: row.category,
+        jobLatitude:
+          row.jobLatitude != null ? String(row.jobLatitude) : null,
+        jobLongitude:
+          row.jobLongitude != null ? String(row.jobLongitude) : null,
+        conversationPublicId: conversationMap.get(row.id) ?? null,
+        proposedRescheduleFrom: proposal?.from ?? null,
+        proposedRescheduleTo: proposal?.to ?? null,
+        delayNote: isLegacyIsoDelayNote(row.delayNote) ? null : row.delayNote,
+      });
+    }
+    return map;
+  }
+
+  private serializeSlot(row: SlotRow, job: SlotJobSummary | null = null) {
     return {
       id: row.id,
       serviceProfileId: row.serviceProfileId,
@@ -1122,6 +1202,7 @@ export class ServiceCalendarService {
       bookedByRequestId: row.bookedByRequestId,
       outageId: row.outageId,
       note: row.note,
+      job,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };

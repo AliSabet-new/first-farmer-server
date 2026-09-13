@@ -23,6 +23,7 @@ import type {
   BusinessMineQuerySchemaType,
   CreateBusinessApplicationSchemaType,
   PatchBusinessChildSchemaType,
+  PatchServiceProfileSchemaType,
   PatchMyBusinessSchemaType,
   PublicSupplierQuerySchemaType,
   SubmitBusinessApplicationSchemaType,
@@ -87,7 +88,7 @@ export class BusinessController {
     res.json(ApiResponse.success(data));
   });
 
-  patchServiceChild = catchAsync<PatchBusinessChildSchemaType>(async (req, res) => {
+  patchServiceChild = catchAsync<PatchServiceProfileSchemaType>(async (req, res) => {
     const data = await serviceProfileServiceInstance.patchMine(req.userId!, req.body);
     res.json(ApiResponse.success(data));
   });

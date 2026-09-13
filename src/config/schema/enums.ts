@@ -326,6 +326,10 @@ export type ServiceRequestKind = (typeof SERVICE_REQUEST_KINDS)[number];
 export const SERVICE_VISIBILITIES = ["OPEN", "DIRECT"] as const;
 export type ServiceVisibility = (typeof SERVICE_VISIBILITIES)[number];
 
+/** Who cancelled a service request (denormalized for UI / trust). */
+export const SERVICE_CANCEL_PARTIES = ["REQUESTER", "PROVIDER"] as const;
+export type ServiceCancelParty = (typeof SERVICE_CANCEL_PARTIES)[number];
+
 /** Farmer job / request lifecycle. */
 export const SERVICE_REQUEST_STATUSES = [
   "DRAFT",
