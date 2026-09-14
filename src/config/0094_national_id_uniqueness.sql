@@ -4,7 +4,7 @@
 
 ALTER TABLE `supplier_trust_verifications`
   ADD INDEX `ix_stv_national_id` (`national_id`);
-
+--> statement-breakpoint
 ALTER TABLE `service_profiles`
   ADD COLUMN `national_id` VARCHAR(10) NULL AFTER `trust_level`,
   ADD INDEX `ix_service_profiles_national_id` (`national_id`);
