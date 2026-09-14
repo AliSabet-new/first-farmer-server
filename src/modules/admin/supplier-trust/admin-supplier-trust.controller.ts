@@ -36,6 +36,18 @@ export class AdminSupplierTrustController {
     );
     res.json(ApiResponse.success(data, "سطح اعتبار کسب‌وکار به‌روزرسانی شد"));
   });
+
+  checkShahkar = catchAsync(async (req, res) => {
+    const data = await this.service.adminCheckShahkar(Number(req.params.id));
+    res.json(
+      ApiResponse.success(
+        data,
+        data.matched
+          ? "کد ملی با شماره موبایل مطابقت دارد"
+          : "کد ملی با شماره موبایل مطابقت ندارد",
+      ),
+    );
+  });
 }
 
 export const adminSupplierTrustController = new AdminSupplierTrustController(

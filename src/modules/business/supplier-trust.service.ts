@@ -42,6 +42,7 @@ import {
   parseAndValidateSpecialtyProfile,
   parseSupplierRoles,
 } from "@modules/business/supplier-specialty-form";
+import { zohalShahkarInquiry } from "@modules/identity/zohal.client";
 
 const SORT_MAP: Record<string, AnyColumn> = {
   createdAt: supplierTrustVerifications.createdAt,
@@ -143,10 +144,6 @@ export class SupplierTrustService {
 
     await this.assertNoBlockingRequest(businessId, "SPECIALTY");
     await assertNationalIdAvailableForUser(this.db.instance, body.nationalId, userId);
-
-    if (documents.length === 0) {
-      throw new AppError("حداقل یک مدرک الزامی است.", 400);
-    }
 
     let specialtyProfile: Record<string, unknown>;
     if (isServiceProviderKind(kind)) {
@@ -323,6 +320,40 @@ export class SupplierTrustService {
 
   async adminFindOne(id: number) {
     return this.findById(id, true);
+  }
+
+  /** Admin-only: Zohal Shahkar — match user phone with submitted national ID. */
+  async adminCheckShahkar(id: number) {
+    const current = await this.findById(id, true);
+
+    let nationalId =
+      typeof current.nationalId === "string" ? current.nationalId.trim() : "";
+    if (!nationalId && current.payload && typeof current.payload === "object") {
+      const identity = (current.payload as { identity?: { nationalId?: unknown } })
+        .identity;
+      if (identity && typeof identity.nationalId === "string") {
+        nationalId = identity.nationalId.trim();
+      }
+    }
+
+    if (!nationalId) {
+      throw new AppError("کد ملی در این درخواست ثبت نشده است.", 400);
+    }
+    if (!current.userPhone) {
+      throw new AppError("شماره موبایل کاربر برای استعلام موجود نیست.", 400);
+    }
+
+    const result = await zohalShahkarInquiry(current.userPhone, nationalId);
+    return {
+      matched: result.matched,
+      nationalId: result.nationalId,
+      mobile: result.mobile,
+      provider: result.provider,
+      checkedAt: new Date().toISOString(),
+      label: result.matched
+        ? "کد ملی با شماره موبایل مطابقت دارد"
+        : "کد ملی با شماره موبایل مطابقت ندارد",
+    };
   }
 
   async adminReview(id: number, reviewerId: number, data: AdminSupplierTrustReviewBodyType) {

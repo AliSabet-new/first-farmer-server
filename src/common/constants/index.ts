@@ -128,6 +128,12 @@ export const ARVAN_VOD_BASE_URL = (process.env.ARVAN_VOD_BASE_URL || "https://na
 /** Auth header value Arvan expects: `Apikey <key>`. */
 export const ARVAN_VOD_AUTH_HEADER = ARVAN_VOD_API_KEY ? `Apikey ${ARVAN_VOD_API_KEY}` : "";
 
+// ─── Zohal identity / banking inquiry ────────────────────────────────────────
+export const ZOHAL_API_KEY = process.env.ZOHAL_API_KEY || "";
+export const ZOHAL_BASE_URL = (
+  process.env.ZOHAL_BASE_URL || "https://service.zohal.io/api/v0"
+).replace(/\/$/, "");
+
 // ─── SEP / Shaparak (Saman Electronic Payment) ───────────────────────────────
 export const SEP_TERMINAL_ID = process.env.SEP_TERMINAL_ID || "15032739";
 export const SEP_TOKEN_URL = (process.env.SEP_TOKEN_URL || "https://sep.shaparak.ir/onlinepg/onlinepg").replace(

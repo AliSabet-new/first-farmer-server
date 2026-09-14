@@ -78,8 +78,8 @@ export function buildServiceProviderSpecialtyForm(categoriesRaw: unknown) {
       {
         id: "documents",
         kind: "documents" as const,
-        title: "مدارک",
-        description: "حداقل یک مدرک مرتبط با فعالیت خدماتی بارگذاری کنید.",
+        title: "مدارک (اختیاری)",
+        description: "در صورت تمایل، مدارک مرتبط با فعالیت خدماتی را بارگذاری کنید.",
         fields: [],
         documentKinds: [
           { value: "NATIONAL_ID", label: "کارت ملی" },

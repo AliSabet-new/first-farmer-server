@@ -14,6 +14,11 @@ const router = Router();
 
 router.get("/", validate({ query: AdminSupplierTrustListQuery }), adminSupplierTrustController.find);
 router.get("/:id", validate({ params: AdminIntIdParamSchema }), adminSupplierTrustController.findOne);
+router.post(
+  "/:id/shahkar-check",
+  validate({ params: AdminIntIdParamSchema }),
+  adminSupplierTrustController.checkShahkar,
+);
 router.patch(
   "/:id",
   validate({ params: AdminIntIdParamSchema, body: AdminSupplierTrustReviewBody }),

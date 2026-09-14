@@ -145,6 +145,13 @@ export const ROLE_SPECIALTY_LABELS: Record<string, string> = {
   OTHER: "سایر",
 };
 
+/** Documents upload is always optional — admin can request docs on review. */
+export type DocumentsPolicy = "none" | "optional" | "required";
+
+export const resolveDocumentsPolicy = (
+  _supplierRoles?: SupplierRole[],
+): DocumentsPolicy => "optional";
+
 const YES_NO: SpecialtyFieldOption[] = [
   { value: "بله", label: "بله" },
   { value: "خیر", label: "خیر" },
@@ -307,14 +314,11 @@ export const ROLE_SPECIALTY_FIELDS: Record<string, SpecialtyFieldDef[]> = {
   ],
   TRADER: [
     { key: "minOrder", label: "حداقل مقدار سفارش", type: "text", maxLength: 120, placeholder: "مثلاً ۱ تن" },
-    { key: "settlementMethod", label: "روش تسویه", type: "text", maxLength: 200, placeholder: "نقدی / چک / توافقی" },
     { key: "supplyCapacity", label: "ظرفیت تأمین", type: "text", maxLength: 120, placeholder: "مثلاً ۵۰ تن در ماه" },
-    { key: "longTermContract", label: "امکان قرارداد بلندمدت", type: "select", options: YES_NO },
   ],
   WHOLESALE: [
     { key: "minSaleQty", label: "حداقل مقدار فروش", type: "text", maxLength: 120, placeholder: "مثلاً ۵ تن" },
     { key: "creditSale", label: "امکان فروش اعتباری", type: "select", options: YES_NO },
-    { key: "cooperationTerms", label: "شرایط همکاری", type: "text", maxLength: 300, placeholder: "شرایط همکاری با خریداران" },
   ],
   TRADING_COMPANY: [
     { key: "companyRegistration", label: "شماره ثبت شرکت", type: "text", maxLength: 120, placeholder: "شماره ثبت" },
@@ -574,14 +578,11 @@ const roleSchemas: Record<string, z.ZodTypeAny> = {
   }),
   TRADER: z.object({
     minOrder: optionalText,
-    settlementMethod: optionalText,
     supplyCapacity: optionalText,
-    longTermContract: optionalText,
   }),
   WHOLESALE: z.object({
     minSaleQty: optionalText,
     creditSale: optionalText,
-    cooperationTerms: optionalText,
   }),
   TRADING_COMPANY: z.object({
     companyRegistration: optionalText,
@@ -744,6 +745,7 @@ export const buildSpecialtyFormBlueprint = (
   title: string;
   subtitle: string;
   roles: SupplierRole[];
+  documentsPolicy: DocumentsPolicy;
   steps: SpecialtyStep[];
   submit: { method: string; pathHint: string; contentType: string };
 } => {
@@ -826,7 +828,8 @@ export const buildSpecialtyFormBlueprint = (
           maxCount: 10,
           accept: DOC_ACCEPT,
           label: "بارگذاری مدارک",
-          helperText: "مانند جواز کسب، کارت بازرگانی، پروانه بهره‌برداری، گواهی‌ها — فرمت‌های JPG، PNG و PDF.",
+          helperText:
+            "مانند جواز کسب، کارت بازرگانی، پروانه بهره‌برداری، گواهی‌ها — فرمت‌های JPG، PNG و PDF.",
           fieldName: "documents",
           kindsFieldName: "documentKinds",
           suggestedKinds: documentKinds,
@@ -847,6 +850,7 @@ export const buildSpecialtyFormBlueprint = (
     title: `تکمیل اطلاعات تأمین‌کننده ${stackLabel}`,
     subtitle: "مرحله دوم ثبت‌نام — اطلاعات تخصصی، احراز هویت و مدارک",
     roles: effective,
+    documentsPolicy: "optional" as const,
     steps,
     submit: {
       method: "POST",

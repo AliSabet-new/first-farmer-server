@@ -48,6 +48,8 @@ declare global {
       SEP_CALLBACK_URL?: string;
       SEP_AMOUNT_MULTIPLIER?: string;
       PAYMENT_PROXY_SECRET?: string;
+      ZOHAL_API_KEY?: string;
+      ZOHAL_BASE_URL?: string;
     }
   }
 }
