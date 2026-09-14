@@ -1639,6 +1639,7 @@ export const supplierTrustVerifications = mysqlTable(
     index("ix_stv_user_status").on(t.userId, t.status),
     index("ix_stv_status_created").on(t.status, t.createdAt),
     index("ix_stv_kind_status").on(t.kind, t.status),
+    index("ix_stv_national_id").on(t.nationalId),
   ],
 );
 
@@ -2559,6 +2560,8 @@ export const serviceProfiles = mysqlTable(
     status: mysqlEnum("status", SERVICE_PROFILE_STATUSES).notNull().default("ACTIVE"),
     /** Lite trust only (no escrow). 1 = published · 2 = docs verified. */
     trustLevel: tinyint("trust_level", { unsigned: true }).notNull().default(1),
+    /** Iranian national ID — unique across active profiles when set (same owner may reuse via trust flow). */
+    nationalId: varchar("national_id", { length: 10 }),
     categories: json("categories").$type<string[]>().notNull().default([]),
     coverageProvinceIds: json("coverage_province_ids").$type<number[]>().notNull().default([]),
     coverageNationwide: boolean("coverage_nationwide").notNull().default(false),
@@ -2591,6 +2594,7 @@ export const serviceProfiles = mysqlTable(
     index("ix_service_profiles_city").on(t.cityId),
     index("ix_service_profiles_geo").on(t.latitude, t.longitude),
     index("ix_service_profiles_trust").on(t.trustLevel, t.status),
+    index("ix_service_profiles_national_id").on(t.nationalId),
   ],
 );
 

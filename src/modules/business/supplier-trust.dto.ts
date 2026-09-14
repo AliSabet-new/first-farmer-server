@@ -89,16 +89,24 @@ export const AdminSupplierTrustReviewBody = z
     rejectReason: z.string().trim().max(2000).optional(),
   })
   .superRefine((data, ctx) => {
-    if (
-      (data.status === "REJECTED" || data.status === "CHANGES_REQUESTED") &&
-      !data.rejectReason?.trim()
-    ) {
+    if (data.status === "APPROVED") return;
+
+    const reason = data.rejectReason?.trim() ?? "";
+    if (!reason) {
       ctx.addIssue({
         code: "custom",
         message:
           data.status === "CHANGES_REQUESTED"
-            ? "توضیح اصلاحات الزامی است."
-            : "دلیل رد درخواست الزامی است.",
+            ? "توضیح اصلاحات برای تأمین‌کننده الزامی است."
+            : "دلیل رد درخواست برای تأمین‌کننده الزامی است.",
+        path: ["rejectReason"],
+      });
+      return;
+    }
+    if (reason.length < 3) {
+      ctx.addIssue({
+        code: "custom",
+        message: "توضیح باید حداقل ۳ کاراکتر باشد.",
         path: ["rejectReason"],
       });
     }

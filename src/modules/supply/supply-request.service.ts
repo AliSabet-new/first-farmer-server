@@ -19,6 +19,10 @@ import { notificationServiceInstance } from "@modules/notification/notification.
 import { conversationServiceInstance } from "@modules/conversation";
 import { businessServiceInstance } from "@modules/business/business.service";
 import {
+  assertSupplierVerifiedForMarketplace,
+  isSupplierVerified,
+} from "@modules/business/trust-access.utils";
+import {
   assertCanBidOnRequest,
   assertNotSelfDeal,
   isRequestDeadlinePassed,
@@ -268,9 +272,27 @@ export class SupplyRequestService {
       .where(eq(businessProfiles.id, parent.id))
       .limit(1);
 
+    const trustLevel = business?.trustLevel ?? 1;
+    const settings = await platformSettingsServiceInstance.get("supply_marketplace");
+    const quota = await supplyRfpCreditsServiceInstance.getQuotaSummary(
+      parent.id,
+      trustLevel,
+      settings,
+    );
+
+    if (!isSupplierVerified(trustLevel)) {
+      const { page, limit } = query;
+      return {
+        data: [],
+        pagination: buildPagePagination(page, limit, 0),
+        quota,
+        requiresVerification: true as const,
+      };
+    }
+
     const supplier = buildSupplierMatchProfile({
       businessId: parent.id,
-      trustLevel: business?.trustLevel ?? 1,
+      trustLevel,
       activityCategories: child.activityCategories,
       coverageProvinceIds: child.coverageProvinceIds,
       coverageNationwide: child.coverageNationwide,
@@ -304,7 +326,6 @@ export class SupplyRequestService {
     const cityIds = [...new Set(synced.map((row) => row.cityId).filter((id): id is number => id != null))];
     const cityProvinceById = await this.loadCityProvinceMap(cityIds);
     const now = new Date();
-    const settings = await platformSettingsServiceInstance.get("supply_marketplace");
     const waveOptions = { enabled: settings.waves.enabled };
 
     const matched = synced
@@ -326,12 +347,11 @@ export class SupplyRequestService {
     const enriched = await this.enrichRequestRows(kind, paged);
     const withMyBids = await this.withMyPendingBidFlags(kind, parent.id, enriched);
 
-    const quota = await supplyRfpCreditsServiceInstance.getQuotaSummary(supplier.businessId, supplier.trustLevel, settings);
-
     return {
       data: withMyBids.map((row) => ({ ...row, supplierUnread: row.ownerUnread })),
       pagination: buildPagePagination(page, limit, total),
       quota,
+      requiresVerification: false as const,
     };
   }
 
@@ -402,6 +422,10 @@ export class SupplyRequestService {
         .from(businessProfiles)
         .where(eq(businessProfiles.id, parent.id))
         .limit(1);
+
+      if (request.requestKind !== "PRICE_INQUIRY") {
+        assertSupplierVerifiedForMarketplace(business?.trustLevel);
+      }
 
       const supplier = buildSupplierMatchProfile({
         businessId: parent.id,
@@ -610,6 +634,7 @@ export class SupplyRequestService {
         .from(businessProfiles)
         .where(eq(businessProfiles.id, parent.id))
         .limit(1);
+      assertSupplierVerifiedForMarketplace(business?.trustLevel);
       const supplier = buildSupplierMatchProfile({
         businessId: parent.id,
         trustLevel: business?.trustLevel ?? 1,

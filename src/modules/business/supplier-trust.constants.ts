@@ -9,6 +9,12 @@ export const TRUST_LEVEL = {
 
 export type TrustLevel = (typeof TRUST_LEVEL)[keyof typeof TRUST_LEVEL];
 
+/**
+ * When false, only admins can grant FEATURED (gold / silent top ranking).
+ * Supplier self-serve `featured-request` stays disabled until paid packages launch.
+ */
+export const SUPPLIER_FEATURED_SELF_SERVE_ENABLED = false;
+
 export const TRUST_LEVEL_LABELS: Record<TrustLevel, string> = {
   1: "تأمین‌کننده بدون نشان",
   2: "تأمین‌کننده تأییدشده",
@@ -24,9 +30,8 @@ export const TRUST_LEVEL_BENEFITS: Record<TrustLevel, string[]> = {
   ],
   3: [
     "نشان طلایی منتخب اول کشاورز",
-    "بالاترین اولویت نمایش و پیشنهاد",
-    "حضور در بخش منتخب",
-    "کمپین‌های تبلیغاتی",
+    "اولویت بالاتر نمایش در فهرست‌ها",
+    "اختصاص توسط تیم اول کشاورز",
   ],
 };
 

@@ -61,12 +61,14 @@ export class ServiceDirectoryService {
         : undefined,
     );
 
+    // Silent ranking: featured/verified profiles first (no paid strip UI).
+    const trustFirst = desc(serviceProfiles.trustLevel);
     const orderBy =
       sort === "experience"
-        ? [desc(serviceProfiles.yearsOfExperience), desc(serviceProfiles.id)]
+        ? [trustFirst, desc(serviceProfiles.yearsOfExperience), desc(serviceProfiles.id)]
         : sort === "newest"
-          ? [desc(serviceProfiles.publishedAt), desc(serviceProfiles.id)]
-          : [desc(serviceProfiles.publishedAt), desc(serviceProfiles.id)];
+          ? [trustFirst, desc(serviceProfiles.publishedAt), desc(serviceProfiles.id)]
+          : [trustFirst, desc(serviceProfiles.publishedAt), desc(serviceProfiles.id)];
 
     const base = this.db.instance
       .select({

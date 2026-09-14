@@ -17,6 +17,10 @@ import {
   toStoredPublicPath,
 } from "@modules/business/business-child-media.utils";
 import {
+  assertNationalIdAvailableForUser,
+  extractNationalIdFromPayload,
+} from "@modules/business/national-id-uniqueness.utils";
+import {
   coerceKindPayloadRaw,
   ServiceKindPayloadSchema,
   type ServiceKindPayload,
@@ -561,6 +565,30 @@ export class ServiceApplicationService {
   }
 
   async approve(adminUserId: number, id: number) {
+    const [pendingApp] = await this.db.instance
+      .select()
+      .from(serviceApplications)
+      .where(
+        and(
+          eq(serviceApplications.id, id),
+          eq(serviceApplications.status, "PENDING"),
+          isNull(serviceApplications.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!pendingApp) throw new AppError("این درخواست در انتظار بررسی نیست.", 409);
+
+    const pendingPayload = parseServicePayload(pendingApp.kindPayload);
+    const pendingNationalId = extractNationalIdFromPayload(pendingPayload.specialtyPayload);
+    if (pendingNationalId) {
+      await assertNationalIdAvailableForUser(
+        this.db.instance,
+        pendingNationalId,
+        pendingApp.userId,
+      );
+    }
+
     const result = await this.db.instance.transaction(async (tx) => {
       const [application] = await tx
         .select()
@@ -577,6 +605,7 @@ export class ServiceApplicationService {
       if (!application) throw new AppError("این درخواست در انتظار بررسی نیست.", 409);
 
       const kindPayload = parseServicePayload(application.kindPayload);
+      const nationalId = extractNationalIdFromPayload(kindPayload.specialtyPayload);
       this.assertHomeLocation(kindPayload, {
         latitude: application.latitude,
         longitude: application.longitude,
@@ -631,6 +660,7 @@ export class ServiceApplicationService {
               ]),
             ],
             specialtyPayload: mergedSpecialty,
+            ...(nationalId ? { nationalId } : {}),
             ...media,
           })
           .where(
@@ -678,6 +708,7 @@ export class ServiceApplicationService {
           telegramUrl: application.telegramUrl,
           status: "ACTIVE",
           trustLevel: 1,
+          nationalId: nationalId ?? null,
           categories: kindPayload.categories,
           coverageProvinceIds: kindPayload.coverageProvinceIds,
           coverageNationwide: kindPayload.coverageNationwide,

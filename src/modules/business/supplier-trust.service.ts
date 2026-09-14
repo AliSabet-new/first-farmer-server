@@ -6,6 +6,7 @@ import {
   equipmentBusinessProfiles,
   inputsBusinessProfiles,
   productBusinessProfiles,
+  serviceProfiles,
   supplierTrustVerifications,
   users,
 } from "@/config";
@@ -20,12 +21,14 @@ import type { BusinessKind } from "@/config/schema/enums";
 import { coalesceChildBusinessName } from "@modules/business/business-brand.utils";
 import { assertGoodsBusinessKind, isServiceProviderKind } from "@modules/supply/supply-kind.utils";
 import {
+  SUPPLIER_FEATURED_SELF_SERVE_ENABLED,
   TRUST_LEVEL,
   TRUST_LEVEL_LABELS,
   toDocEntries,
   type DocEntry,
   type TrustLevel,
 } from "@modules/business/supplier-trust.constants";
+import { assertNationalIdAvailableForUser } from "@modules/business/national-id-uniqueness.utils";
 import type {
   AdminSetBusinessTrustLevelBodyType,
   AdminSupplierTrustListQueryType,
@@ -139,6 +142,7 @@ export class SupplierTrustService {
     }
 
     await this.assertNoBlockingRequest(businessId, "SPECIALTY");
+    await assertNationalIdAvailableForUser(this.db.instance, body.nationalId, userId);
 
     if (documents.length === 0) {
       throw new AppError("حداقل یک مدرک الزامی است.", 400);
@@ -201,6 +205,13 @@ export class SupplierTrustService {
     businessId: number,
     body: CreateFeaturedTrustRequestSchemaType,
   ) {
+    if (!SUPPLIER_FEATURED_SELF_SERVE_ENABLED) {
+      throw new AppError(
+        "نشان طلایی و اولویت نمایش فعلاً فقط توسط ادمین اختصاص داده می‌شود.",
+        403,
+      );
+    }
+
     const business = await this.assertOwnedBusiness(userId, businessId);
     if (business.status !== "ACTIVE") {
       throw new AppError("فقط کسب‌وکار فعال می‌تواند درخواست منتخب بدهد.", 400);
@@ -322,6 +333,15 @@ export class SupplierTrustService {
     }
 
     if (data.status === "APPROVED") {
+      if (current.kind === "SPECIALTY" && current.nationalId) {
+        await assertNationalIdAvailableForUser(
+          this.db.instance,
+          String(current.nationalId),
+          current.userId,
+          { excludeVerificationId: id },
+        );
+      }
+
       await this.db.instance.transaction(async (tx) => {
         await tx
           .update(supplierTrustVerifications)
@@ -338,6 +358,16 @@ export class SupplierTrustService {
           .update(businessProfiles)
           .set({ trustLevel: nextLevel })
           .where(eq(businessProfiles.id, current.businessId));
+
+        // Keep the same owner's service profile in sync for cross-domain uniqueness.
+        if (current.kind === "SPECIALTY" && current.nationalId) {
+          await tx
+            .update(serviceProfiles)
+            .set({ nationalId: String(current.nationalId) })
+            .where(
+              and(eq(serviceProfiles.ownerUserId, current.userId), isNull(serviceProfiles.deletedAt)),
+            );
+        }
       });
 
       const label =
@@ -447,6 +477,14 @@ export class SupplierTrustService {
       };
     }
     if (level < TRUST_LEVEL.FEATURED) {
+      // Gold / top ranking is admin-assigned until paid self-serve launches.
+      if (!SUPPLIER_FEATURED_SELF_SERVE_ENABLED) {
+        return {
+          kind: null,
+          action: "DONE" as const,
+          label: "نشان سبز فعال است. سطوح بالاتر توسط تیم اول کشاورز اختصاص داده می‌شود.",
+        };
+      }
       if (latest.featured?.status === "PENDING") {
         return { kind: "FEATURED" as const, action: "WAIT" as const, label: "در انتظار ارزیابی منتخب" };
       }

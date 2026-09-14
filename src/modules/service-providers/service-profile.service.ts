@@ -13,6 +13,10 @@ import {
   toStoredPublicPath,
 } from "@modules/business/business-child-media.utils";
 import { videoServiceInstance } from "@modules/video";
+import {
+  assertNationalIdAvailableForUser,
+  extractNationalIdFromPayload,
+} from "@modules/business/national-id-uniqueness.utils";
 
 export type ServiceProfileRow = typeof serviceProfiles.$inferSelect;
 
@@ -264,7 +268,16 @@ export class ServiceProfileService {
     }
     if (data.yearsOfExperience !== undefined) payload.yearsOfExperience = data.yearsOfExperience;
     if (data.interestTags !== undefined) payload.interestTags = data.interestTags;
-    if (data.specialtyPayload !== undefined) payload.specialtyPayload = data.specialtyPayload;
+    if (data.specialtyPayload !== undefined) {
+      payload.specialtyPayload = data.specialtyPayload;
+      const nationalId = extractNationalIdFromPayload(data.specialtyPayload);
+      if (nationalId) {
+        await assertNationalIdAvailableForUser(this.db.instance, nationalId, ownerUserId, {
+          excludeServiceProfileId: profile.id,
+        });
+        payload.nationalId = nationalId;
+      }
+    }
     if (data.cityId !== undefined) {
       if (data.cityId == null) {
         payload.cityId = null;

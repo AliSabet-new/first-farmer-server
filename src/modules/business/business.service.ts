@@ -521,16 +521,19 @@ export class BusinessService {
       needle ? like(child.name, `%${needle}%`) : undefined,
     );
 
+    // Silent ranking: higher trust (featured/paid gold = 3, verified = 2) floats first.
+    // No separate "paid" UI — order only. Secondary keys keep the chosen sort meaningful.
+    const trustFirst = desc(businessProfiles.trustLevel);
     const orderBy =
       sort === "rating"
-        ? [desc(businessProfiles.trustLevel), desc(businessProfiles.trustScore), desc(businessProfiles.id)]
+        ? [trustFirst, desc(businessProfiles.trustScore), desc(businessProfiles.id)]
         : sort === "products"
-          ? [desc(listingCountExpr), desc(businessProfiles.id)]
+          ? [trustFirst, desc(listingCountExpr), desc(businessProfiles.id)]
           : sort === "experience"
-            ? [desc(child.yearsOfExperience), desc(businessProfiles.id)]
+            ? [trustFirst, desc(child.yearsOfExperience), desc(businessProfiles.id)]
             : sort === "newest"
-              ? [desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
-              : [desc(businessProfiles.publishedAt), desc(businessProfiles.id)];
+              ? [trustFirst, desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
+              : [trustFirst, desc(businessProfiles.publishedAt), desc(businessProfiles.id)];
 
     const base = this.db.instance
       .select({

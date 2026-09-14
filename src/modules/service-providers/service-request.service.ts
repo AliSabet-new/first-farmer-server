@@ -19,6 +19,10 @@ import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { conversationServiceInstance } from "@modules/conversation";
 import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
+import {
+  assertServiceProviderVerifiedForMarketplace,
+  isServiceProviderVerified,
+} from "@modules/business/trust-access.utils";
 import type {
   AdminReviewServiceRequestSchemaType,
   AdminServiceRequestQuerySchemaType,
@@ -155,6 +159,7 @@ export class ServiceRequestService {
 
     if (role === "provider") {
       const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
+      const providerVerified = isServiceProviderVerified(profile.trustLevel);
       const where = and(
         isNull(serviceRequests.deletedAt),
         isNull(serviceRequests.providerDeletedAt),
@@ -225,6 +230,9 @@ export class ServiceRequestService {
         if (row.targetServiceProfileId === profile.id) return true;
         if (row.acceptedServiceProfileId === profile.id) return true;
         if (pendingMineIds.has(row.id)) return true;
+        if (!providerVerified && !isTargetedRequest(row) && ["OPEN", "QUOTED"].includes(row.status)) {
+          return false;
+        }
         if (!isTargetedRequest(row) && ["OPEN", "QUOTED"].includes(row.status)) {
           return providerMatchesOpenRequest(matchProfile, {
             category: row.category,
@@ -240,6 +248,7 @@ export class ServiceRequestService {
       return {
         data: await Promise.all(filtered.slice(0, limit).map((row) => this.serializeRequest(row))),
         pagination: buildPagePagination(page, limit, total),
+        requiresVerification: !providerVerified,
       };
     }
 
@@ -308,16 +317,22 @@ export class ServiceRequestService {
         });
         if (
           !isTargetedRequest(row) &&
-          ["OPEN", "QUOTED"].includes(row.status) &&
-          providerMatchesOpenRequest(matchProfile, {
-            category: row.category,
-            provinceId: row.provinceId,
-            cityId: row.cityId,
-            jobLatitude: parseGeoCoord(row.jobLatitude),
-            jobLongitude: parseGeoCoord(row.jobLongitude),
-          })
+          ["OPEN", "QUOTED"].includes(row.status)
         ) {
-          isProvider = true;
+          if (!isServiceProviderVerified(profile.trustLevel)) {
+            throw new AppError(...ErrorDefinitions.Resource.NotFound);
+          }
+          if (
+            providerMatchesOpenRequest(matchProfile, {
+              category: row.category,
+              provinceId: row.provinceId,
+              cityId: row.cityId,
+              jobLatitude: parseGeoCoord(row.jobLatitude),
+              jobLongitude: parseGeoCoord(row.jobLongitude),
+            })
+          ) {
+            isProvider = true;
+          }
         }
       } catch {
         /* not a provider */
@@ -365,6 +380,9 @@ export class ServiceRequestService {
     }
     if (isTargetedRequest(request) && request.targetServiceProfileId !== profile.id) {
       throw new AppError("این درخواست متعلق به شما نیست.", 403);
+    }
+    if (!isTargetedRequest(request)) {
+      assertServiceProviderVerifiedForMarketplace(profile.trustLevel);
     }
 
     const categories = parseStringArray(profile.categories);
