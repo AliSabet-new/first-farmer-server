@@ -72,6 +72,25 @@ const MAX_VIEW_SCORE = 20;
 
 const likeSafe = (term: string) => term.replace(/[%_\\]/g, "").trim();
 
+function toPackedHotCandidate(row: unknown): PackedHotCandidate {
+  const r =
+    row && typeof row === "object" ? (row as Record<string, unknown>) : {};
+  const id = Number(r.id);
+  return {
+    id: Number.isFinite(id) ? id : 0,
+    title: r.title == null ? null : String(r.title),
+    coverImage: r.coverImage == null ? null : String(r.coverImage),
+    cityName: r.cityName == null ? null : String(r.cityName),
+    locationLabel: r.locationLabel == null ? null : String(r.locationLabel),
+    categoryName: r.categoryName == null ? null : String(r.categoryName),
+    publishedAt: (r.publishedAt as Date | string | null | undefined) ?? null,
+    viewCount:
+      r.viewCount == null || r.viewCount === ""
+        ? null
+        : Number(r.viewCount),
+  };
+}
+
 function toEpoch(value: Date | string | null | undefined): number | null {
   if (value == null) return null;
   const ms = value instanceof Date ? value.getTime() : new Date(value).getTime();
@@ -360,12 +379,20 @@ export class LandingService {
     kind: HotEntityType,
     query: { search?: string; categoryId?: number },
   ): Promise<PackedHotCandidate[]> {
-    const result =
-      kind === "CLASSIFIED"
-        ? await classifiedListingServiceInstance.listFeed({ ...HOT_FEED_QUERY, ...query })
-        : await ownerProductServiceInstance.listFeed({ ...HOT_FEED_QUERY, ...query });
+    if (kind === "CLASSIFIED") {
+      const result = await classifiedListingServiceInstance.listFeed({
+        ...HOT_FEED_QUERY,
+        ...query,
+      });
+      return result.data.map(toPackedHotCandidate);
+    }
 
-    return result.data as PackedHotCandidate[];
+    const result = await ownerProductServiceInstance.listFeed({
+      ...HOT_FEED_QUERY,
+      ...query,
+      hasLocation: undefined,
+    });
+    return result.data.map(toPackedHotCandidate);
   }
 
   private async findCategoryIdForTerm(kind: HotEntityType, term: string) {
