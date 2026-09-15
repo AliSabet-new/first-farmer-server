@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, like, lte, or, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
 
 import {
@@ -12,7 +12,7 @@ import {
   serviceRequests,
   users,
 } from "@/config";
-import { ErrorDefinitions, parseStringArray, toDecimalString } from "@/common";
+import { ErrorDefinitions, Errors, createError, parseStringArray, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance } from "@modules/location";
@@ -43,6 +43,9 @@ import {
   isLegacyIsoDelayNote,
   readRescheduleProposal,
   resolveServiceRequestCancel,
+  canRepostServiceRequest,
+  isServiceRequestPastDeadline,
+  resolveServiceRequestShowDeadline,
   SERVICE_CANCEL_REASON_MIN_LENGTH,
   toPublicMediaUrl,
 } from "@modules/service-providers/service.utils";
@@ -114,9 +117,14 @@ export class ServiceRequestService {
     }
 
     const kind = kindFromTarget(targetServiceProfileId);
+    const isDirect = kind === "DIRECT_INQUIRY";
     const publicId = randomUUID();
+    // Direct opens immediately → 72h show window starts now.
+    // Open marketplace waits for admin; clock starts on approve.
+    const showUntil = isDirect ? resolveServiceRequestShowDeadline() : null;
     // Phase 2 extension: optional paid visibility boost before insert
     // (platform-settings + wallet), ranking in provider inbox — free path remains default.
+    // Open marketplace requests mirror supply RFPs: admin must approve before providers see them.
     const [inserted] = await this.db.instance
       .insert(serviceRequests)
       .values({
@@ -126,7 +134,9 @@ export class ServiceRequestService {
         kind,
         targetServiceProfileId,
         targetOfferingId,
-        title: data.title.trim(),
+        title:
+          data.title?.trim() ||
+          `درخواست ${getServiceCategoryConfig(data.category).labelFa}`,
         description: data.description?.trim() || null,
         provinceId,
         cityId,
@@ -142,15 +152,18 @@ export class ServiceRequestService {
         preferredPricingBasis: data.preferredPricingBasis ?? null,
         budgetAmount: data.budgetAmount != null ? toDecimalString(data.budgetAmount) : null,
         specialtyJson: data.specialtyJson ?? {},
-        status: "OPEN",
-        approvalStatus: "APPROVED",
-        deadlineAt: data.deadlineAt ?? null,
-        providerUnread: true,
+        status: isDirect ? "OPEN" : "PENDING_ADMIN",
+        approvalStatus: isDirect ? "APPROVED" : "PENDING",
+        deadlineAt: showUntil,
+        expiresAt: showUntil,
+        providerUnread: isDirect,
       })
       .$returningId();
 
     await this.replaceRequestMedia(inserted.id, mediaPaths);
-    await this.notifyProvidersForRequest(inserted.id);
+    if (isDirect) {
+      await this.notifyProvidersForRequest(inserted.id);
+    }
     return this.getByIdForUser(userId, inserted.id);
   }
 
@@ -163,26 +176,39 @@ export class ServiceRequestService {
       const where = and(
         isNull(serviceRequests.deletedAt),
         isNull(serviceRequests.providerDeletedAt),
+        eq(serviceRequests.approvalStatus, "APPROVED"),
         category ? eq(serviceRequests.category, category) : undefined,
         status ? eq(serviceRequests.status, status) : undefined,
         kind ? eq(serviceRequests.kind, kind) : undefined,
         or(
-          eq(serviceRequests.targetServiceProfileId, profile.id),
+          // My private jobs (accepted / in progress / …)
           eq(serviceRequests.acceptedServiceProfileId, profile.id),
+          // Direct requests aimed at me while still open
           and(
-            isNull(serviceRequests.targetServiceProfileId),
+            eq(serviceRequests.targetServiceProfileId, profile.id),
             inArray(serviceRequests.status, ["OPEN", "QUOTED"]),
           ),
+          // Open marketplace inbox (no winner yet) — only after admin approval + within show window
+          and(
+            isNull(serviceRequests.targetServiceProfileId),
+            isNull(serviceRequests.acceptedServiceProfileId),
+            inArray(serviceRequests.status, ["OPEN", "QUOTED"]),
+            or(
+              isNull(serviceRequests.expiresAt),
+              sql`${serviceRequests.expiresAt} > NOW(3)`,
+            ),
+          ),
+          // My pending bids on still-open requests
           sql`EXISTS (
             SELECT 1 FROM service_quotes q
             WHERE q.request_id = ${serviceRequests.id}
               AND q.service_profile_id = ${profile.id}
               AND q.status = 'PENDING'
               AND q.deleted_at IS NULL
+              AND ${serviceRequests.status} IN ('OPEN', 'QUOTED')
           )`,
         ),
       );
-
       const fetchLimit = Math.min(200, Math.max(limit * 4, 80));
       const [rows, [{ total }]] = await Promise.all([
         this.db.instance
@@ -227,13 +253,25 @@ export class ServiceRequestService {
       const pendingMineIds = new Set(pendingMine.map((row) => row.requestId));
 
       const filtered = rows.filter((row) => {
+        // Once accepted, this is a private job — only the winning provider keeps it.
+        if (
+          ["ACCEPTED", "DELAYED", "IN_PROGRESS", "COMPLETED"].includes(row.status)
+        ) {
+          return row.acceptedServiceProfileId === profile.id;
+        }
+        if (isServiceRequestPastDeadline(row) || row.status === "EXPIRED") {
+          // Past show window — only keep if this provider still has a pending bid
+          // (they can withdraw); otherwise hide from marketplace.
+          return pendingMineIds.has(row.id) || row.targetServiceProfileId === profile.id;
+        }
         if (row.targetServiceProfileId === profile.id) return true;
-        if (row.acceptedServiceProfileId === profile.id) return true;
         if (pendingMineIds.has(row.id)) return true;
         if (!providerVerified && !isTargetedRequest(row) && ["OPEN", "QUOTED"].includes(row.status)) {
           return false;
         }
         if (!isTargetedRequest(row) && ["OPEN", "QUOTED"].includes(row.status)) {
+          // Defensive: never surface a job that already has a winner.
+          if (row.acceptedServiceProfileId != null) return false;
           return providerMatchesOpenRequest(matchProfile, {
             category: row.category,
             provinceId: row.provinceId,
@@ -246,7 +284,11 @@ export class ServiceRequestService {
       });
 
       return {
-        data: await Promise.all(filtered.slice(0, limit).map((row) => this.serializeRequest(row))),
+        data: await Promise.all(
+          filtered.slice(0, limit).map(async (row) =>
+            this.serializeRequest(await this.hydrateExpiredIfNeeded(row)),
+          ),
+        ),
         pagination: buildPagePagination(page, limit, total),
         requiresVerification: !providerVerified,
       };
@@ -273,35 +315,68 @@ export class ServiceRequestService {
     ]);
 
     return {
-      data: await Promise.all(rows.map((row) => this.serializeRequest(row))),
+      data: await Promise.all(
+        rows.map(async (row) => this.serializeRequest(await this.hydrateExpiredIfNeeded(row))),
+      ),
       pagination: buildPagePagination(page, limit, total),
     };
   }
 
   async getByIdForUser(userId: number, id: number) {
-    const row = await this.requireRequest(id);
+    let row = await this.requireRequest(id);
+    row = await this.hydrateExpiredIfNeeded(row);
     const isRequester = row.requesterUserId === userId;
     const owned = await serviceProfileServiceInstance.findByOwner(userId);
+    const isJob =
+      ["ACCEPTED", "DELAYED", "IN_PROGRESS", "COMPLETED"].includes(row.status);
     let isProvider = false;
     if (!isRequester && owned) {
-      const [quote] = await this.db.instance
-        .select({ id: serviceQuotes.id })
-        .from(serviceQuotes)
-        .where(
-          and(
-            eq(serviceQuotes.requestId, id),
-            eq(serviceQuotes.serviceProfileId, owned.id),
-            isNull(serviceQuotes.deletedAt),
-          ),
-        )
-        .limit(1);
-      isProvider =
-        row.targetServiceProfileId === owned.id ||
-        row.acceptedServiceProfileId === owned.id ||
-        Boolean(quote);
+      // Providers never see requests awaiting admin approval.
+      if (row.approvalStatus !== "APPROVED" || row.status === "PENDING_ADMIN") {
+        throw new AppError(...ErrorDefinitions.Resource.NotFound);
+      }
+      if (row.status === "EXPIRED" || isServiceRequestPastDeadline(row)) {
+        // Expired marketplace jobs are hidden unless this provider already bid.
+        const [quote] = await this.db.instance
+          .select({ id: serviceQuotes.id })
+          .from(serviceQuotes)
+          .where(
+            and(
+              eq(serviceQuotes.requestId, id),
+              eq(serviceQuotes.serviceProfileId, owned.id),
+              isNull(serviceQuotes.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (!quote && row.targetServiceProfileId !== owned.id) {
+          throw new AppError(...ErrorDefinitions.Resource.NotFound);
+        }
+      }
+      const isAcceptedProvider = row.acceptedServiceProfileId === owned.id;
+      if (isJob) {
+        // Accepted jobs are private to the winning provider (not other bidders).
+        isProvider = isAcceptedProvider;
+      } else {
+        const [quote] = await this.db.instance
+          .select({ id: serviceQuotes.id, status: serviceQuotes.status })
+          .from(serviceQuotes)
+          .where(
+            and(
+              eq(serviceQuotes.requestId, id),
+              eq(serviceQuotes.serviceProfileId, owned.id),
+              isNull(serviceQuotes.deletedAt),
+            ),
+          )
+          .limit(1);
+        isProvider =
+          row.targetServiceProfileId === owned.id ||
+          quote?.status === "PENDING" ||
+          Boolean(quote);
+      }
     }
-    if (!isRequester && !isProvider) {
-      // Untargeted requests are visible to matching providers
+    if (!isRequester && !isProvider && !isJob) {
+      // Untargeted open requests are visible to matching verified providers only
+      // while still OPEN / QUOTED (not after accept).
       try {
         const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
         const matchProfile = buildServiceMatchProfile({
@@ -317,7 +392,9 @@ export class ServiceRequestService {
         });
         if (
           !isTargetedRequest(row) &&
-          ["OPEN", "QUOTED"].includes(row.status)
+          row.approvalStatus === "APPROVED" &&
+          ["OPEN", "QUOTED"].includes(row.status) &&
+          row.acceptedServiceProfileId == null
         ) {
           if (!isServiceProviderVerified(profile.trustLevel)) {
             throw new AppError(...ErrorDefinitions.Resource.NotFound);
@@ -369,12 +446,20 @@ export class ServiceRequestService {
       canCancel: cancelDecision.allowed,
       cancelBlockedReason: cancelDecision.reason,
       cancelReasonRequired: cancelDecision.requiresReason,
+      canRepost: isRequester && canRepostServiceRequest(row),
     };
   }
 
   async createQuote(userId: number, requestId: number, data: CreateServiceQuoteSchemaType, mediaPaths: string[]) {
     const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
-    const request = await this.requireRequest(requestId);
+    let request = await this.requireRequest(requestId);
+    request = await this.hydrateExpiredIfNeeded(request);
+    if (request.approvalStatus !== "APPROVED" || request.status === "PENDING_ADMIN") {
+      throw new AppError("این درخواست هنوز توسط ادمین تأیید نشده است.", 409);
+    }
+    if (request.status === "EXPIRED" || isServiceRequestPastDeadline(request)) {
+      throw new AppError("مهلت نمایش این درخواست تمام شده است.", 409);
+    }
     if (!["OPEN", "QUOTED"].includes(request.status)) {
       throw new AppError("امکان ثبت پیشنهاد برای این درخواست وجود ندارد.", 409);
     }
@@ -413,15 +498,11 @@ export class ServiceRequestService {
 
     // Bid stores a suggested window only — calendar soft-schedule happens on accept (Phase 1).
     // Phase 3 extension: unpaid HOLD with expiry when بیعانه/reserve is required.
-    const hasWindow =
-      data.proposedWindowFrom != null && data.proposedWindowTo != null;
-    if (hasWindow) {
-      await serviceCalendarServiceInstance.assertWindowNotBusy(
-        profile.id,
-        data.proposedWindowFrom!,
-        data.proposedWindowTo!,
-      );
-    }
+    await serviceCalendarServiceInstance.assertWindowNotBusy(
+      profile.id,
+      data.proposedWindowFrom,
+      data.proposedWindowTo,
+    );
 
     const [inserted] = await this.db.instance
       .insert(serviceQuotes)
@@ -432,8 +513,8 @@ export class ServiceRequestService {
         price: toDecimalString(data.price)!,
         pricingBasis: data.pricingBasis,
         currency: data.currency,
-        proposedWindowFrom: data.proposedWindowFrom ?? null,
-        proposedWindowTo: data.proposedWindowTo ?? null,
+        proposedWindowFrom: data.proposedWindowFrom,
+        proposedWindowTo: data.proposedWindowTo,
         includesOperator: data.includesOperator ?? true,
         message: data.message?.trim() || null,
         specialtyJson: data.specialtyJson ?? {},
@@ -473,18 +554,15 @@ export class ServiceRequestService {
       data.proposedWindowFrom !== undefined || data.proposedWindowTo !== undefined;
 
     if (windowChanging) {
-      // Allow clearing both ends (LAB flexible) or setting a full window.
-      if ((nextFrom == null) !== (nextTo == null)) {
-        throw new AppError("شروع و پایان بازه پیشنهادی باید با هم باشند.", 400);
+      if (nextFrom == null || nextTo == null) {
+        throw new AppError("زمان پیشنهادی الزامی است و قابل حذف نیست.", 400);
       }
       await serviceCalendarServiceInstance.releaseHoldForQuote(quoteId);
-      if (nextFrom != null && nextTo != null) {
-        await serviceCalendarServiceInstance.assertWindowNotBusy(
-          profile.id,
-          nextFrom,
-          nextTo,
-        );
-      }
+      await serviceCalendarServiceInstance.assertWindowNotBusy(
+        profile.id,
+        nextFrom,
+        nextTo,
+      );
       await this.db.instance
         .update(serviceQuotes)
         .set({
@@ -648,6 +726,38 @@ export class ServiceRequestService {
       }
     }
 
+    // Losing bidders: request is no longer available as an open job.
+    if (losingQuotes.length > 0) {
+      const losingRows = await this.db.instance
+        .select({
+          ownerUserId: serviceProfiles.ownerUserId,
+        })
+        .from(serviceQuotes)
+        .innerJoin(
+          serviceProfiles,
+          eq(serviceProfiles.id, serviceQuotes.serviceProfileId),
+        )
+        .where(
+          and(
+            inArray(
+              serviceQuotes.id,
+              losingQuotes.map((q) => q.id),
+            ),
+            isNull(serviceQuotes.deletedAt),
+          ),
+        );
+      for (const loser of losingRows) {
+        if (loser.ownerUserId === owner?.ownerUserId) continue;
+        await notificationServiceInstance.createForUser(loser.ownerUserId, {
+          type: "SERVICE_JOB",
+          title: "این درخواست دیگر باز نیست",
+          message: `پیشنهاد دیگری برای «${request.title}» پذیرفته شد؛ دیگر در فهرست درخواست‌ها نمایش داده نمی‌شود.`,
+          actionUrl: `/profile/service/manage`,
+          metadata: { requestId, status: "ACCEPTED" },
+        });
+      }
+    }
+
     return this.getByIdForUser(userId, requestId);
   }
 
@@ -769,10 +879,8 @@ export class ServiceRequestService {
       await this.releasePendingQuotesForRequest(requestId);
     }
 
-    if (
-      (to === "CANCELLED" && ["ACCEPTED", "DELAYED"].includes(from)) ||
-      to === "COMPLETED"
-    ) {
+    // Always free calendar occupancy when a job ends (cancel or complete).
+    if (to === "CANCELLED" || to === "COMPLETED") {
       await serviceCalendarServiceInstance.releaseBookedForRequest(requestId);
       await this.db.instance
         .update(serviceRequests)
@@ -805,10 +913,14 @@ export class ServiceRequestService {
           ? {
               title: isRequester
                 ? "درخواست خدمت توسط کشاورز لغو شد"
-                : "کار توسط ارائه‌دهنده لغو شد",
+                : "کار خدمات لغو شد",
               message: cancelReasonText
-                ? `«${request.title}» لغو شد: ${cancelReasonText}`
-                : `درخواست «${request.title}» لغو شد.`,
+                ? isRequester
+                  ? `کشاورز «${request.title}» را لغو کرد: ${cancelReasonText}`
+                  : `ارائه‌دهنده کار «${request.title}» را لغو کرد و زمان آزاد شد: ${cancelReasonText}`
+                : isRequester
+                  ? `کشاورز درخواست «${request.title}» را لغو کرد.`
+                  : `ارائه‌دهنده کار «${request.title}» را لغو کرد و زمان آزاد شد.`,
             }
           : {
               title: "وضعیت کار خدمات به‌روز شد",
@@ -848,6 +960,8 @@ export class ServiceRequestService {
         .select({
           request: serviceRequests,
           requesterPhone: users.phone,
+          requesterFirstName: users.firstName,
+          requesterLastName: users.lastName,
         })
         .from(serviceRequests)
         .leftJoin(users, eq(users.id, serviceRequests.requesterUserId))
@@ -863,32 +977,181 @@ export class ServiceRequestService {
         rows.map(async (row) => ({
           ...(await this.serializeRequest(row.request)),
           requesterPhone: row.requesterPhone,
+          requesterName:
+            [row.requesterFirstName, row.requesterLastName].filter(Boolean).join(" ") || null,
         })),
       ),
       pagination: buildPagePagination(page, limit, total),
     };
   }
 
+  async adminGet(id: number) {
+    const [row] = await this.db.instance
+      .select({
+        request: serviceRequests,
+        requesterPhone: users.phone,
+        requesterFirstName: users.firstName,
+        requesterLastName: users.lastName,
+      })
+      .from(serviceRequests)
+      .leftJoin(users, eq(users.id, serviceRequests.requesterUserId))
+      .where(and(eq(serviceRequests.id, id), isNull(serviceRequests.deletedAt)))
+      .limit(1);
+    if (!row) throw createError(Errors.NotFound);
+    return {
+      ...(await this.serializeRequest(row.request)),
+      requesterPhone: row.requesterPhone,
+      requesterName:
+        [row.requesterFirstName, row.requesterLastName].filter(Boolean).join(" ") || null,
+    };
+  }
+
   async adminReview(id: number, data: AdminReviewServiceRequestSchemaType) {
     const request = await this.requireRequest(id);
+    if (request.status !== "PENDING_ADMIN" || request.approvalStatus !== "PENDING") {
+      throw new AppError("این درخواست در صف بررسی ادمین نیست.", 409);
+    }
+
     if (data.action === "APPROVE") {
+      const showUntil = resolveServiceRequestShowDeadline();
       await this.db.instance
         .update(serviceRequests)
-        .set({ approvalStatus: "APPROVED", status: request.status === "PENDING_ADMIN" ? "OPEN" : request.status })
+        .set({
+          approvalStatus: "APPROVED",
+          status: "OPEN",
+          providerUnread: true,
+          deadlineAt: showUntil,
+          expiresAt: showUntil,
+        })
         .where(eq(serviceRequests.id, id));
+      await this.notifyProvidersForRequest(id);
+      await notificationServiceInstance.createForUser(request.requesterUserId, {
+        type: "SERVICE_REQUEST",
+        title: "درخواست خدمت تأیید شد",
+        message:
+          "درخواست شما تأیید شد و تا ۷۲ ساعت برای خدمات‌دهندگان نمایش داده می‌شود.",
+        actionUrl: `/services/jobs/${id}`,
+        metadata: { requestId: id },
+      });
     } else {
       await this.db.instance
         .update(serviceRequests)
-        .set({ approvalStatus: "REJECTED", status: "CANCELLED", cancelReason: data.note ?? null })
+        .set({
+          approvalStatus: "REJECTED",
+          status: "CANCELLED",
+          cancelReason: data.note ?? null,
+          cancelledAt: new Date(),
+        })
         .where(eq(serviceRequests.id, id));
       await this.releasePendingQuotesForRequest(id);
       await serviceCalendarServiceInstance.releaseBookedForRequest(id);
+      await notificationServiceInstance.createForUser(request.requesterUserId, {
+        type: "SERVICE_REQUEST",
+        title: "درخواست خدمت رد شد",
+        message: data.note?.trim() || request.title,
+        actionUrl: `/services/jobs/${id}`,
+        metadata: { requestId: id },
+      });
     }
-    return this.serializeRequest(await this.requireRequest(id));
+    return this.adminGet(id);
+  }
+
+  /**
+   * Reopen an expired no-bid request for another 72h without admin review.
+   * Same row — only the show window is refreshed.
+   */
+  async repost(userId: number, requestId: number) {
+    let request = await this.requireRequest(requestId);
+    request = await this.hydrateExpiredIfNeeded(request);
+    if (request.requesterUserId !== userId) {
+      throw new AppError("فقط صاحب درخواست می‌تواند ثبت مجدد کند.", 403);
+    }
+    if (!canRepostServiceRequest(request)) {
+      throw new AppError(
+        "ثبت مجدد فقط برای درخواست منقضی بدون پیشنهاد مجاز است.",
+        409,
+      );
+    }
+
+    const showUntil = resolveServiceRequestShowDeadline();
+    await this.db.instance
+      .update(serviceRequests)
+      .set({
+        status: "OPEN",
+        approvalStatus: "APPROVED",
+        deadlineAt: showUntil,
+        expiresAt: showUntil,
+        providerUnread: true,
+        requesterUnread: false,
+        cancelReason: null,
+        cancelledAt: null,
+        cancelledBy: null,
+      })
+      .where(eq(serviceRequests.id, requestId));
+
+    await this.db.instance.insert(serviceJobEvents).values({
+      requestId,
+      actorUserId: userId,
+      fromStatus: "EXPIRED",
+      toStatus: "OPEN",
+      note: "Repost — fresh 72h show window",
+      metadata: { expiresAt: showUntil.toISOString() },
+    });
+
+    await this.notifyProvidersForRequest(requestId);
+    return this.getByIdForUser(userId, requestId);
+  }
+
+  async expireOpenRequests() {
+    const now = new Date();
+    const due = await this.db.instance
+      .select({ id: serviceRequests.id })
+      .from(serviceRequests)
+      .where(
+        and(
+          inArray(serviceRequests.status, ["OPEN", "QUOTED"]),
+          isNull(serviceRequests.deletedAt),
+          or(
+            and(isNotNull(serviceRequests.expiresAt), lte(serviceRequests.expiresAt, now)),
+            and(isNotNull(serviceRequests.deadlineAt), lte(serviceRequests.deadlineAt, now)),
+          ),
+        ),
+      );
+    if (due.length === 0) return { expired: 0 };
+    const ids = due.map((row) => row.id);
+    await this.markRequestsExpired(ids);
+    return { expired: ids.length };
+  }
+
+  private async markRequestsExpired(ids: number[]) {
+    if (ids.length === 0) return;
+    await this.db.instance
+      .update(serviceRequests)
+      .set({ status: "EXPIRED" })
+      .where(
+        and(
+          inArray(serviceRequests.id, ids),
+          inArray(serviceRequests.status, ["OPEN", "QUOTED"]),
+          isNull(serviceRequests.deletedAt),
+        ),
+      );
+    for (const id of ids) {
+      await this.releasePendingQuotesForRequest(id);
+    }
+  }
+
+  /** Soft-expire past-deadline OPEN/QUOTED rows on read so UI stays accurate. */
+  private async hydrateExpiredIfNeeded(row: RequestRow): Promise<RequestRow> {
+    if (!isServiceRequestPastDeadline(row)) return row;
+    await this.markRequestsExpired([row.id]);
+    return this.requireRequest(row.id);
   }
 
   private async notifyProvidersForRequest(requestId: number) {
     const request = await this.requireRequest(requestId);
+    if (request.approvalStatus !== "APPROVED" || request.status === "PENDING_ADMIN") {
+      return;
+    }
     if (isTargetedRequest(request) && request.targetServiceProfileId) {
       const [owner] = await this.db.instance
         .select({ ownerUserId: serviceProfiles.ownerUserId })

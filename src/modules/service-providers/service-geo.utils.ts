@@ -35,6 +35,16 @@ export function parseCoord(value: string | number | null | undefined): number | 
   return Number.isFinite(n) ? n : null;
 }
 
+/** Fix legacy rows where latitude/longitude were stored in reverse order. */
+export function normalizeIranCoords(latitude: number, longitude: number) {
+  const latLooksLikeIranLng = latitude >= 44 && latitude <= 63;
+  const lngLooksLikeIranLat = longitude >= 25 && longitude <= 40;
+  if (latLooksLikeIranLng && lngLooksLikeIranLat) {
+    return { latitude: longitude, longitude: latitude };
+  }
+  return { latitude, longitude };
+}
+
 /** Base32 geohash (precision ~6 ≈ neighborhood). */
 export function encodeGeohash(lat: number, lng: number, precision = 6): string {
   const base32 = "0123456789bcdefghjkmnpqrstuvwxyz";

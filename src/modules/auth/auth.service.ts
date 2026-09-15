@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import { tokens, users, vendors, wallets } from "@/config";
 
@@ -131,37 +131,63 @@ export class AuthService {
 
   async otpVerify(input: VerifyOtpSchemaType) {
     try {
-      return await this.db.instance.transaction(async (tx) => {
-        const session = await this.jwtUtil.verifyOtp(input.otpSession);
-        if ("error" in session) {
-          throw new AppError(...ErrorDefinitions.Auth.TokenInvalid);
-        }
+      const session = await this.jwtUtil.verifyOtp(input.otpSession);
+      if ("error" in session) {
+        throw new AppError(...ErrorDefinitions.Auth.TokenInvalid);
+      }
 
-        const [user] = await tx
-          .select()
-          .from(users)
-          .where(and(eq(users.phone, session.phone), isNull(users.deletedAt)));
-        this.checkExist(user, ErrorDefinitions.Auth.Unauthorized);
-        this.assertCanLogin(user);
+      const [user] = await this.db.instance
+        .select()
+        .from(users)
+        .where(and(eq(users.phone, session.phone), isNull(users.deletedAt)));
+      this.checkExist(user, ErrorDefinitions.Auth.Unauthorized);
+      this.assertCanLogin(user);
 
-        if (user.otpTryCount >= MAX_OTP_TRY) {
+      if (user.otpTryCount >= MAX_OTP_TRY) {
+        throw new AppError(...ErrorDefinitions.Auth.TooManyOtpAttempts);
+      }
+
+      const otpExpired =
+        user.otpExpiry == null || user.otpExpiry.getTime() <= Date.now();
+      if (user.otpCode == null || otpExpired) {
+        throw new AppError(...ErrorDefinitions.Validation.WrongCode);
+      }
+
+      const submittedCode = String(input.otpCode).trim();
+      if (user.otpCode !== submittedCode) {
+        // Must commit outside a failing transaction — otherwise try count rolls back.
+        const nextTryCount = user.otpTryCount + 1;
+        const lockedOut = nextTryCount >= MAX_OTP_TRY;
+        await this.db.instance
+          .update(users)
+          .set(
+            lockedOut
+              ? {
+                  otpTryCount: nextTryCount,
+                  otpCode: null,
+                  otpExpiry: null,
+                }
+              : { otpTryCount: nextTryCount },
+          )
+          .where(eq(users.id, user.id));
+
+        if (lockedOut) {
           throw new AppError(...ErrorDefinitions.Auth.TooManyOtpAttempts);
         }
+        throw new AppError(...ErrorDefinitions.Validation.WrongCode);
+      }
 
-        if (user.otpCode !== input.otpCode) {
-          await tx
-            .update(users)
-            .set({ otpTryCount: sql`${users.otpTryCount} + 1` })
-            .where(eq(users.phone, session.phone));
-          throw new AppError(...ErrorDefinitions.Validation.WrongCode);
-        }
-
+      return await this.db.instance.transaction(async (tx) => {
         await tx
           .update(users)
           .set({ otpCode: null, otpExpiry: null, otpTryCount: 0, isVerified: true })
           .where(eq(users.id, user.id));
 
-        const [vendorRow] = await tx.select({ id: vendors.id }).from(vendors).where(eq(vendors.userId, user.id)).limit(1);
+        const [vendorRow] = await tx
+          .select({ id: vendors.id })
+          .from(vendors)
+          .where(eq(vendors.userId, user.id))
+          .limit(1);
         const vendorId = vendorRow?.id ?? null;
 
         const refreshExpiresAt = new Date(Date.now() + JWT_REFRESH_EXPIRES_IN_MS);
@@ -173,7 +199,11 @@ export class AuthService {
             expiresAt: accessExpiresAt,
             vendorId,
           }),
-          this.jwtUtil.createRefreshToken({ userId: user.id, role: user.role, expiresAt: refreshExpiresAt }),
+          this.jwtUtil.createRefreshToken({
+            userId: user.id,
+            role: user.role,
+            expiresAt: refreshExpiresAt,
+          }),
         ]);
 
         await tx.insert(tokens).values({

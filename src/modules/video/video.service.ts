@@ -430,7 +430,8 @@ export class VideoService {
   /** Backfill / refresh Arvan playback URLs (mp4 + hls + embed) for ready videos. */
   private async ensurePlaybackUrls(row: VideoRow): Promise<VideoRow> {
     if (row.status !== "ready" || !row.arvanVideoId) return row;
-    if (row.mp4Url && row.hlsUrl && row.playerUrl) return row;
+    // Also refresh when thumbnail is missing — early ready rows often lack it.
+    if (row.mp4Url && row.hlsUrl && row.playerUrl && row.thumbnailUrl) return row;
 
     let state;
     try {

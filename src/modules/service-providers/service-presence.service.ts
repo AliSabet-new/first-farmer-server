@@ -15,6 +15,7 @@ import {
   bboxAround,
   encodeGeohash,
   haversineKm,
+  normalizeIranCoords,
   parseCoord,
 } from "@modules/service-providers/service-geo.utils";
 import { resolveServiceCategoryParam, toPublicMediaUrl } from "@modules/service-providers/service.utils";
@@ -398,9 +399,10 @@ export class ServicePresenceService {
     const byProfile = new Map<number, MarkerRow>();
 
     for (const row of profileRows) {
-      const lat = parseCoord(row.latitude);
-      const lng = parseCoord(row.longitude);
-      if (lat == null || lng == null) continue;
+      const rawLat = parseCoord(row.latitude);
+      const rawLng = parseCoord(row.longitude);
+      if (rawLat == null || rawLng == null) continue;
+      const { latitude: lat, longitude: lng } = normalizeIranCoords(rawLat, rawLng);
       const distanceKm =
         query.lat != null && query.lng != null
           ? Math.round(haversineKm(query.lat, query.lng, lat, lng) * 10) / 10
@@ -464,9 +466,10 @@ export class ServicePresenceService {
         .limit(query.limit);
 
       for (const row of liveRows) {
-        const lat = parseCoord(row.latitude);
-        const lng = parseCoord(row.longitude);
-        if (lat == null || lng == null) continue;
+        const rawLat = parseCoord(row.latitude);
+        const rawLng = parseCoord(row.longitude);
+        if (rawLat == null || rawLng == null) continue;
+        const { latitude: lat, longitude: lng } = normalizeIranCoords(rawLat, rawLng);
         const distanceKm =
           query.lat != null && query.lng != null
             ? Math.round(haversineKm(query.lat, query.lng, lat, lng) * 10) / 10

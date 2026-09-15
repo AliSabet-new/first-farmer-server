@@ -25,6 +25,8 @@ import {
   ServiceKindPayloadSchema,
   type ServiceKindPayload,
 } from "@modules/business/business-kind.registry";
+import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
+import type { ServiceCategory } from "@/config/schema/enums";
 import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
 import type {
   AdminProvisionServiceSchemaType,
@@ -131,6 +133,17 @@ function serializeApplication<T extends ApplicationRow>(row: T) {
 
 function parseServicePayload(raw: unknown): ServiceKindPayload {
   return ServiceKindPayloadSchema.parse(coerceKindPayloadRaw(raw));
+}
+
+/** LIVE categories share presence by default; providers toggle off from profile later. */
+function initialPresenceSharingEnabled(categories: readonly string[]): boolean {
+  return categories.some((id) => {
+    try {
+      return getServiceCategoryConfig(id as ServiceCategory).supportsLivePresence;
+    } catch {
+      return false;
+    }
+  });
 }
 
 export class ServiceApplicationService {
@@ -714,7 +727,7 @@ export class ServiceApplicationService {
           coverageNationwide: kindPayload.coverageNationwide,
           coverageNotes: kindPayload.coverageNotes ?? null,
           defaultServiceRadiusKm: kindPayload.defaultServiceRadiusKm ?? null,
-          presenceSharingEnabled: kindPayload.presenceSharingEnabled,
+          presenceSharingEnabled: initialPresenceSharingEnabled(kindPayload.categories),
           provinceId: application.provinceId,
           cityId: application.cityId,
           latitude: application.latitude,

@@ -11,6 +11,7 @@ import { notificationServiceInstance } from "@modules/notification/notification.
 import { conversationServiceInstance } from "@modules/conversation";
 import { startOwnerProductProcessStatusCron } from "@modules/owner-product/owner-product-process-status.cron";
 import { startSupplyExpiryCron } from "@modules/supply/supply-expiry.cron";
+import { startServiceExpiryCron } from "@modules/service-providers/service-expiry.cron";
 
 // Create HTTP server
 const httpServer = createServer(app);
@@ -41,6 +42,7 @@ async function bootstrap() {
     // Aval-style harvest status advance (READY_TO_HARVEST / harvest date → HARVESTING).
     startOwnerProductProcessStatusCron();
     startSupplyExpiryCron();
+    startServiceExpiryCron();
   });
 }
 

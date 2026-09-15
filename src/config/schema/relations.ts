@@ -36,6 +36,7 @@ import {
   inputsBusinessProfiles,
   equipmentBusinessProfiles,
   serviceProfiles,
+  serviceTrustVerifications,
   serviceApplications,
   productSupplierListings,
   inputsSupplierListings,
@@ -240,6 +241,7 @@ export const serviceProfilesRelations = relations(serviceProfiles, ({ one, many 
     fields: [serviceProfiles.ownerUserId],
     references: [users.id],
   }),
+  trustVerifications: many(serviceTrustVerifications),
   applications: many(serviceApplications),
   offerings: many(serviceOfferings),
   availabilitySlots: many(serviceAvailabilitySlots),
@@ -249,6 +251,21 @@ export const serviceProfilesRelations = relations(serviceProfiles, ({ one, many 
     references: [servicePresence.serviceProfileId],
   }),
   quotes: many(serviceQuotes),
+}));
+
+export const serviceTrustVerificationsRelations = relations(serviceTrustVerifications, ({ one }) => ({
+  serviceProfile: one(serviceProfiles, {
+    fields: [serviceTrustVerifications.serviceProfileId],
+    references: [serviceProfiles.id],
+  }),
+  user: one(users, {
+    fields: [serviceTrustVerifications.userId],
+    references: [users.id],
+  }),
+  reviewedByUser: one(users, {
+    fields: [serviceTrustVerifications.reviewedBy],
+    references: [users.id],
+  }),
 }));
 
 export const serviceApplicationsRelations = relations(serviceApplications, ({ one }) => ({

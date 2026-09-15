@@ -374,7 +374,13 @@ export class ArvanVodClient {
   }
 }
 
-const asString = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
+const asString = (value: unknown): string | null => {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const trimmed = value.trim();
+  // Arvan sometimes returns protocol-relative CDN URLs.
+  if (trimmed.startsWith("//")) return `https:${trimmed}`;
+  return trimmed;
+};
 
 const asNumber = (value: unknown): number | null => {
   const n = Number(value);

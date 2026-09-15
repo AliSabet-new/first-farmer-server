@@ -267,7 +267,8 @@ export const CreateServiceRequestSchema = z.preprocess(
       kind: z.enum(SERVICE_REQUEST_KINDS).default("OPEN_REQUEST"),
       targetServiceProfileId: z.coerce.number().int().positive().optional().nullable(),
       targetOfferingId: z.coerce.number().int().positive().optional().nullable(),
-      title: z.string().trim().min(3).max(255),
+      /** Optional — server fills a category default when omitted. */
+      title: z.string().trim().min(3).max(255).optional().nullable().or(emptyToNull),
       description: z.string().trim().max(4000).optional().nullable().or(emptyToNull),
       cityId: z.coerce.number().int().positive().optional().nullable(),
       jobLatitude: z.coerce.number().min(-90).max(90).optional().nullable(),
@@ -354,9 +355,8 @@ export const CreateServiceQuoteSchema = z
     price: z.coerce.number().positive(),
     pricingBasis: z.enum(SERVICE_PRICING_BASES).default("PER_JOB"),
     currency: z.string().trim().min(3).max(8).default("IRR"),
-    /** Optional for LAB / flexible jobs — both ends required together when set. */
-    proposedWindowFrom: z.coerce.date().optional().nullable(),
-    proposedWindowTo: z.coerce.date().optional().nullable(),
+    proposedWindowFrom: z.coerce.date(),
+    proposedWindowTo: z.coerce.date(),
     includesOperator: formBoolean.optional(),
     message: z.string().trim().max(2000).optional().nullable().or(emptyToNull),
     specialtyJson: specialtyJsonField,
@@ -364,15 +364,6 @@ export const CreateServiceQuoteSchema = z
   .superRefine((data, ctx) => {
     const from = data.proposedWindowFrom;
     const to = data.proposedWindowTo;
-    if ((from == null) !== (to == null)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["proposedWindowTo"],
-        message: "شروع و پایان بازه پیشنهادی باید با هم ارسال شوند.",
-      });
-      return;
-    }
-    if (from == null || to == null) return;
     if (to.getTime() <= from.getTime()) {
       ctx.addIssue({
         code: "custom",
@@ -403,14 +394,30 @@ export const UpdateServiceQuoteSchema = z
     specialtyJson: specialtyJsonField.optional(),
   })
   .superRefine((data, ctx) => {
-    if (data.proposedWindowFrom != null && data.proposedWindowTo != null) {
-      if (data.proposedWindowTo.getTime() <= data.proposedWindowFrom.getTime()) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["proposedWindowTo"],
-          message: "پایان بازه پیشنهادی باید بعد از شروع باشد.",
-        });
-      }
+    const from = data.proposedWindowFrom;
+    const to = data.proposedWindowTo;
+    if (from === null || to === null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["proposedWindowTo"],
+        message: "زمان پیشنهادی الزامی است و قابل حذف نیست.",
+      });
+      return;
+    }
+    if ((from == null) !== (to == null)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["proposedWindowTo"],
+        message: "شروع و پایان بازه پیشنهادی باید با هم ارسال شوند.",
+      });
+      return;
+    }
+    if (from != null && to != null && to.getTime() <= from.getTime()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["proposedWindowTo"],
+        message: "پایان بازه پیشنهادی باید بعد از شروع باشد.",
+      });
     }
   });
 export type UpdateServiceQuoteSchemaType = z.infer<typeof UpdateServiceQuoteSchema>;

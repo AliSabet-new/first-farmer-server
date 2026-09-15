@@ -6,13 +6,13 @@ import {
   serviceOfferingMediaUpload,
   serviceProvidersControllerInstance,
   serviceRequestMediaUpload,
+  serviceTrustUpload,
 } from "@modules/service-providers/service.controller";
+import { CreateSpecialtyTrustVerificationSchema } from "@modules/service-providers/service-trust.dto";
 import {
   AdminReviewServiceRequestSchema,
   AdminServiceRequestQuerySchema,
-  ConfirmRescheduleSchema,
   CreateAvailabilitySlotSchema,
-  CreateEquipmentOutageSchema,
   CreateServiceOfferingSchema,
   CreateServiceQuoteSchema,
   CreateServiceRequestSchema,
@@ -23,7 +23,6 @@ import {
   PublicServiceProviderQuerySchema,
   PublicAvailabilityQuerySchema,
   QuoteIdParamSchema,
-  RescheduleWindowSchema,
   ServiceCategoryParamSchema,
   ServiceIdParamSchema,
   ServiceMarkersQuerySchema,
@@ -39,6 +38,11 @@ import {
   CreateServiceProfileReviewSchema,
   ServiceProfileReviewParamsSchema,
 } from "@modules/service-providers/service-review.dto";
+import { PatchServiceProfileSchema } from "@modules/business/business.dto";
+import {
+  businessProfileMediaUpload,
+  hydrateBusinessProfileBody,
+} from "@modules/business/business-application-upload";
 
 const c = serviceProvidersControllerInstance;
 
@@ -81,9 +85,16 @@ categoryRouter.get(
 const offeringsPublicRouter = Router();
 offeringsPublicRouter.get("/:id", validate({ params: ServiceIdParamSchema }), c.getOfferingPublic);
 
-/** Owner manage: offerings + presence */
+/** Owner manage: profile + offerings + presence */
 const meServiceRouter = Router();
 meServiceRouter.use(authMiddlewareInstance.authenticate);
+meServiceRouter.patch(
+  "/profile",
+  businessProfileMediaUpload,
+  hydrateBusinessProfileBody,
+  validate({ body: PatchServiceProfileSchema }),
+  c.patchProfile,
+);
 meServiceRouter.get("/offerings", validate({ query: ServiceOfferingMineQuerySchema }), c.listMineOfferings);
 meServiceRouter.post(
   "/offerings",
@@ -132,14 +143,14 @@ meServiceRouter.delete(
   validate({ params: ServiceIdParamSchema }),
   c.removeAvailabilitySlot,
 );
-meServiceRouter.get("/outages", c.listOutages);
-meServiceRouter.post("/outages", validate({ body: CreateEquipmentOutageSchema }), c.declareOutage);
-meServiceRouter.post(
-  "/outages/:id/resolve",
-  validate({ params: ServiceIdParamSchema }),
-  c.resolveOutage,
-);
 meServiceRouter.get("/requests", validate({ query: ServiceRequestMineQuerySchema }), c.listMineRequests);
+meServiceRouter.get("/trust", c.getTrustSummary);
+meServiceRouter.post(
+  "/specialty-verification",
+  serviceTrustUpload,
+  validate({ body: CreateSpecialtyTrustVerificationSchema }),
+  c.createSpecialtyVerification,
+);
 
 /** Farmer + provider jobs */
 const jobsRouter = Router();
@@ -179,14 +190,9 @@ jobsRouter.post(
   c.rejectQuote,
 );
 jobsRouter.post(
-  "/:id/propose-reschedule",
-  validate({ params: ServiceIdParamSchema, body: RescheduleWindowSchema }),
-  c.proposeReschedule,
-);
-jobsRouter.post(
-  "/:id/confirm-reschedule",
-  validate({ params: ServiceIdParamSchema, body: ConfirmRescheduleSchema }),
-  c.confirmReschedule,
+  "/:id/repost",
+  validate({ params: ServiceIdParamSchema }),
+  c.repostRequest,
 );
 
 /** Admin */
@@ -195,6 +201,11 @@ adminServiceRouter.get(
   "/requests",
   validate({ query: AdminServiceRequestQuerySchema }),
   c.adminListRequests,
+);
+adminServiceRouter.get(
+  "/requests/:id",
+  validate({ params: ServiceIdParamSchema }),
+  c.adminGetRequest,
 );
 adminServiceRouter.post(
   "/requests/:id/review",

@@ -659,6 +659,20 @@
       "when": 1788695000000,
       "tag": "0094_national_id_uniqueness",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "5",
+      "when": 1788696000000,
+      "tag": "0095_service_trust_verifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "5",
+      "when": 1788697000000,
+      "tag": "0096_service_request_admin_gate",
+      "breakpoints": true
     }
   ]
 }

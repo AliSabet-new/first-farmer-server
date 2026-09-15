@@ -42,4 +42,5 @@ export { serviceReviewServiceInstance } from "@modules/service-providers/service
 export { serviceCalendarServiceInstance } from "@modules/service-providers/service-calendar.service";
 export { serviceDirectoryServiceInstance } from "@modules/service-providers/service-directory.service";
 export { serviceApplicationServiceInstance } from "@modules/service-providers/service-application.service";
+export { serviceTrustServiceInstance } from "@modules/service-providers/service-trust.service";
 export { SERVICE_CATEGORY_REGISTRY, getServiceCategoryConfig } from "@/config/schema/service-category.registry";

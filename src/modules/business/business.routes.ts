@@ -62,7 +62,6 @@ meRouter.use("/equipment/listings", createOwnerListingRoutes("EQUIPMENT"));
 meRouter.use("/product/requests", createOwnerInboxRoutes("PRODUCT"));
 meRouter.use("/inputs/requests", createOwnerInboxRoutes("INPUTS"));
 meRouter.use("/equipment/requests", createOwnerInboxRoutes("EQUIPMENT"));
-meRouter.use("/service", meServiceRoutes);
 meRouter.use(authMiddlewareInstance.authenticate);
 meRouter.post(
   "/product/collateral/lock",
@@ -92,6 +91,7 @@ meRouter.patch(
   validate({ body: PatchBusinessChildSchema }),
   businessControllerInstance.patchEquipmentChild,
 );
+/** Must be registered before mounting meServiceRoutes under /service. */
 meRouter.patch(
   "/service",
   businessProfileMediaUpload,
@@ -99,6 +99,8 @@ meRouter.patch(
   validate({ body: PatchServiceProfileSchema }),
   businessControllerInstance.patchServiceChild,
 );
+/** Legacy alias: /me/business/service/* → same owner manage routes as /me/service/* */
+meRouter.use("/service", meServiceRoutes);
 meRouter.get(
   "/:id/trust",
   validate({ params: BusinessTrustParamSchema, query: BusinessTrustQuerySchema }),

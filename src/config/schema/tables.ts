@@ -2598,6 +2598,44 @@ export const serviceProfiles = mysqlTable(
   ],
 );
 
+export const serviceTrustVerifications = mysqlTable(
+  "service_trust_verifications",
+  {
+    id: bigPk(),
+    serviceProfileId: bigint("service_profile_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => serviceProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    status: mysqlEnum("status", SUPPLIER_TRUST_VERIFICATION_STATUSES).notNull().default("PENDING"),
+    kind: mysqlEnum("kind", SUPPLIER_TRUST_VERIFICATION_KINDS).notNull().default("SPECIALTY"),
+    targetLevel: tinyint("target_level", { unsigned: true }).notNull().default(2),
+    nationalId: varchar("national_id", { length: 10 }),
+    payload: json("payload").$type<Record<string, unknown> | null>(),
+    documents: json("documents")
+      .$type<Array<{ path: string; originalName?: string; mimeType?: string; size?: number; kind?: string }>>()
+      .notNull()
+      .default([]),
+    videoPath: varchar("video_path", { length: 512 }),
+    rejectReason: text("reject_reason"),
+    reviewedBy: bigint("reviewed_by", { mode: "number", unsigned: true }).references(() => users.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    reviewedAt: timestamp("reviewed_at", { fsp: 3, mode: "date" }),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [
+    index("ix_srv_trv_service_profile").on(t.serviceProfileId),
+    index("ix_srv_trv_user_status").on(t.userId, t.status),
+    index("ix_srv_trv_status_created").on(t.status, t.createdAt),
+    index("ix_srv_trv_kind_status").on(t.kind, t.status),
+    index("ix_srv_trv_national_id").on(t.nationalId),
+  ],
+);
+
 /** Apply / review queue (separate from business_applications). Map + address required; city optional. */
 export const serviceApplications = mysqlTable(
   "service_applications",
@@ -2827,8 +2865,8 @@ export const serviceRequests = mysqlTable(
     preferredPricingBasis: mysqlEnum("preferred_pricing_basis", SERVICE_PRICING_BASES),
     budgetAmount: decimal("budget_amount", { precision: 18, scale: 2 }),
     specialtyJson: json("specialty_json").$type<Record<string, unknown>>().notNull().default({}),
-    status: mysqlEnum("status", SERVICE_REQUEST_STATUSES).notNull().default("OPEN"),
-    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("APPROVED"),
+    status: mysqlEnum("status", SERVICE_REQUEST_STATUSES).notNull().default("PENDING_ADMIN"),
+    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
     acceptedQuoteId: bigint("accepted_quote_id", { mode: "number", unsigned: true }),
     /** Winner profile after accept — denormalized for provider «سفارش‌ها» inbox. */
     acceptedServiceProfileId: bigint("accepted_service_profile_id", { mode: "number", unsigned: true }).references(

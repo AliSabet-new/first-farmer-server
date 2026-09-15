@@ -148,8 +148,8 @@ export const SERVICE_CANCEL_REASON_MIN_LENGTH = 10;
 /**
  * When cancel is allowed:
  * - OPEN / QUOTED: requester, or targeted provider (decline) — reason optional
- * - ACCEPTED / DELAYED: requester or accepted provider (before start) — reason required
- * Too late: IN_PROGRESS and all terminal statuses
+ * - ACCEPTED / DELAYED: requester or accepted provider — only before «شروع کار» — reason required
+ * Too late: IN_PROGRESS (after start) and all terminal statuses
  */
 export function resolveServiceRequestCancel(
   status: string,
@@ -187,6 +187,48 @@ export function resolveServiceRequestCancel(
     };
   }
   return { allowed: false, reason: "این درخواست قابل لغو نیست.", requiresReason: false };
+}
+
+/** How long an approved open/direct service request stays visible for bids. */
+export const SERVICE_REQUEST_SHOW_HOURS = 72;
+
+export function resolveServiceRequestShowDeadline(now = new Date()): Date {
+  return new Date(now.getTime() + SERVICE_REQUEST_SHOW_HOURS * 60 * 60 * 1000);
+}
+
+export function resolveServiceRequestEndsAt(request: {
+  expiresAt?: Date | string | null;
+  deadlineAt?: Date | string | null;
+}): Date | null {
+  const raw = request.expiresAt ?? request.deadlineAt ?? null;
+  if (!raw) return null;
+  const date = raw instanceof Date ? raw : new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function isServiceRequestPastDeadline(
+  request: {
+    status?: string | null;
+    expiresAt?: Date | string | null;
+    deadlineAt?: Date | string | null;
+  },
+  now = new Date(),
+): boolean {
+  if (!["OPEN", "QUOTED"].includes(String(request.status ?? ""))) return false;
+  const ends = resolveServiceRequestEndsAt(request);
+  return ends != null && ends.getTime() <= now.getTime();
+}
+
+export function canRepostServiceRequest(request: {
+  status: string;
+  quoteCount?: number | null;
+  expiresAt?: Date | string | null;
+  deadlineAt?: Date | string | null;
+}): boolean {
+  const quotes = Number(request.quoteCount ?? 0);
+  if (quotes > 0) return false;
+  if (request.status === "EXPIRED") return true;
+  return isServiceRequestPastDeadline(request);
 }
 
 export function normalizeServiceCancelReason(

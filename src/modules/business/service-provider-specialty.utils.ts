@@ -24,8 +24,8 @@ export function buildServiceProviderSpecialtyForm(categoriesRaw: unknown) {
       {
         id: "provider",
         kind: "shared" as const,
-        title: "اطلاعات خدمات‌دهنده",
-        description: "تخصص، مجوزها و پوشش خدمات خود را تکمیل کنید.",
+        title: "اطلاعات خدمات",
+        description: "خلاصه خدمات و تجهیزات — بقیه از پروفایل عضویت شما خوانده می‌شود.",
         fields: [
           {
             key: "about",
@@ -36,32 +36,19 @@ export function buildServiceProviderSpecialtyForm(categoriesRaw: unknown) {
             helperText: "نوع کارهایی که انجام می‌دهید (مثلاً سم‌پاشی هوایی، برداشت با کمباین).",
           },
           {
-            key: "licensesNotes",
-            label: "مجوزها و گواهی‌ها",
-            type: "textarea" as const,
-            required: false,
-            maxLength: 2000,
-          },
-          {
-            key: "insuranceNotes",
-            label: "بیمه مسئولیت / ماشین",
-            type: "textarea" as const,
-            required: false,
-            maxLength: 2000,
-          },
-          {
             key: "equipmentNotes",
-            label: "توضیح ناوگان / تجهیزات عملیاتی",
+            label: "ناوگان / تجهیزات",
             type: "textarea" as const,
             required: false,
             maxLength: 2000,
-            helperText: "مثلاً مدل پهپاد، عرض هد کمباین — این فروش کالا نیست، ظرفیت عملیاتی است.",
+            helperText: "مثلاً مدل پهپاد، عرض هد کمباین — ظرفیت عملیاتی، نه فروش کالا.",
           },
           {
-            key: "interestTags",
-            label: "برچسب‌ها",
-            type: "tags" as const,
+            key: "licensesNotes",
+            label: "مجوزها",
+            type: "textarea" as const,
             required: false,
+            maxLength: 2000,
           },
         ],
       },
@@ -91,7 +78,7 @@ export function buildServiceProviderSpecialtyForm(categoriesRaw: unknown) {
     ],
     submit: {
       method: "POST",
-      pathHint: "/me/business/:id/specialty-verification?kind=SERVICE",
+      pathHint: "/me/service/specialty-verification",
       contentType: "multipart/form-data",
     },
   };

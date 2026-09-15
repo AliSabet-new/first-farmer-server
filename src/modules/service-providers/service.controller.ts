@@ -5,7 +5,9 @@ import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 import { serviceDirectoryServiceInstance } from "@modules/service-providers/service-directory.service";
 import { serviceOfferingServiceInstance } from "@modules/service-providers/service-offering.service";
 import { servicePresenceServiceInstance } from "@modules/service-providers/service-presence.service";
+import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
 import { serviceRequestServiceInstance } from "@modules/service-providers/service-request.service";
+import type { PatchServiceProfileSchemaType } from "@modules/business/business.dto";
 import type {
   AdminReviewServiceRequestSchemaType,
   AdminServiceRequestQuerySchemaType,
@@ -33,6 +35,8 @@ import type {
 import { serviceCalendarServiceInstance } from "@modules/service-providers/service-calendar.service";
 import { serviceReviewServiceInstance } from "@modules/service-providers/service-review.service";
 import type { CreateServiceProfileReviewSchemaType } from "@modules/service-providers/service-review.dto";
+import { serviceTrustServiceInstance } from "@modules/service-providers/service-trust.service";
+import type { CreateSpecialtyTrustVerificationSchemaType } from "@modules/service-providers/service-trust.dto";
 
 export class ServiceProvidersController {
   constructor(private readonly files: FileHelpers) {}
@@ -140,6 +144,13 @@ export class ServiceProvidersController {
   removeOffering = catchAsync(async (req, res) => {
     const data = await serviceOfferingServiceInstance.remove(req.userId!, Number(req.params.id));
     res.json(ApiResponse.success(data, "خدمت حذف شد"));
+  });
+
+  /* ─── Owner profile ────────────────────────────────────────────────────── */
+
+  patchProfile = catchAsync<PatchServiceProfileSchemaType>(async (req, res) => {
+    const data = await serviceProfileServiceInstance.patchMine(req.userId!, req.body);
+    res.json(ApiResponse.success(data));
   });
 
   /* ─── Presence ─────────────────────────────────────────────────────────── */
@@ -291,6 +302,11 @@ export class ServiceProvidersController {
     res.json(ApiResponse.success(data, "وضعیت کار به‌روز شد"));
   });
 
+  repostRequest = catchAsync(async (req, res) => {
+    const data = await serviceRequestServiceInstance.repost(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "درخواست دوباره برای ۷۲ ساعت منتشر شد"));
+  });
+
   /* ─── Admin ────────────────────────────────────────────────────────────── */
 
   adminListRequests = catchAsync(async (req, res) => {
@@ -299,9 +315,53 @@ export class ServiceProvidersController {
     res.json(ApiResponse.success(data));
   });
 
+  adminGetRequest = catchAsync(async (req, res) => {
+    const data = await serviceRequestServiceInstance.adminGet(Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
   adminReviewRequest = catchAsync<AdminReviewServiceRequestSchemaType>(async (req, res) => {
     const data = await serviceRequestServiceInstance.adminReview(Number(req.params.id), req.body);
     res.json(ApiResponse.success(data));
+  });
+
+  /* ─── Trust / verification ─────────────────────────────────────────────── */
+
+  getTrustSummary = catchAsync(async (req, res) => {
+    const data = await serviceTrustServiceInstance.getMineSummary(req.userId!);
+    res.json(ApiResponse.success(data));
+  });
+
+  createSpecialtyVerification = catchAsync(async (req, res) => {
+    const docs = [
+      ...this.files.getFilesByField(req, "documents"),
+      ...this.files.getFilesByField(req, "specialtyDocuments"),
+    ];
+    const raw = req.body as Record<string, unknown>;
+    const documentKinds =
+      typeof raw.documentKinds === "string"
+        ? (JSON.parse(raw.documentKinds) as string[])
+        : ((raw.documentKinds as string[]) ?? undefined);
+
+    const data = await serviceTrustServiceInstance.createSpecialty(
+      req.userId!,
+      {
+        specialtyProfile:
+          typeof raw.specialtyProfile === "string"
+            ? (JSON.parse(raw.specialtyProfile) as Record<string, unknown>)
+            : ((raw.specialtyProfile as Record<string, unknown>) ?? undefined),
+        nationalId: String(raw.nationalId ?? ""),
+        fatherName: String(raw.fatherName ?? ""),
+        referralCode:
+          typeof raw.referralCode === "string" && raw.referralCode.trim()
+            ? raw.referralCode.trim()
+            : undefined,
+        documentKinds,
+        note: typeof raw.note === "string" ? raw.note : undefined,
+      } satisfies CreateSpecialtyTrustVerificationSchemaType,
+      docs,
+    );
+    res.status(201).json(ApiResponse.success(data, "درخواست تأیید مدارک ثبت شد"));
   });
 }
 
@@ -325,4 +385,19 @@ export const serviceRequestMediaUpload = uploadMiddleware.multiple(
     allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
   },
   { format: "webp", quality: 82, resize: IMAGE_SIZES.LARGE },
+);
+
+const imagePdfMime = ["image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"] as const;
+
+export const serviceTrustUpload = uploadMiddleware.fields(
+  [
+    { name: "documents", maxCount: 10 },
+    { name: "specialtyDocuments", maxCount: 10 },
+  ],
+  {
+    destination: "./public/uploads/service-trust",
+    maxFileSize: 12 * 1024 * 1024,
+    allowedExtensions: [...uploadMiddleware.getExtensionPreset("images"), ".pdf"],
+    allowedMimeTypes: [...imagePdfMime],
+  },
 );

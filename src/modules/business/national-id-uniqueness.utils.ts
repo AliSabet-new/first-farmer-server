@@ -1,14 +1,16 @@
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 
-import { serviceProfiles, supplierTrustVerifications } from "@/config";
+import { serviceProfiles, serviceTrustVerifications, supplierTrustVerifications } from "@/config";
 import { AppError, type DBService } from "@/core";
 
 const DUPLICATE_NATIONAL_ID_MESSAGE =
   "این کد ملی قبلاً برای تأمین‌کننده یا خدمات‌دهنده دیگری ثبت شده است.";
 
 type AssertNationalIdOpts = {
-  /** Current verification row when re-checking on admin approve. */
+  /** Current supplier verification row when re-checking on admin approve. */
   excludeVerificationId?: number;
+  /** Current service trust verification row when re-checking on admin approve. */
+  excludeServiceVerificationId?: number;
   /** Current service profile when updating identity. */
   excludeServiceProfileId?: number;
 };
@@ -63,6 +65,25 @@ export async function assertNationalIdAvailableForUser(
     .limit(1);
 
   if (otherVerification) {
+    throw new AppError(DUPLICATE_NATIONAL_ID_MESSAGE, 409);
+  }
+
+  const serviceVerificationWhere = and(
+    eq(serviceTrustVerifications.nationalId, code),
+    inArray(serviceTrustVerifications.status, ["PENDING", "APPROVED"]),
+    ne(serviceTrustVerifications.userId, userId),
+    opts.excludeServiceVerificationId != null
+      ? ne(serviceTrustVerifications.id, opts.excludeServiceVerificationId)
+      : undefined,
+  );
+
+  const [otherServiceVerification] = await db
+    .select({ id: serviceTrustVerifications.id })
+    .from(serviceTrustVerifications)
+    .where(serviceVerificationWhere)
+    .limit(1);
+
+  if (otherServiceVerification) {
     throw new AppError(DUPLICATE_NATIONAL_ID_MESSAGE, 409);
   }
 
