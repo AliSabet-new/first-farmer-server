@@ -147,7 +147,7 @@ export const SERVICE_CANCEL_REASON_MIN_LENGTH = 10;
 
 /**
  * When cancel is allowed:
- * - PENDING_ADMIN / DRAFT: requester only (withdraw before/during admin queue) — reason optional
+ * - PENDING_ADMIN: requester only (withdraw before admin review) — reason optional
  * - OPEN / QUOTED: requester, or targeted provider (decline) — reason optional
  * - ACCEPTED / DELAYED: requester or accepted provider — only before «شروع کار» — reason required
  * Too late: IN_PROGRESS (after start) and all terminal statuses
@@ -167,13 +167,13 @@ export function resolveServiceRequestCancel(
   if (["COMPLETED", "CANCELLED", "EXPIRED"].includes(status)) {
     return { allowed: false, reason: "این درخواست قابل لغو نیست.", requiresReason: false };
   }
-  if (["PENDING_ADMIN", "DRAFT"].includes(status)) {
+  if (status === "PENDING_ADMIN") {
     if (party.isRequester) {
       return { allowed: true, reason: null, requiresReason: false };
     }
     return {
       allowed: false,
-      reason: "فقط درخواست‌کننده می‌تواند این درخواست را لغو کند.",
+      reason: "فقط درخواست‌کننده می‌تواند درخواست در انتظار تأیید ادمین را لغو کند.",
       requiresReason: false,
     };
   }
@@ -233,9 +233,12 @@ export function isServiceRequestPastDeadline(
 export function canRepostServiceRequest(request: {
   status: string;
   quoteCount?: number | null;
+  /** When true, at least one quote row exists (any status) — blocks «ثبت مجدد». */
+  hasAnyQuote?: boolean;
   expiresAt?: Date | string | null;
   deadlineAt?: Date | string | null;
 }): boolean {
+  if (request.hasAnyQuote === true) return false;
   const quotes = Number(request.quoteCount ?? 0);
   if (quotes > 0) return false;
   if (request.status === "EXPIRED") return true;

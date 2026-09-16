@@ -1,6 +1,7 @@
-import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 
 import {
+  db,
   serviceProfiles,
   serviceAvailabilitySlots,
   serviceEquipmentOutages,
@@ -24,6 +25,9 @@ import type {
   ListAvailabilitySlotsQuerySchemaType,
   UpdateAvailabilitySlotSchemaType,
 } from "@modules/service-providers/service.dto";
+
+/** Drizzle db or transaction client — used so accept can lock profile + book atomically. */
+type CalendarExecutor = typeof db;
 
 type SlotRow = typeof serviceAvailabilitySlots.$inferSelect;
 type OutageRow = typeof serviceEquipmentOutages.$inferSelect;
@@ -307,6 +311,7 @@ export class ServiceCalendarService {
     to: Date,
     excludeSlotId: number | null = null,
     statuses: readonly string[] = ["BOOKED", "BLOCKED"],
+    exec: CalendarExecutor = this.db.instance,
   ) {
     this.assertRange(from, to);
     const conflict = await this.findBusyOverlap(
@@ -315,8 +320,9 @@ export class ServiceCalendarService {
       to,
       excludeSlotId,
       statuses,
+      exec,
     );
-      if (conflict) {
+    if (conflict) {
       throw new AppError(
         statuses.includes("BOOKED")
           ? "این نوبت با کار پذیرفته‌شده یا بازه مسدود هم‌پوشانی دارد. نوبت دیگری در همان روز (مثلاً بعدازظهر) ممکن است آزاد باشد."
@@ -348,90 +354,116 @@ export class ServiceCalendarService {
    * Phase 3 extension: paid reserve / بیعانه — introduce unpaid HOLD with TTL,
    * then convert to BOOKED after wallet payment (mirror SupplyContractService).
    */
-  async bookHeldSlotForAccept(input: {
-    serviceProfileId: number;
-    quoteId: number;
-    requestId: number;
-    from: Date | null;
-    to: Date | null;
-    availabilitySlotId: number | null;
-  }): Promise<number | null> {
+  async bookHeldSlotForAccept(
+    input: {
+      serviceProfileId: number;
+      quoteId: number;
+      requestId: number;
+      from: Date | null;
+      to: Date | null;
+      availabilitySlotId: number | null;
+    },
+    exec?: CalendarExecutor,
+  ): Promise<number | null> {
     if (input.from == null || input.to == null) {
       return null;
     }
 
-    let slotId = input.availabilitySlotId;
-    if (slotId != null) {
-      const [held] = await this.db.instance
-        .select()
-        .from(serviceAvailabilitySlots)
-        .where(
-          and(
-            eq(serviceAvailabilitySlots.id, slotId),
-            eq(serviceAvailabilitySlots.serviceProfileId, input.serviceProfileId),
-            eq(serviceAvailabilitySlots.status, "HELD"),
-            eq(serviceAvailabilitySlots.heldByQuoteId, input.quoteId),
-            isNull(serviceAvailabilitySlots.deletedAt),
-          ),
-        )
-        .limit(1);
-      if (!held) slotId = null;
-    }
+    const run = async (dbExec: CalendarExecutor) => {
+      let slotId = input.availabilitySlotId;
+      if (slotId != null) {
+        const [held] = await dbExec
+          .select()
+          .from(serviceAvailabilitySlots)
+          .where(
+            and(
+              eq(serviceAvailabilitySlots.id, slotId),
+              eq(serviceAvailabilitySlots.serviceProfileId, input.serviceProfileId),
+              eq(serviceAvailabilitySlots.status, "HELD"),
+              eq(serviceAvailabilitySlots.heldByQuoteId, input.quoteId),
+              isNull(serviceAvailabilitySlots.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (!held) slotId = null;
+      }
 
-    if (slotId == null) {
-      // Accept creates the real calendar reservation (request/bid were suggestions only).
-      // Interval overlap only — other non-overlapping jobs the same day are allowed.
-      await this.assertWindowNotBusy(
+      if (slotId == null) {
+        // Accept creates the real calendar reservation (request/bid were suggestions only).
+        // Interval overlap only — other non-overlapping jobs the same day are allowed.
+        await this.assertWindowNotBusy(
+          input.serviceProfileId,
+          input.from!,
+          input.to!,
+          null,
+          ["HELD", "BOOKED", "BLOCKED"],
+          dbExec,
+        );
+        // Carve FREE/BLOCKED capacity around this exact job so other day-parts stay open.
+        await this.replaceEditableCapacity(
+          input.serviceProfileId,
+          input.from!,
+          input.to!,
+          null,
+          dbExec,
+        );
+        const [inserted] = await dbExec
+          .insert(serviceAvailabilitySlots)
+          .values({
+            serviceProfileId: input.serviceProfileId,
+            startsAt: input.from!,
+            endsAt: input.to!,
+            status: "BOOKED",
+            bookedByRequestId: input.requestId,
+            heldByQuoteId: input.quoteId,
+          })
+          .$returningId();
+        return inserted.id;
+      }
+
+      // Re-check no other busy overlap except this hold.
+      const conflict = await this.findBusyOverlap(
         input.serviceProfileId,
-        input.from,
-        input.to,
-        null,
-        ["HELD", "BOOKED", "BLOCKED"],
+        input.from!,
+        input.to!,
+        slotId,
+        BUSY_STATUSES,
+        dbExec,
       );
-      // Carve FREE/BLOCKED capacity around this exact job so other day-parts stay open.
+      if (conflict) {
+        throw new AppError("اسلات دیگر قبل از پذیرش اشغال شده است.", 409);
+      }
+
       await this.replaceEditableCapacity(
         input.serviceProfileId,
-        input.from,
-        input.to,
+        input.from!,
+        input.to!,
+        slotId,
+        dbExec,
       );
-      const [inserted] = await this.db.instance
-        .insert(serviceAvailabilitySlots)
-        .values({
-          serviceProfileId: input.serviceProfileId,
-          startsAt: input.from,
-          endsAt: input.to,
+
+      await dbExec
+        .update(serviceAvailabilitySlots)
+        .set({
           status: "BOOKED",
           bookedByRequestId: input.requestId,
-          heldByQuoteId: input.quoteId,
+          startsAt: input.from!,
+          endsAt: input.to!,
         })
-        .$returningId();
-      return inserted.id;
-    }
+        .where(eq(serviceAvailabilitySlots.id, slotId));
 
-    // Re-check no other busy overlap except this hold.
-    const conflict = await this.findBusyOverlap(input.serviceProfileId, input.from, input.to, slotId);
-    if (conflict) {
-      throw new AppError("اسلات دیگر قبل از پذیرش اشغال شده است.", 409);
-    }
+      return slotId;
+    };
 
-    await this.replaceEditableCapacity(
-      input.serviceProfileId,
-      input.from,
-      input.to,
-      slotId,
-    );
+    if (exec) return run(exec);
 
-    await this.db.instance
-      .update(serviceAvailabilitySlots)
-      .set({
-        status: "BOOKED",
-        bookedByRequestId: input.requestId,
-        startsAt: input.from,
-        endsAt: input.to,
-      })
-      .where(eq(serviceAvailabilitySlots.id, slotId));
-
-    return slotId;
+    // Standalone: serialize accepts on this provider's calendar via profile row lock.
+    return this.db.instance.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT id FROM service_profiles WHERE id = ${input.serviceProfileId} FOR UPDATE`,
+      );
+      return run(tx as unknown as CalendarExecutor);
+    });
   }
 
   async releaseBookedForRequest(requestId: number) {
@@ -754,11 +786,12 @@ export class ServiceCalendarService {
     to: Date,
     excludeSlotId: number | null,
     statuses: readonly string[] = BUSY_STATUSES,
+    exec: CalendarExecutor = this.db.instance,
   ) {
     const statusFilters = statuses.map((s) =>
       eq(serviceAvailabilitySlots.status, s as SlotRow["status"]),
     );
-    const [row] = await this.db.instance
+    const [row] = await exec
       .select()
       .from(serviceAvailabilitySlots)
       .where(
@@ -819,8 +852,9 @@ export class ServiceCalendarService {
     from: Date,
     to: Date,
     excludeSlotId: number | null = null,
+    exec: CalendarExecutor = this.db.instance,
   ) {
-    const rows = await this.db.instance
+    const rows = await exec
       .select()
       .from(serviceAvailabilitySlots)
       .where(
@@ -867,7 +901,7 @@ export class ServiceCalendarService {
       return parts;
     });
 
-    await this.db.instance
+    await exec
       .update(serviceAvailabilitySlots)
       .set({ deletedAt: new Date() })
       .where(
@@ -878,7 +912,7 @@ export class ServiceCalendarService {
       );
 
     if (remnants.length > 0) {
-      await this.db.instance.insert(serviceAvailabilitySlots).values(remnants);
+      await exec.insert(serviceAvailabilitySlots).values(remnants);
     }
   }
 
@@ -1063,8 +1097,10 @@ export class ServiceCalendarService {
         jobLongitude:
           row.jobLongitude != null ? String(row.jobLongitude) : null,
         conversationPublicId: conversationMap.get(row.id) ?? null,
-        proposedRescheduleFrom: proposal?.from ?? null,
-        proposedRescheduleTo: proposal?.to ?? null,
+        proposedRescheduleFrom:
+          proposal?.from != null ? new Date(proposal.from).toISOString() : null,
+        proposedRescheduleTo:
+          proposal?.to != null ? new Date(proposal.to).toISOString() : null,
         delayNote: isLegacyIsoDelayNote(row.delayNote) ? null : row.delayNote,
       });
     }
