@@ -6,6 +6,7 @@ import { businessControllerInstance } from "@modules/business/business.controlle
 import {
   AdminApplicationListQuerySchema,
   AdminBusinessByPhoneQuerySchema,
+  AdminBusinessListQuerySchema,
   AdminProvisionBusinessSchema,
   AdminReviewApplicationSchema,
   AdminSuspendBusinessSchema,
@@ -46,6 +47,16 @@ router.post(
 export { router as adminBusinessApplicationRoutes };
 
 const businessAdminRouter = Router();
+businessAdminRouter.get(
+  "/",
+  validate({ query: AdminBusinessListQuerySchema }),
+  businessControllerInstance.adminListBusinesses,
+);
+businessAdminRouter.get(
+  "/:id",
+  validate({ params: AdminIntIdParamSchema }),
+  businessControllerInstance.adminGetBusiness,
+);
 businessAdminRouter.post(
   "/:id/suspend",
   validate({ params: AdminIntIdParamSchema, body: AdminSuspendBusinessSchema }),

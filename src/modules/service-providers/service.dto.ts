@@ -443,6 +443,31 @@ export const AdminReviewServiceRequestSchema = z.object({
 });
 export type AdminReviewServiceRequestSchemaType = z.infer<typeof AdminReviewServiceRequestSchema>;
 
+export const AdminServiceProfileQuerySchema = PaginationQuerySchema.extend({
+  search: z.string().trim().max(100).optional(),
+  status: z.enum(STATUSES).optional(),
+});
+export type AdminServiceProfileQuerySchemaType = z.infer<typeof AdminServiceProfileQuerySchema>;
+
+export const AdminServiceProfileStatusSchema = z
+  .object({
+    status: z.enum(STATUSES),
+    reason: z.string().trim().max(2000).optional().nullable(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.status === "INACTIVE") {
+      const reason = data.reason?.trim() ?? "";
+      if (reason.length < 10) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["reason"],
+          message: "دلیل غیرفعال‌سازی الزامی است (حداقل ۱۰ نویسه).",
+        });
+      }
+    }
+  });
+export type AdminServiceProfileStatusSchemaType = z.infer<typeof AdminServiceProfileStatusSchema>;
+
 export const QuoteIdParamSchema = z.object({
   id: z.coerce.number().int().positive(),
   quoteId: z.coerce.number().int().positive(),

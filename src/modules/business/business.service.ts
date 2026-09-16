@@ -5,6 +5,7 @@ import {
   businessApplications,
   businessProfiles,
   cities,
+  equipmentBusinessProfiles,
   inputsBusinessProfiles,
   productBusinessProfiles,
   users,
@@ -26,6 +27,7 @@ import {
 import type {
   AdminApplicationListQuerySchemaType,
   AdminBusinessByPhoneQuerySchemaType,
+  AdminBusinessListQuerySchemaType,
   AdminProvisionBusinessSchemaType,
   AdminReviewApplicationSchemaType,
   AdminSuspendBusinessSchemaType,
@@ -195,6 +197,7 @@ async function serializeBusinessShell(row: ParentRow, db: DbOrTx) {
     ownerUserId: row.ownerUserId,
     slug: row.slug,
     status: row.status,
+    statusReason: row.statusReason ?? null,
     contactPhone: row.contactPhone ?? null,
     whatsappPhone: row.whatsappPhone ?? null,
     websiteUrl: row.websiteUrl ?? null,
@@ -389,7 +392,16 @@ export class BusinessService {
 
   async patchMine(userId: number, data: PatchMyBusinessSchemaType) {
     const parent = await this.requireParentByOwner(userId);
-    if (parent.status === "SUSPENDED") throw new AppError("این کسب‌وکار مسدود است.", 403);
+    if (parent.status === "SUSPENDED") {
+      throw new AppError(
+        "این کسب‌وکار توسط مدیریت غیرفعال شده است. برای ویرایش با پشتیبانی تماس بگیرید.",
+        403,
+      );
+    }
+    // Owner may soft-pause (INACTIVE) but cannot unsuspend — only admin can set ACTIVE after SUSPENDED.
+    if (data.status === "ACTIVE" && parent.status !== "ACTIVE") {
+      throw new AppError("فعال‌سازی مجدد فقط توسط مدیریت امکان‌پذیر است.", 403);
+    }
 
     let cityId = parent.cityId;
     let provinceId = parent.provinceId;
@@ -422,7 +434,12 @@ export class BusinessService {
 
   async patchChild(userId: number, kind: BusinessKind, data: PatchBusinessChildSchemaType) {
     const parent = await this.requireParentByOwner(userId);
-    if (parent.status === "SUSPENDED") throw new AppError("این کسب‌وکار مسدود است.", 403);
+    if (parent.status === "SUSPENDED") {
+      throw new AppError(
+        "این کسب‌وکار توسط مدیریت غیرفعال شده است. برای ویرایش با پشتیبانی تماس بگیرید.",
+        403,
+      );
+    }
 
     const goodsKind = assertGoodsBusinessKind(kind);
     const child = await this.findGoodsChild(goodsKind, parent.id);
@@ -1030,19 +1047,211 @@ export class BusinessService {
       .limit(1);
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
-    await this.db.instance.update(businessProfiles).set({ status: data.status }).where(eq(businessProfiles.id, businessId));
+    const reason =
+      data.status === "SUSPENDED" ? (data.reason?.trim() || null) : null;
+
+    await this.db.instance
+      .update(businessProfiles)
+      .set({
+        status: data.status,
+        statusReason: reason,
+      })
+      .where(eq(businessProfiles.id, businessId));
 
     await this.writeAudit(adminUserId, "BUSINESS_SUSPEND", "BUSINESS", businessId, {
       status: data.status,
-      reason: data.reason ?? null,
+      reason,
     });
 
-    return this.db.instance
+    await notificationServiceInstance.createForUser(row.ownerUserId, {
+      type: "BUSINESS_APPLICATION",
+      title:
+        data.status === "SUSPENDED"
+          ? "پروفایل کسب‌وکار غیرفعال شد"
+          : "پروفایل کسب‌وکار دوباره فعال شد",
+      message:
+        data.status === "SUSPENDED"
+          ? reason ?? "پروفایل شما توسط مدیریت غیرفعال شد."
+          : "پروفایل شما دوباره در لیست عمومی نمایش داده می‌شود.",
+      actionUrl: "/profile/business",
+      metadata: { businessId, status: data.status, reason },
+    });
+
+    return this.adminGetBusiness(businessId);
+  }
+
+  async adminListBusinesses(query: AdminBusinessListQuerySchemaType) {
+    const { page, limit, search, status } = query;
+    const needle = search?.trim();
+    const where = and(
+      isNull(businessProfiles.deletedAt),
+      status ? eq(businessProfiles.status, status) : undefined,
+      needle
+        ? or(
+            like(productBusinessProfiles.name, `%${needle}%`),
+            like(inputsBusinessProfiles.name, `%${needle}%`),
+            like(equipmentBusinessProfiles.name, `%${needle}%`),
+            like(businessProfiles.slug, `%${needle}%`),
+            like(users.phone, `%${needle}%`),
+            like(businessProfiles.contactPhone, `%${needle}%`),
+          )
+        : undefined,
+    );
+
+    const [rows, [{ total }]] = await Promise.all([
+      this.db.instance
+        .select({
+          business: businessProfiles,
+          ownerPhone: users.phone,
+          ownerFirstName: users.firstName,
+          ownerLastName: users.lastName,
+          productName: productBusinessProfiles.name,
+          productStatus: productBusinessProfiles.status,
+          inputsName: inputsBusinessProfiles.name,
+          inputsStatus: inputsBusinessProfiles.status,
+          equipmentName: equipmentBusinessProfiles.name,
+          equipmentStatus: equipmentBusinessProfiles.status,
+        })
+        .from(businessProfiles)
+        .leftJoin(users, eq(users.id, businessProfiles.ownerUserId))
+        .leftJoin(
+          productBusinessProfiles,
+          eq(productBusinessProfiles.businessId, businessProfiles.id),
+        )
+        .leftJoin(
+          inputsBusinessProfiles,
+          eq(inputsBusinessProfiles.businessId, businessProfiles.id),
+        )
+        .leftJoin(
+          equipmentBusinessProfiles,
+          eq(equipmentBusinessProfiles.businessId, businessProfiles.id),
+        )
+        .where(where)
+        .orderBy(desc(businessProfiles.updatedAt))
+        .limit(limit)
+        .offset(page * limit),
+      this.db.instance
+        .select({ total: count() })
+        .from(businessProfiles)
+        .leftJoin(users, eq(users.id, businessProfiles.ownerUserId))
+        .leftJoin(
+          productBusinessProfiles,
+          eq(productBusinessProfiles.businessId, businessProfiles.id),
+        )
+        .leftJoin(
+          inputsBusinessProfiles,
+          eq(inputsBusinessProfiles.businessId, businessProfiles.id),
+        )
+        .leftJoin(
+          equipmentBusinessProfiles,
+          eq(equipmentBusinessProfiles.businessId, businessProfiles.id),
+        )
+        .where(where),
+    ]);
+
+    return {
+      data: rows.map((row) => {
+        const kinds = [
+          row.productStatus ? "PRODUCT" : null,
+          row.inputsStatus ? "INPUTS" : null,
+          row.equipmentStatus ? "EQUIPMENT" : null,
+        ].filter(Boolean);
+        const name =
+          row.productName ||
+          row.inputsName ||
+          row.equipmentName ||
+          row.business.slug;
+        return {
+          id: row.business.id,
+          slug: row.business.slug,
+          status: row.business.status,
+          name,
+          contactPhone: row.business.contactPhone,
+          trustLevel: row.business.trustLevel,
+          ownerUserId: row.business.ownerUserId,
+          ownerPhone: row.ownerPhone,
+          ownerName: [row.ownerFirstName, row.ownerLastName].filter(Boolean).join(" ") || null,
+          kinds,
+          publishedAt: row.business.publishedAt,
+          createdAt: row.business.createdAt,
+          updatedAt: row.business.updatedAt,
+        };
+      }),
+      pagination: buildPagePagination(page, limit, total),
+    };
+  }
+
+  async adminGetBusiness(businessId: number) {
+    const [row] = await this.db.instance
       .select()
       .from(businessProfiles)
-      .where(eq(businessProfiles.id, businessId))
-      .limit(1)
-      .then((r) => r[0]);
+      .where(and(eq(businessProfiles.id, businessId), isNull(businessProfiles.deletedAt)))
+      .limit(1);
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const [owner] = await this.db.instance
+      .select({
+        id: users.id,
+        phone: users.phone,
+        firstName: users.firstName,
+        lastName: users.lastName,
+      })
+      .from(users)
+      .where(eq(users.id, row.ownerUserId))
+      .limit(1);
+
+    const [product, inputs, equipment] = await Promise.all([
+      this.findGoodsChild("PRODUCT", businessId),
+      this.findGoodsChild("INPUTS", businessId),
+      this.findGoodsChild("EQUIPMENT", businessId),
+    ]);
+
+    const shell = await serializeBusinessShell(row, this.db.instance);
+    const name =
+      product?.name || inputs?.name || equipment?.name || row.slug;
+
+    return {
+      ...shell,
+      name,
+      ownerPhone: owner?.phone ?? null,
+      ownerName: [owner?.firstName, owner?.lastName].filter(Boolean).join(" ") || null,
+      product: product
+        ? {
+            name: product.name,
+            status: product.status,
+            logoPath: product.logoPath,
+            coverPath: product.coverPath,
+          }
+        : null,
+      inputs: inputs
+        ? {
+            name: inputs.name,
+            status: inputs.status,
+            logoPath: inputs.logoPath,
+            coverPath: inputs.coverPath,
+          }
+        : null,
+      equipment: equipment
+        ? {
+            name: equipment.name,
+            status: equipment.status,
+            logoPath: equipment.logoPath,
+            coverPath: equipment.coverPath,
+          }
+        : null,
+      media: {
+        logoUrl: toPublicUrl(
+          toStoredPublicPath(
+            product?.logoPath ?? inputs?.logoPath ?? equipment?.logoPath ?? null,
+          ),
+        ),
+        coverUrl: toPublicUrl(
+          toStoredPublicPath(
+            product?.coverPath ?? inputs?.coverPath ?? equipment?.coverPath ?? null,
+          ),
+        ),
+      },
+    };
   }
 
   async suspendByOwnerUserId(ownerUserId: number) {

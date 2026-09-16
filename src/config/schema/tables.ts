@@ -1562,6 +1562,8 @@ export const businessProfiles = mysqlTable(
     longitude: decimal("longitude", { precision: 10, scale: 7 }),
     address: varchar("address", { length: 500 }),
     status: mysqlEnum("status", BUSINESS_PROFILE_STATUSES).notNull().default("ACTIVE"),
+    /** Set by admin when suspending; cleared on reactivate. Shown to owner. */
+    statusReason: text("status_reason"),
     /** 1 = unverified, 2 = green (docs approved), 3 = gold (admin + score). */
     trustLevel: tinyint("trust_level", { unsigned: true }).notNull().default(1),
     /** Optional admin score used when promoting to gold. */
@@ -2558,6 +2560,8 @@ export const serviceProfiles = mysqlTable(
     instagramUrl: varchar("instagram_url", { length: 512 }),
     telegramUrl: varchar("telegram_url", { length: 512 }),
     status: mysqlEnum("status", SERVICE_PROFILE_STATUSES).notNull().default("ACTIVE"),
+    /** Set by admin when deactivating; cleared on reactivate. Shown to owner. */
+    statusReason: text("status_reason"),
     /** Lite trust only (no escrow). 1 = published · 2 = docs verified. */
     trustLevel: tinyint("trust_level", { unsigned: true }).notNull().default(1),
     /** Iranian national ID — unique across active profiles when set (same owner may reuse via trust flow). */

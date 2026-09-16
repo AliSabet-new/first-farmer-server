@@ -325,8 +325,27 @@ export const AdminBusinessByPhoneQuerySchema = z.object({
 });
 export type AdminBusinessByPhoneQuerySchemaType = z.infer<typeof AdminBusinessByPhoneQuerySchema>;
 
-export const AdminSuspendBusinessSchema = z.object({
-  status: z.enum(["SUSPENDED", "ACTIVE"]),
-  reason: z.string().trim().max(2000).optional(),
-});
+export const AdminSuspendBusinessSchema = z
+  .object({
+    status: z.enum(["SUSPENDED", "ACTIVE"]),
+    reason: z.string().trim().max(2000).optional().nullable(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.status === "SUSPENDED") {
+      const reason = data.reason?.trim() ?? "";
+      if (reason.length < 10) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["reason"],
+          message: "دلیل غیرفعال‌سازی الزامی است (حداقل ۱۰ نویسه).",
+        });
+      }
+    }
+  });
 export type AdminSuspendBusinessSchemaType = z.infer<typeof AdminSuspendBusinessSchema>;
+
+export const AdminBusinessListQuerySchema = PaginationQuerySchema.extend({
+  search: z.string().trim().max(100).optional(),
+  status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"] as const).optional(),
+});
+export type AdminBusinessListQuerySchemaType = z.infer<typeof AdminBusinessListQuerySchema>;

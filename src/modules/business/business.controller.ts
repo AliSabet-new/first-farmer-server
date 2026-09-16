@@ -17,6 +17,7 @@ import type { BusinessKind } from "@/config/schema/enums";
 import type {
   AdminApplicationListQuerySchemaType,
   AdminBusinessByPhoneQuerySchemaType,
+  AdminBusinessListQuerySchemaType,
   AdminProvisionBusinessSchemaType,
   AdminReviewApplicationSchemaType,
   AdminSuspendBusinessSchemaType,
@@ -268,6 +269,17 @@ export class BusinessController {
 
   adminSuspend = catchAsync<AdminSuspendBusinessSchemaType>(async (req, res) => {
     const data = await this.service.suspendBusiness(req.userId!, Number(req.params.id), req.body);
+    res.json(ApiResponse.success(data));
+  });
+
+  adminListBusinesses = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as AdminBusinessListQuerySchemaType;
+    const data = await this.service.adminListBusinesses(query);
+    res.json(ApiResponse.success(data));
+  });
+
+  adminGetBusiness = catchAsync(async (req, res) => {
+    const data = await this.service.adminGetBusiness(Number(req.params.id));
     res.json(ApiResponse.success(data));
   });
 }

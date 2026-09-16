@@ -1,9 +1,11 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, count, desc, eq, isNull, like, or } from "drizzle-orm";
 
-import { serviceProfiles } from "@/config";
+import { serviceProfiles, users } from "@/config";
 import { ErrorDefinitions, parseStringArray, patchPayload, toDecimalString } from "@/common";
+import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance } from "@modules/location";
+import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
 import type { ServiceCategory } from "@/config/schema/enums";
 import { toPublicMediaUrl } from "@modules/service-providers/service.utils";
@@ -168,6 +170,7 @@ export class ServiceProfileService {
       businessId: profile.id,
       slug: profile.slug,
       status: profile.status,
+      statusReason: profile.statusReason ?? null,
       trustLevel: profile.trustLevel,
       categories,
       categoryMeta: categories.map((id) => {
@@ -237,12 +240,15 @@ export class ServiceProfileService {
   async patchMine(ownerUserId: number, data: PatchServiceProfileMineInput) {
     const profile = await this.findByOwner(ownerUserId);
     if (!profile) throw new AppError(...ErrorDefinitions.Resource.NotFound);
-    if (profile.status === "INACTIVE" && data.status !== "ACTIVE") {
-      throw new AppError("پروفایل خدمات‌دهنده غیرفعال است.", 403);
+    if (profile.status !== "ACTIVE") {
+      throw new AppError(
+        "پروفایل خدمات‌دهنده توسط مدیریت غیرفعال شده است. برای ویرایش با پشتیبانی تماس بگیرید.",
+        403,
+      );
     }
 
     const payload: Record<string, unknown> = {};
-    if (data.status !== undefined) payload.status = data.status;
+    // Status is admin-only — owners cannot self-reactivate after admin deactivate.
     if (data.name !== undefined) payload.name = data.name.trim();
     if (data.description !== undefined) {
       const trimmed = data.description?.trim() ?? "";
@@ -322,6 +328,130 @@ export class ServiceProfileService {
     const updated = await this.findByOwner(ownerUserId);
     if (!updated) throw new AppError(...ErrorDefinitions.Resource.NotFound);
     return this.serializeMine(updated);
+  }
+
+  async adminList(query: {
+    page: number;
+    limit: number;
+    search?: string;
+    status?: "ACTIVE" | "INACTIVE";
+  }) {
+    const { page, limit, search, status } = query;
+    const needle = search?.trim();
+    const where = and(
+      isNull(serviceProfiles.deletedAt),
+      status ? eq(serviceProfiles.status, status) : undefined,
+      needle
+        ? or(
+            like(serviceProfiles.name, `%${needle}%`),
+            like(serviceProfiles.slug, `%${needle}%`),
+            like(serviceProfiles.contactPhone, `%${needle}%`),
+            like(users.phone, `%${needle}%`),
+          )
+        : undefined,
+    );
+
+    const [rows, [{ total }]] = await Promise.all([
+      this.db.instance
+        .select({
+          profile: serviceProfiles,
+          ownerPhone: users.phone,
+          ownerFirstName: users.firstName,
+          ownerLastName: users.lastName,
+        })
+        .from(serviceProfiles)
+        .leftJoin(users, eq(users.id, serviceProfiles.ownerUserId))
+        .where(where)
+        .orderBy(desc(serviceProfiles.updatedAt))
+        .limit(limit)
+        .offset(page * limit),
+      this.db.instance
+        .select({ total: count() })
+        .from(serviceProfiles)
+        .leftJoin(users, eq(users.id, serviceProfiles.ownerUserId))
+        .where(where),
+    ]);
+
+    return {
+      data: rows.map((row) => ({
+        id: row.profile.id,
+        slug: row.profile.slug,
+        name: row.profile.name,
+        status: row.profile.status,
+        trustLevel: row.profile.trustLevel,
+        categories: parseStringArray(row.profile.categories),
+        contactPhone: row.profile.contactPhone,
+        logoPath: toStoredPublicPath(row.profile.logoPath),
+        logoUrl: toPublicMediaUrl(toStoredPublicPath(row.profile.logoPath)),
+        ownerUserId: row.profile.ownerUserId,
+        ownerPhone: row.ownerPhone,
+        ownerName:
+          [row.ownerFirstName, row.ownerLastName].filter(Boolean).join(" ") || null,
+        createdAt: row.profile.createdAt,
+        updatedAt: row.profile.updatedAt,
+      })),
+      pagination: buildPagePagination(page, limit, total),
+    };
+  }
+
+  async adminGet(id: number) {
+    const profile = await this.findById(id);
+    if (!profile) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const [owner] = await this.db.instance
+      .select({
+        id: users.id,
+        phone: users.phone,
+        firstName: users.firstName,
+        lastName: users.lastName,
+      })
+      .from(users)
+      .where(eq(users.id, profile.ownerUserId))
+      .limit(1);
+
+    const publicProfile = await this.serializePublic(profile);
+    return {
+      ...publicProfile,
+      status: profile.status,
+      statusReason: profile.statusReason ?? null,
+      ownerUserId: profile.ownerUserId,
+      ownerPhone: owner?.phone ?? null,
+      ownerName: [owner?.firstName, owner?.lastName].filter(Boolean).join(" ") || null,
+      createdAt: profile.createdAt,
+      updatedAt: profile.updatedAt,
+    };
+  }
+
+  async adminSetStatus(
+    id: number,
+    status: "ACTIVE" | "INACTIVE",
+    reason?: string | null,
+  ) {
+    const profile = await this.findById(id);
+    if (!profile) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const statusReason = status === "INACTIVE" ? (reason?.trim() || null) : null;
+
+    await this.db.instance
+      .update(serviceProfiles)
+      .set({ status, statusReason })
+      .where(eq(serviceProfiles.id, id));
+
+    await notificationServiceInstance.createForUser(profile.ownerUserId, {
+      type: "BUSINESS_APPLICATION",
+      title:
+        status === "INACTIVE"
+          ? "پروفایل خدمات غیرفعال شد"
+          : "پروفایل خدمات دوباره فعال شد",
+      message:
+        status === "INACTIVE"
+          ? statusReason ?? "پروفایل شما توسط مدیریت غیرفعال شد."
+          : "پروفایل شما دوباره در لیست و نقشه عمومی نمایش داده می‌شود.",
+      actionUrl: "/profile/service",
+      metadata: { serviceProfileId: id, status, reason: statusReason },
+    });
+
+    return this.adminGet(id);
   }
 }
 

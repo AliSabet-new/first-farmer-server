@@ -24,6 +24,7 @@ import { adminInputsSupplyRoutes } from "@modules/inputs-supply/inputs-supply.ro
 import { adminEquipmentSupplyRoutes } from "@modules/equipment-supply/equipment-supply.routes";
 import { adminSupplierTrustRoutes } from "@modules/admin/supplier-trust";
 import { adminServiceTrustRoutes } from "@modules/admin/service-trust";
+import { adminServiceProfileRoutes } from "@modules/admin/service-profiles/admin-service-profile.routes";
 import { adminCrmRoutes } from "@modules/admin/crm";
 import { adminServiceRoutes, adminServiceApplicationRoutes } from "@modules/service-providers";
 
@@ -51,6 +52,7 @@ router.use("/promotion-style-badges", adminPromotionStyleBadgeRoutes);
 router.use("/business-applications", adminBusinessApplicationRoutes);
 router.use("/service-applications", adminServiceApplicationRoutes);
 router.use("/businesses", adminBusinessRoutes);
+router.use("/service-profiles", adminServiceProfileRoutes);
 router.use("/product-supply", adminProductSupplyRoutes);
 router.use("/inputs-supply", adminInputsSupplyRoutes);
 router.use("/equipment-supply", adminEquipmentSupplyRoutes);

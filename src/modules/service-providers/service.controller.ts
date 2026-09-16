@@ -10,6 +10,8 @@ import { serviceRequestServiceInstance } from "@modules/service-providers/servic
 import type { PatchServiceProfileSchemaType } from "@modules/business/business.dto";
 import type {
   AdminReviewServiceRequestSchemaType,
+  AdminServiceProfileQuerySchemaType,
+  AdminServiceProfileStatusSchemaType,
   AdminServiceRequestQuerySchemaType,
   ConfirmRescheduleSchemaType,
   CreateAvailabilitySlotSchemaType,
@@ -323,6 +325,31 @@ export class ServiceProvidersController {
   adminReviewRequest = catchAsync<AdminReviewServiceRequestSchemaType>(async (req, res) => {
     const data = await serviceRequestServiceInstance.adminReview(Number(req.params.id), req.body);
     res.json(ApiResponse.success(data));
+  });
+
+  adminListProfiles = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as AdminServiceProfileQuerySchemaType;
+    const data = await serviceProfileServiceInstance.adminList(query);
+    res.json(ApiResponse.success(data));
+  });
+
+  adminGetProfile = catchAsync(async (req, res) => {
+    const data = await serviceProfileServiceInstance.adminGet(Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  adminSetProfileStatus = catchAsync<AdminServiceProfileStatusSchemaType>(async (req, res) => {
+    const data = await serviceProfileServiceInstance.adminSetStatus(
+      Number(req.params.id),
+      req.body.status,
+      req.body.reason,
+    );
+    res.json(
+      ApiResponse.success(
+        data,
+        req.body.status === "ACTIVE" ? "پروفایل فعال شد" : "پروفایل غیرفعال شد",
+      ),
+    );
   });
 
   /* ─── Trust / verification ─────────────────────────────────────────────── */
