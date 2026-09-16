@@ -607,8 +607,12 @@ export class ServiceRequestService {
   }
 
   async acceptQuote(userId: number, requestId: number, quoteId: number) {
-    const request = await this.requireRequest(requestId);
+    let request = await this.requireRequest(requestId);
+    request = await this.hydrateExpiredIfNeeded(request);
     if (request.requesterUserId !== userId) throw new AppError(...ErrorDefinitions.Http.Forbidden);
+    if (request.status === "EXPIRED" || isServiceRequestPastDeadline(request)) {
+      throw new AppError("مهلت نمایش این درخواست تمام شده است.", 409);
+    }
     if (!["OPEN", "QUOTED"].includes(request.status)) {
       throw new AppError("این درخواست دیگر قابل پذیرش پیشنهاد نیست.", 409);
     }
@@ -639,23 +643,59 @@ export class ServiceRequestService {
         ),
       );
 
-    // Phase 1: soft schedule on provider calendar (برنامه‌ریزی‌شده — not paid رزرو).
-    // Phase 3 extension: gate on wallet بیعانه / accept-fee like SupplyContractService
-    // before calling bookHeldSlotForAccept (or a future reserveHold helper).
-    const bookedSlotId = await serviceCalendarServiceInstance.bookHeldSlotForAccept({
-      serviceProfileId: quote.serviceProfileId,
-      quoteId: quote.id,
-      requestId,
-      from: quote.proposedWindowFrom,
-      to: quote.proposedWindowTo,
-      availabilitySlotId: quote.availabilitySlotId,
-    });
+    // Phase 1: soft schedule. Claim under FOR UPDATE so concurrent accepts cannot both win.
+    let bookedSlotId: number | null = null;
+    let fromStatus = request.status;
 
     try {
       await this.db.instance.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT id FROM service_requests WHERE id = ${requestId} FOR UPDATE`,
+        );
+
+        const [locked] = await tx
+          .select()
+          .from(serviceRequests)
+          .where(eq(serviceRequests.id, requestId))
+          .limit(1);
+        if (!locked || !["OPEN", "QUOTED"].includes(locked.status)) {
+          throw new AppError("این درخواست دیگر قابل پذیرش پیشنهاد نیست.", 409);
+        }
+        if (isServiceRequestPastDeadline(locked)) {
+          throw new AppError("مهلت نمایش این درخواست تمام شده است.", 409);
+        }
+        fromStatus = locked.status;
+
+        const [lockedQuote] = await tx
+          .select()
+          .from(serviceQuotes)
+          .where(
+            and(
+              eq(serviceQuotes.id, quoteId),
+              eq(serviceQuotes.requestId, requestId),
+              eq(serviceQuotes.status, "PENDING"),
+              isNull(serviceQuotes.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (!lockedQuote) throw new AppError("پیشنهاد یافت نشد.", 404);
+
+        bookedSlotId = await serviceCalendarServiceInstance.bookHeldSlotForAccept({
+          serviceProfileId: lockedQuote.serviceProfileId,
+          quoteId: lockedQuote.id,
+          requestId,
+          from: lockedQuote.proposedWindowFrom,
+          to: lockedQuote.proposedWindowTo,
+          availabilitySlotId: lockedQuote.availabilitySlotId,
+        });
+
         await tx
           .update(serviceQuotes)
-          .set({ status: "ACCEPTED", acceptedAt: new Date(), availabilitySlotId: bookedSlotId })
+          .set({
+            status: "ACCEPTED",
+            acceptedAt: new Date(),
+            availabilitySlotId: bookedSlotId,
+          })
           .where(eq(serviceQuotes.id, quoteId));
         await tx
           .update(serviceQuotes)
@@ -671,26 +711,33 @@ export class ServiceRequestService {
           .update(serviceRequests)
           .set({
             status: "ACCEPTED",
-            acceptedQuoteId: quote.id,
-            acceptedServiceProfileId: quote.serviceProfileId,
-            targetServiceProfileId: quote.serviceProfileId,
-            targetOfferingId: quote.offeringId,
+            acceptedQuoteId: lockedQuote.id,
+            acceptedServiceProfileId: lockedQuote.serviceProfileId,
+            targetServiceProfileId: lockedQuote.serviceProfileId,
+            targetOfferingId: lockedQuote.offeringId,
             bookedSlotId,
             providerUnread: true,
           })
-          .where(eq(serviceRequests.id, requestId));
+          .where(
+            and(
+              eq(serviceRequests.id, requestId),
+              inArray(serviceRequests.status, ["OPEN", "QUOTED"]),
+            ),
+          );
         await tx.insert(serviceJobEvents).values({
           requestId,
           quoteId,
           actorUserId: userId,
-          fromStatus: request.status,
+          fromStatus,
           toStatus: "ACCEPTED",
           note: "Quote accepted",
           metadata: { bookedSlotId },
         });
       });
     } catch (error) {
-      await serviceCalendarServiceInstance.releaseBookedForRequest(requestId);
+      if (bookedSlotId != null) {
+        await serviceCalendarServiceInstance.releaseBookedForRequest(requestId);
+      }
       throw error;
     }
 
@@ -860,6 +907,10 @@ export class ServiceRequestService {
       stamp.cancelledAt = new Date();
       stamp.cancelReason = cancelReasonText;
       stamp.cancelledBy = cancelledBy;
+      // Withdraw from admin queue when farmer cancels before approval.
+      if (from === "PENDING_ADMIN" || from === "DRAFT") {
+        stamp.approvalStatus = "REJECTED";
+      }
     }
 
     await this.db.instance.update(serviceRequests).set(stamp).where(eq(serviceRequests.id, requestId));
@@ -871,11 +922,11 @@ export class ServiceRequestService {
       toStatus: to,
       note:
         to === "CANCELLED"
-          ? cancelReasonText
+          ? cancelReasonText ?? (from === "PENDING_ADMIN" ? "Withdrawn by requester before admin review" : null)
           : data.note?.trim() || null,
     });
 
-    if (to === "CANCELLED" && ["OPEN", "QUOTED"].includes(from)) {
+    if (to === "CANCELLED" && ["OPEN", "QUOTED", "PENDING_ADMIN"].includes(from)) {
       await this.releasePendingQuotesForRequest(requestId);
     }
 
@@ -1170,11 +1221,12 @@ export class ServiceRequestService {
       return;
     }
 
-    // Untargeted: notify a capped set of matching providers
+    // Untargeted: notify a capped set of matching verified providers
     const providers = await this.db.instance
       .select({
         serviceProfileId: serviceProfiles.id,
         ownerUserId: serviceProfiles.ownerUserId,
+        trustLevel: serviceProfiles.trustLevel,
         categories: serviceProfiles.categories,
         coverageProvinceIds: serviceProfiles.coverageProvinceIds,
         coverageNationwide: serviceProfiles.coverageNationwide,
@@ -1188,14 +1240,16 @@ export class ServiceRequestService {
       .where(and(eq(serviceProfiles.status, "ACTIVE"), isNull(serviceProfiles.deletedAt)))
       .limit(200);
 
-    const matched = providers.filter((p) =>
-      providerMatchesOpenRequest(buildServiceMatchProfile(p), {
-        category: request.category,
-        provinceId: request.provinceId,
-        cityId: request.cityId,
-        jobLatitude: parseGeoCoord(request.jobLatitude),
-        jobLongitude: parseGeoCoord(request.jobLongitude),
-      }),
+    const matched = providers.filter(
+      (p) =>
+        isServiceProviderVerified(p.trustLevel) &&
+        providerMatchesOpenRequest(buildServiceMatchProfile(p), {
+          category: request.category,
+          provinceId: request.provinceId,
+          cityId: request.cityId,
+          jobLatitude: parseGeoCoord(request.jobLatitude),
+          jobLongitude: parseGeoCoord(request.jobLongitude),
+        }),
     );
 
     await Promise.all(

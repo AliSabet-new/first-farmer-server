@@ -147,6 +147,7 @@ export const SERVICE_CANCEL_REASON_MIN_LENGTH = 10;
 
 /**
  * When cancel is allowed:
+ * - PENDING_ADMIN / DRAFT: requester only (withdraw before/during admin queue) — reason optional
  * - OPEN / QUOTED: requester, or targeted provider (decline) — reason optional
  * - ACCEPTED / DELAYED: requester or accepted provider — only before «شروع کار» — reason required
  * Too late: IN_PROGRESS (after start) and all terminal statuses
@@ -165,6 +166,16 @@ export function resolveServiceRequestCancel(
   }
   if (["COMPLETED", "CANCELLED", "EXPIRED"].includes(status)) {
     return { allowed: false, reason: "این درخواست قابل لغو نیست.", requiresReason: false };
+  }
+  if (["PENDING_ADMIN", "DRAFT"].includes(status)) {
+    if (party.isRequester) {
+      return { allowed: true, reason: null, requiresReason: false };
+    }
+    return {
+      allowed: false,
+      reason: "فقط درخواست‌کننده می‌تواند این درخواست را لغو کند.",
+      requiresReason: false,
+    };
   }
   if (["OPEN", "QUOTED"].includes(status)) {
     if (party.isRequester || party.isTargetedProvider) {
