@@ -41,6 +41,8 @@ SET `base_address` = `address`
 WHERE (`base_address` IS NULL OR `base_address` = '') AND `address` IS NOT NULL;
 --> statement-breakpoint
 
+-- Legacy drafts had latitude/longitude/address; fresh DBs never did.
+-- Migrate runner skips Unknown-column errors on these UPDATEs/DROPs.
 ALTER TABLE `service_offerings`
   DROP COLUMN `latitude`;
 --> statement-breakpoint

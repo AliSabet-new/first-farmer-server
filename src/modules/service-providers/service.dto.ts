@@ -178,7 +178,29 @@ export const CreateAvailabilitySlotSchema = z
   });
 export type CreateAvailabilitySlotSchemaType = z.infer<typeof CreateAvailabilitySlotSchema>;
 
-export const UpdateAvailabilitySlotSchema = CreateAvailabilitySlotSchema.partial();
+/** Zod v4 forbids `.partial()` on refined schemas — keep fields + refine separately. */
+const AvailabilitySlotUpdateFieldsSchema = z.object({
+  startsAt: z.coerce.date().optional(),
+  endsAt: z.coerce.date().optional(),
+  status: z.enum(["FREE", "BLOCKED", "BOOKED"] as const).optional(),
+  note: z.string().trim().max(500).optional().nullable().or(emptyToNull),
+});
+
+export const UpdateAvailabilitySlotSchema = AvailabilitySlotUpdateFieldsSchema.superRefine(
+  (data, ctx) => {
+    if (
+      data.startsAt != null &&
+      data.endsAt != null &&
+      data.endsAt.getTime() <= data.startsAt.getTime()
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endsAt"],
+        message: "پایان باید بعد از شروع باشد.",
+      });
+    }
+  },
+);
 export type UpdateAvailabilitySlotSchemaType = z.infer<typeof UpdateAvailabilitySlotSchema>;
 
 export const CreateEquipmentOutageSchema = z

@@ -1,9 +1,31 @@
 import { createHash } from "crypto";
-import { readdirSync, readFileSync } from "fs";
-import { join } from "path";
+import { existsSync, readdirSync, readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
 import mysql from "mysql2/promise";
 
 import { resolveDatabaseUrl } from "./database-url";
+
+function resolveMigrationsDir() {
+  // Prefer repo layout relative to this script (…/scripts → …/src/config).
+  const scriptDir = dirname(fileURLToPath(import.meta.url));
+  const fromScript = join(scriptDir, "..", "src", "config");
+  if (existsSync(join(fromScript, "meta", "_journal.json"))) {
+    return fromScript;
+  }
+  const fromCwd = join(process.cwd(), "src", "config");
+  if (existsSync(join(fromCwd, "meta", "_journal.json"))) {
+    return fromCwd;
+  }
+  throw new Error(
+    [
+      "Migration journal not found.",
+      `Looked for: ${join(fromScript, "meta", "_journal.json")}`,
+      `Also tried: ${join(fromCwd, "meta", "_journal.json")}`,
+      "Deploy/pull the API repo so `src/config/meta/_journal.json` and `src/config/*.sql` are on the server, then re-run `bun run db:migrate`.",
+    ].join("\n"),
+  );
+}
 
 function loadJournal(migrationsDir: string) {
   const journalPath = join(migrationsDir, "meta", "_journal.json");
@@ -40,16 +62,19 @@ function isAlreadyAppliedError(error: unknown): boolean {
   // ER_CANT_DROP_FIELD_OR_KEY(1091), ER_FK_DUP_NAME(1826), ER_DUP_ENTRY(1022),
   // ER_MULTIPLE_PRI_KEY(1068), ER_BLOB_CANT_HAVE_DEFAULT(1101) after a retry,
   // ER_CANT_CREATE_TABLE(1005) — MariaDB often uses this for duplicate FK names (errno 121).
+  // ER_BAD_FIELD_ERROR(1054) — legacy backfill UPDATE/DROP when source column never existed.
   const skippable = new Set([
     1005,
     1022,
     1050,
+    1054,
     1060,
     1061,
     1068,
     1091,
     1826,
     "ER_TABLE_EXISTS_ERROR",
+    "ER_BAD_FIELD_ERROR",
     "ER_DUP_FIELDNAME",
     "ER_DUP_KEYNAME",
     "ER_DUP_ENTRY",
@@ -65,6 +90,9 @@ function isAlreadyAppliedError(error: unknown): boolean {
     if (code === 1022 || code === "ER_DUP_ENTRY") {
       return /Duplicate key|already exists/i.test(msg);
     }
+    if (code === 1054 || code === "ER_BAD_FIELD_ERROR") {
+      return /Unknown column/i.test(msg);
+    }
     return true;
   }
 
@@ -76,6 +104,7 @@ function isAlreadyAppliedError(error: unknown): boolean {
     /Duplicate key on write or update/i.test(msg) ||
     /Can't DROP /i.test(msg) ||
     /check that column\/key exists/i.test(msg) ||
+    /Unknown column/i.test(msg) ||
     /errno:\s*121/i.test(msg)
   );
 }
@@ -99,7 +128,7 @@ function diskFullMessage() {
     "This is not a SQL syntax bug. InnoDB cannot copy/alter tables until the disk has free space.",
     "On the VPS run: df -h && df -i",
     "Then free space on the partition that holds the `meidan` datadir, for example:",
-    "  - delete old binary logs: mysql -e \"PURGE BINARY LOGS BEFORE NOW();\"",
+    '  - delete old binary logs: mysql -e "PURGE BINARY LOGS BEFORE NOW();"',
     "  - truncate MySQL tmp files / ibtmp1 after stopping MariaDB if it grew huge",
     "  - remove old backups, logs under /www/wwwroot and /www/server/data",
     "Then run bun db:migrate again.",
@@ -113,12 +142,7 @@ function parseEnumModify(statement: string) {
   return { table: match[1]!, column: match[2]!, values };
 }
 
-async function enumAlreadyMatches(
-  conn: mysql.Connection,
-  table: string,
-  column: string,
-  values: string[],
-) {
+async function enumAlreadyMatches(conn: mysql.Connection, table: string, column: string, values: string[]) {
   const [rows] = await conn.query(
     `SELECT COLUMN_TYPE FROM information_schema.COLUMNS
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
@@ -164,9 +188,10 @@ async function runStatement(conn: mysql.Connection, statement: string) {
 }
 
 async function main() {
-  const migrationsDir = join(process.cwd(), "src", "config");
+  const migrationsDir = resolveMigrationsDir();
   const url = resolveDatabaseUrl();
 
+  console.log(`Migrations: ${migrationsDir}`);
   console.log(`Connecting… (${url.replace(/:[^:@/]+@/, ":***@")})`);
   const conn = await mysql.createConnection(url);
 
