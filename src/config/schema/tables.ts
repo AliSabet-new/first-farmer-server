@@ -1283,6 +1283,8 @@ export const reports = mysqlTable(
     }),
     entityType: mysqlEnum("entity_type", REPORT_ENTITY_TYPES),
     entityId: bigint("entity_id", { mode: "number", unsigned: true }),
+    /** Optional discriminator for multi-stack entities (e.g. BUSINESS → PRODUCT|INPUTS|EQUIPMENT). */
+    entityKind: varchar("entity_kind", { length: 32 }),
     description: text("description"),
     status: mysqlEnum("status", REPORT_STATUSES).notNull().default("OPEN"),
     createdAt: createdAtCol(),

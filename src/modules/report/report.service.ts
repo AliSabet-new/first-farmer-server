@@ -56,6 +56,7 @@ export class ReportService {
           reporterUserId: userId,
           entityType: data.entityType,
           entityId: data.entityId,
+          entityKind: data.entityType === "BUSINESS" ? (data.entityKind ?? null) : null,
           description: data.description,
           status: "OPEN",
         })

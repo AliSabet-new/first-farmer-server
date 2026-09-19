@@ -5,6 +5,7 @@ export const REPORT_LIST_SELECT = {
   reporterUserId: reports.reporterUserId,
   entityType: reports.entityType,
   entityId: reports.entityId,
+  entityKind: reports.entityKind,
   description: reports.description,
   status: reports.status,
   createdAt: reports.createdAt,

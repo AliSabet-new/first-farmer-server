@@ -680,6 +680,20 @@
       "when": 1788698000000,
       "tag": "0097_profile_status_reason",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "5",
+      "when": 1788699000000,
+      "tag": "0098_report_service_entity_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "5",
+      "when": 1788700000000,
+      "tag": "0099_report_entity_kind",
+      "breakpoints": true
     }
   ]
 }

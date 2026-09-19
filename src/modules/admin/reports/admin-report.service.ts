@@ -6,6 +6,7 @@ import { DBService, dbServiceInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { REPORT_DETAIL_SELECT } from "@modules/report/report.constants";
+import { resolveAdminReportEntityContext } from "@modules/admin/reports/admin-report-entity.utils";
 
 import type {
   AdminReportListQueryType,
@@ -44,10 +45,23 @@ export class AdminReportService {
     ]);
 
     return {
-      data: data.map((row) => ({
-        ...row,
-        reporterName: [row.reporterFirstName, row.reporterLastName].filter(Boolean).join(" ") || null,
-      })),
+      data: await Promise.all(
+        data.map(async (row) => {
+          const context =
+            row.entityType && row.entityId != null
+              ? await resolveAdminReportEntityContext(this.db.instance, row.entityType, row.entityId, {
+                  preferredKind: row.entityKind,
+                })
+              : { entity: null, reportedPerson: null };
+
+          return {
+            ...row,
+            reporterName: [row.reporterFirstName, row.reporterLastName].filter(Boolean).join(" ") || null,
+            entityTitle: context.entity?.title ?? null,
+            entityMissing: context.entity?.missing ?? null,
+          };
+        }),
+      ),
       pagination: AdminUtils.buildPagination(page, limit, total),
     };
   }
@@ -67,9 +81,20 @@ export class AdminReportService {
 
     if (!row) throw createError(Errors.NotFound);
 
+    const context =
+      row.entityType && row.entityId != null
+        ? await resolveAdminReportEntityContext(this.db.instance, row.entityType, row.entityId, {
+            preferredKind: row.entityKind,
+          })
+        : { entity: null, reportedPerson: null };
+
     return {
       ...row,
       reporterName: [row.reporterFirstName, row.reporterLastName].filter(Boolean).join(" ") || null,
+      /** @deprecated Prefer reportedEntity */
+      entity: context.entity,
+      reportedEntity: context.entity,
+      reportedPerson: context.reportedPerson,
     };
   }
 
