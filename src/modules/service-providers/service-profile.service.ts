@@ -308,7 +308,11 @@ export class ServiceProfileService {
       if (!trimmed) throw new AppError("آدرس دقیق محل فعالیت الزامی است.", 400);
       payload.address = trimmed;
     }
-    if (data.logoPath !== undefined) payload.logoPath = toStoredPublicPath(data.logoPath);
+    if (data.logoPath !== undefined) {
+      const nextLogo = toStoredPublicPath(data.logoPath);
+      if (!nextLogo) throw new AppError("لوگو الزامی است.", 400);
+      payload.logoPath = nextLogo;
+    }
     if (data.coverPath !== undefined) payload.coverPath = toStoredPublicPath(data.coverPath);
     if (data.galleryPaths !== undefined) {
       payload.galleryPaths = data.galleryPaths

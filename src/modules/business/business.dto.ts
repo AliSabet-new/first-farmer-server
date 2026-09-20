@@ -68,7 +68,7 @@ export const BusinessApplicationIntroSchema = z.object({
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
   address: z.string().trim().max(500).optional().nullable(),
-  logoPath: z.string().trim().min(1).max(512).optional().nullable(),
+  logoPath: z.string().trim().min(1, "لوگو الزامی است").max(512),
   coverPath: z.string().trim().min(1).max(512).optional().nullable(),
   galleryPaths: z.array(z.string().trim().min(1).max(512)).max(12).default([]),
   videoPublicId: z.string().trim().uuid().optional(),
@@ -161,6 +161,14 @@ export const UpdateBusinessApplicationSchema = z.preprocess(
           code: "custom",
           path: ["latitude"],
           message: "عرض و طول جغرافیایی باید با هم ارسال شوند.",
+        });
+      }
+
+      if (data.logoPath !== undefined && (data.logoPath == null || !String(data.logoPath).trim())) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["logoPath"],
+          message: "لوگو الزامی است",
         });
       }
 

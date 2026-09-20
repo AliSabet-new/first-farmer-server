@@ -321,6 +321,9 @@ export class BusinessService {
 
     await this.assertCanApply(userId, existing.kind, existing.id);
     parseKindPayload(existing.kind, existing.kindPayload);
+    if (!toStoredPublicPath(existing.logoPath)) {
+      throw new AppError("لوگو الزامی است.", 400);
+    }
 
     await this.db.instance
       .update(businessApplications)
@@ -481,7 +484,9 @@ export class BusinessService {
       payload.address = data.address?.trim() || null;
     }
     if (data.logoPath !== undefined) {
-      payload.logoPath = toStoredPublicPath(data.logoPath);
+      const nextLogo = toStoredPublicPath(data.logoPath);
+      if (!nextLogo) throw new AppError("لوگو الزامی است.", 400);
+      payload.logoPath = nextLogo;
     }
     if (data.coverPath !== undefined) {
       payload.coverPath = toStoredPublicPath(data.coverPath);
@@ -727,6 +732,12 @@ export class BusinessService {
       kindPayload ?? existing.kindPayload,
     );
 
+    const nextLogoPath =
+      data.logoPath !== undefined ? toStoredPublicPath(data.logoPath) : undefined;
+    if (data.logoPath !== undefined && !nextLogoPath) {
+      throw new AppError("لوگو الزامی است.", 400);
+    }
+
     const payload = patchPayload({
       displayName: data.displayName,
       description: data.description,
@@ -740,7 +751,7 @@ export class BusinessService {
       latitude: data.latitude !== undefined ? toDecimalString(data.latitude) : undefined,
       longitude: data.longitude !== undefined ? toDecimalString(data.longitude) : undefined,
       address: data.address,
-      logoPath: data.logoPath !== undefined ? toStoredPublicPath(data.logoPath) : undefined,
+      logoPath: nextLogoPath,
       coverPath: data.coverPath !== undefined ? toStoredPublicPath(data.coverPath) : undefined,
       galleryPaths:
         data.galleryPaths !== undefined
@@ -985,7 +996,7 @@ export class BusinessService {
       latitude: data.latitude,
       longitude: data.longitude,
       address: data.address ?? null,
-      logoPath: data.logoPath ?? null,
+      logoPath: data.logoPath,
       coverPath: data.coverPath ?? null,
       galleryPaths: data.galleryPaths ?? [],
       videoPublicId: data.videoPublicId,
@@ -1281,6 +1292,10 @@ export class BusinessService {
         throw new AppError("درخواست خدمات‌دهنده دیگر از این مسیر تأیید نمی‌شود.", 400);
       }
 
+      if (!toStoredPublicPath(application.logoPath)) {
+        throw new AppError("لوگو الزامی است.", 400);
+      }
+
       const kindPayload = parseKindPayload(application.kind, application.kindPayload);
       let parent = await this.findParentByOwner(application.userId, tx);
 
@@ -1454,7 +1469,7 @@ export class BusinessService {
       latitude: toDecimalString(data.latitude) ?? null,
       longitude: toDecimalString(data.longitude) ?? null,
       address: data.address ?? null,
-      logoPath: data.logoPath ?? null,
+      logoPath: data.logoPath,
       coverPath: data.coverPath ?? null,
       galleryPaths: data.galleryPaths ?? [],
       videoPublicId: data.videoPublicId ?? null,

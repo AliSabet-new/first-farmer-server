@@ -257,6 +257,9 @@ export class ServiceApplicationService {
       address: existing.address,
       description: existing.description,
     });
+    if (!toStoredPublicPath(existing.logoPath)) {
+      throw new AppError("لوگو الزامی است.", 400);
+    }
 
     await this.db.instance
       .update(serviceApplications)
@@ -356,6 +359,12 @@ export class ServiceApplicationService {
       description: nextDescription,
     });
 
+    const nextLogoPath =
+      data.logoPath !== undefined ? toStoredPublicPath(data.logoPath) : undefined;
+    if (data.logoPath !== undefined && !nextLogoPath) {
+      throw new AppError("لوگو الزامی است.", 400);
+    }
+
     const payload = patchPayload({
       displayName: data.displayName,
       description: data.description,
@@ -369,7 +378,7 @@ export class ServiceApplicationService {
       latitude: data.latitude !== undefined ? String(data.latitude) : undefined,
       longitude: data.longitude !== undefined ? String(data.longitude) : undefined,
       address: data.address,
-      logoPath: data.logoPath !== undefined ? toStoredPublicPath(data.logoPath) : undefined,
+      logoPath: nextLogoPath,
       coverPath: data.coverPath !== undefined ? toStoredPublicPath(data.coverPath) : undefined,
       galleryPaths:
         data.galleryPaths !== undefined
@@ -591,6 +600,10 @@ export class ServiceApplicationService {
       .limit(1);
 
     if (!pendingApp) throw new AppError("این درخواست در انتظار بررسی نیست.", 409);
+
+    if (!toStoredPublicPath(pendingApp.logoPath)) {
+      throw new AppError("لوگو الزامی است.", 400);
+    }
 
     const pendingPayload = parseServicePayload(pendingApp.kindPayload);
     const pendingNationalId = extractNationalIdFromPayload(pendingPayload.specialtyPayload);
@@ -893,7 +906,7 @@ export class ServiceApplicationService {
       latitude,
       longitude,
       address: (data.address ?? "").trim(),
-      logoPath: data.logoPath ?? null,
+      logoPath: data.logoPath,
       coverPath: data.coverPath ?? null,
       galleryPaths: data.galleryPaths ?? [],
       videoPublicId: data.videoPublicId ?? null,
