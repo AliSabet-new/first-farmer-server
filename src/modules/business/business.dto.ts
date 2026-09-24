@@ -352,6 +352,27 @@ export const AdminSuspendBusinessSchema = z
   });
 export type AdminSuspendBusinessSchemaType = z.infer<typeof AdminSuspendBusinessSchema>;
 
+/** Remove a wrongly approved goods stack so the owner can re-apply / be reprovisioned under the correct kind. */
+export const AdminRevokeBusinessKindSchema = z.object({
+  kind: z.enum(["PRODUCT", "INPUTS", "EQUIPMENT"]),
+  reason: z
+    .string()
+    .trim()
+    .min(10, "دلیل لغو تأیید الزامی است (حداقل ۱۰ نویسه).")
+    .max(2000),
+});
+export type AdminRevokeBusinessKindSchemaType = z.infer<typeof AdminRevokeBusinessKindSchema>;
+
+/** Soft-delete a supplier business so the owner can re-apply from scratch. */
+export const AdminSoftDeleteBusinessSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(10, "دلیل حذف الزامی است (حداقل ۱۰ نویسه).")
+    .max(2000),
+});
+export type AdminSoftDeleteBusinessSchemaType = z.infer<typeof AdminSoftDeleteBusinessSchema>;
+
 export const AdminBusinessListQuerySchema = PaginationQuerySchema.extend({
   search: z.string().trim().max(100).optional(),
   status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"] as const).optional(),

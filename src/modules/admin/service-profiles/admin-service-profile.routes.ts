@@ -7,6 +7,7 @@ import { serviceProvidersControllerInstance } from "@modules/service-providers/s
 import {
   AdminServiceProfileQuerySchema,
   AdminServiceProfileStatusSchema,
+  AdminSoftDeleteServiceProfileSchema,
 } from "@modules/service-providers/service.dto";
 
 const router = Router();
@@ -18,6 +19,11 @@ router.post(
   "/:id/status",
   validate({ params: AdminIntIdParamSchema, body: AdminServiceProfileStatusSchema }),
   c.adminSetProfileStatus,
+);
+router.post(
+  "/:id/soft-delete",
+  validate({ params: AdminIntIdParamSchema, body: AdminSoftDeleteServiceProfileSchema }),
+  c.adminSoftDeleteProfile,
 );
 
 export { router as adminServiceProfileRoutes };

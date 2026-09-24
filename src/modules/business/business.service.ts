@@ -30,6 +30,8 @@ import type {
   AdminBusinessListQuerySchemaType,
   AdminProvisionBusinessSchemaType,
   AdminReviewApplicationSchemaType,
+  AdminRevokeBusinessKindSchemaType,
+  AdminSoftDeleteBusinessSchemaType,
   AdminSuspendBusinessSchemaType,
   BusinessMineQuerySchemaType,
   CreateBusinessApplicationSchemaType,
@@ -51,6 +53,7 @@ import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listi
 import {
   assertGoodsBusinessKind,
   childBusinessProfileTable,
+  supplierListingStack,
   supplierListingsTableName,
 } from "@modules/supply/supply-kind.utils";
 import { normalizeIranPhone } from "@/common/utils/phone";
@@ -1221,11 +1224,43 @@ export class BusinessService {
     const name =
       product?.name || inputs?.name || equipment?.name || row.slug;
 
+    const stacks = [
+      product
+        ? {
+            kind: "PRODUCT" as const,
+            name: product.name,
+            status: product.status,
+            logoPath: product.logoPath,
+            coverPath: product.coverPath,
+          }
+        : null,
+      inputs
+        ? {
+            kind: "INPUTS" as const,
+            name: inputs.name,
+            status: inputs.status,
+            logoPath: inputs.logoPath,
+            coverPath: inputs.coverPath,
+          }
+        : null,
+      equipment
+        ? {
+            kind: "EQUIPMENT" as const,
+            name: equipment.name,
+            status: equipment.status,
+            logoPath: equipment.logoPath,
+            coverPath: equipment.coverPath,
+          }
+        : null,
+    ].filter((stack): stack is NonNullable<typeof stack> => stack != null);
+
     return {
       ...shell,
       name,
       ownerPhone: owner?.phone ?? null,
       ownerName: [owner?.firstName, owner?.lastName].filter(Boolean).join(" ") || null,
+      kinds: stacks.map((stack) => stack.kind),
+      stacks,
       product: product
         ? {
             name: product.name,
@@ -1263,6 +1298,160 @@ export class BusinessService {
         ),
       },
     };
+  }
+
+  /**
+   * Undo a wrong goods-kind approval: remove the child stack, soft-delete its listings,
+   * reject linked APPROVED applications so the owner can re-apply / be reprovisioned correctly.
+   */
+  async revokeBusinessKind(
+    adminUserId: number,
+    businessId: number,
+    data: AdminRevokeBusinessKindSchemaType,
+  ) {
+    const goodsKind = assertGoodsBusinessKind(data.kind);
+    const reason = data.reason.trim();
+
+    const [parent] = await this.db.instance
+      .select()
+      .from(businessProfiles)
+      .where(and(eq(businessProfiles.id, businessId), isNull(businessProfiles.deletedAt)))
+      .limit(1);
+    if (!parent) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const child = await this.findGoodsChild(goodsKind, businessId);
+    if (!child) {
+      throw new AppError("این نوع فعالیت برای این کسب‌وکار ثبت نشده است.", 404);
+    }
+
+    const kindLabel =
+      goodsKind === "PRODUCT" ? "محصول" : goodsKind === "INPUTS" ? "نهاده" : "تجهیزات";
+
+    const result = await this.db.instance.transaction(async (tx) => {
+      const { listings } = supplierListingStack(goodsKind);
+      await tx
+        .update(listings)
+        .set({ status: "INACTIVE", deletedAt: new Date() })
+        .where(and(eq(listings.businessId, businessId), isNull(listings.deletedAt)));
+
+      const table = childBusinessProfileTable(goodsKind);
+      await tx.delete(table).where(eq(table.businessId, businessId));
+
+      const rejectedApps = await tx
+        .update(businessApplications)
+        .set({
+          status: "REJECTED",
+          rejectReason: reason,
+          reviewedBy: adminUserId,
+          reviewedAt: new Date(),
+          deletedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(businessApplications.userId, parent.ownerUserId),
+            eq(businessApplications.kind, goodsKind),
+            eq(businessApplications.businessId, businessId),
+            eq(businessApplications.status, "APPROVED"),
+            isNull(businessApplications.deletedAt),
+          ),
+        );
+
+      return { rejectedCount: mysqlAffectedRows(rejectedApps) };
+    });
+
+    await this.writeAudit(adminUserId, "BUSINESS_KIND_REVOKE", "BUSINESS", businessId, {
+      kind: goodsKind,
+      reason,
+      rejectedApplications: result.rejectedCount,
+    });
+
+    await notificationServiceInstance.createForUser(parent.ownerUserId, {
+      type: "BUSINESS_APPLICATION",
+      title: `تأیید ${kindLabel} لغو شد`,
+      message: reason,
+      actionUrl: "/profile/business",
+      metadata: { businessId, kind: goodsKind, action: "REVOKE_KIND", reason },
+    });
+
+    return this.adminGetBusiness(businessId);
+  }
+
+  /**
+   * Soft-delete the whole supplier business (all stacks). Owner can re-apply afterward.
+   * Prefer revokeBusinessKind when only one stack was approved by mistake.
+   */
+  async softDeleteBusiness(
+    adminUserId: number,
+    businessId: number,
+    data: AdminSoftDeleteBusinessSchemaType,
+  ) {
+    const reason = data.reason.trim();
+
+    const [parent] = await this.db.instance
+      .select()
+      .from(businessProfiles)
+      .where(and(eq(businessProfiles.id, businessId), isNull(businessProfiles.deletedAt)))
+      .limit(1);
+    if (!parent) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const goodsKinds = ["PRODUCT", "INPUTS", "EQUIPMENT"] as const;
+
+    await this.db.instance.transaction(async (tx) => {
+      for (const kind of goodsKinds) {
+        const { listings } = supplierListingStack(kind);
+        await tx
+          .update(listings)
+          .set({ status: "INACTIVE", deletedAt: new Date() })
+          .where(and(eq(listings.businessId, businessId), isNull(listings.deletedAt)));
+
+        const table = childBusinessProfileTable(kind);
+        await tx.delete(table).where(eq(table.businessId, businessId));
+      }
+
+      await tx
+        .update(businessApplications)
+        .set({
+          status: "REJECTED",
+          rejectReason: reason,
+          reviewedBy: adminUserId,
+          reviewedAt: new Date(),
+          deletedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(businessApplications.userId, parent.ownerUserId),
+            isNull(businessApplications.deletedAt),
+            or(
+              eq(businessApplications.businessId, businessId),
+              inArray(businessApplications.status, [...OPEN_APPLICATION_STATUSES]),
+            ),
+          ),
+        );
+
+      await tx
+        .update(businessProfiles)
+        .set({
+          status: "SUSPENDED",
+          statusReason: reason,
+          deletedAt: new Date(),
+        })
+        .where(eq(businessProfiles.id, businessId));
+    });
+
+    await this.writeAudit(adminUserId, "BUSINESS_SOFT_DELETE", "BUSINESS", businessId, {
+      reason,
+      ownerUserId: parent.ownerUserId,
+    });
+
+    await notificationServiceInstance.createForUser(parent.ownerUserId, {
+      type: "BUSINESS_APPLICATION",
+      title: "پروفایل تأمین‌کننده حذف شد",
+      message: `${reason}\n\nدر صورت تمایل می‌توانید دوباره درخواست عضویت ثبت کنید.`,
+      actionUrl: "/profile/business",
+      metadata: { businessId, action: "SOFT_DELETE", reason },
+    });
+
+    return { id: businessId, deleted: true as const };
   }
 
   async suspendByOwnerUserId(ownerUserId: number) {

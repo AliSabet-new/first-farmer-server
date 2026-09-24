@@ -1,6 +1,6 @@
-import { and, count, desc, eq, isNull, like, or } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, like, or } from "drizzle-orm";
 
-import { serviceProfiles, users } from "@/config";
+import { auditLogs, serviceApplications, serviceOfferings, serviceProfiles, users } from "@/config";
 import { ErrorDefinitions, parseStringArray, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -19,6 +19,7 @@ import {
   assertNationalIdAvailableForUser,
   extractNationalIdFromPayload,
 } from "@modules/business/national-id-uniqueness.utils";
+import type { AdminSoftDeleteServiceProfileSchemaType } from "@modules/service-providers/service.dto";
 
 export type ServiceProfileRow = typeof serviceProfiles.$inferSelect;
 
@@ -456,6 +457,70 @@ export class ServiceProfileService {
     });
 
     return this.adminGet(id);
+  }
+
+  /** Soft-delete service provider profile so the owner can re-apply from scratch. */
+  async adminSoftDelete(adminUserId: number, id: number, data: AdminSoftDeleteServiceProfileSchemaType) {
+    const reason = data.reason.trim();
+    const profile = await this.findById(id);
+    if (!profile) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    await this.db.instance.transaction(async (tx) => {
+      await tx
+        .update(serviceOfferings)
+        .set({ status: "INACTIVE", deletedAt: new Date() })
+        .where(
+          and(eq(serviceOfferings.serviceProfileId, id), isNull(serviceOfferings.deletedAt)),
+        );
+
+      await tx
+        .update(serviceApplications)
+        .set({
+          status: "REJECTED",
+          rejectReason: reason,
+          reviewedBy: adminUserId,
+          reviewedAt: new Date(),
+          deletedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(serviceApplications.userId, profile.ownerUserId),
+            isNull(serviceApplications.deletedAt),
+            or(
+              eq(serviceApplications.serviceProfileId, id),
+              inArray(serviceApplications.status, ["DRAFT", "PENDING", "CHANGES_REQUESTED"]),
+            ),
+          ),
+        );
+
+      await tx
+        .update(serviceProfiles)
+        .set({
+          status: "INACTIVE",
+          statusReason: reason,
+          deletedAt: new Date(),
+        })
+        .where(eq(serviceProfiles.id, id));
+
+      await tx.insert(auditLogs).values({
+        actorUserId: adminUserId,
+        action: "SERVICE_PROFILE_SOFT_DELETE",
+        category: "ADMIN",
+        entityType: "SERVICE_PROFILE",
+        entityId: id,
+        metadata: { reason, ownerUserId: profile.ownerUserId },
+      });
+    });
+
+    await notificationServiceInstance.createForUser(profile.ownerUserId, {
+      type: "SERVICE_APPLICATION",
+      title: "پروفایل خدمات‌دهنده حذف شد",
+      message: `${reason}\n\nدر صورت تمایل می‌توانید دوباره درخواست عضویت ثبت کنید.`,
+      actionUrl: "/profile/service",
+      metadata: { serviceProfileId: id, action: "SOFT_DELETE", reason },
+    });
+
+    return { id, deleted: true as const };
   }
 }
 

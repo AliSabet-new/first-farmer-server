@@ -104,6 +104,25 @@ export type CreateSupplierListingSchemaType =
   | CreateInputsListingSchemaType
   | CreateEquipmentListingSchemaType;
 
+const adminBusinessIdField = {
+  businessId: z.coerce.number().int().positive(),
+};
+
+/** Admin create: same listing fields as the supplier manager, plus target business. */
+export const AdminCreateProductListingSchema = CreateProductListingSchema.extend(adminBusinessIdField);
+export type AdminCreateProductListingSchemaType = z.infer<typeof AdminCreateProductListingSchema>;
+
+export const AdminCreateInputsListingSchema = CreateInputsListingSchema.extend(adminBusinessIdField);
+export type AdminCreateInputsListingSchemaType = z.infer<typeof AdminCreateInputsListingSchema>;
+
+export const AdminCreateEquipmentListingSchema = CreateEquipmentListingSchema.extend(adminBusinessIdField);
+export type AdminCreateEquipmentListingSchemaType = z.infer<typeof AdminCreateEquipmentListingSchema>;
+
+export type AdminCreateSupplierListingSchemaType =
+  | AdminCreateProductListingSchemaType
+  | AdminCreateInputsListingSchemaType
+  | AdminCreateEquipmentListingSchemaType;
+
 export const UpdateProductListingSchema = CreateProductListingSchema.partial().extend({
   keptMediaIds: keptMediaIdsField,
   status: z.enum(STATUSES).optional(),

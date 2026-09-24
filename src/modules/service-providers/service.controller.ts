@@ -12,6 +12,7 @@ import type {
   AdminReviewServiceRequestSchemaType,
   AdminServiceProfileQuerySchemaType,
   AdminServiceProfileStatusSchemaType,
+  AdminSoftDeleteServiceProfileSchemaType,
   AdminServiceRequestQuerySchemaType,
   ConfirmRescheduleSchemaType,
   CreateAvailabilitySlotSchemaType,
@@ -349,6 +350,17 @@ export class ServiceProvidersController {
         data,
         req.body.status === "ACTIVE" ? "پروفایل فعال شد" : "پروفایل غیرفعال شد",
       ),
+    );
+  });
+
+  adminSoftDeleteProfile = catchAsync<AdminSoftDeleteServiceProfileSchemaType>(async (req, res) => {
+    const data = await serviceProfileServiceInstance.adminSoftDelete(
+      req.userId!,
+      Number(req.params.id),
+      req.body,
+    );
+    res.json(
+      ApiResponse.success(data, "خدمات‌دهنده حذف شد؛ متقاضی می‌تواند دوباره درخواست بدهد"),
     );
   });
 

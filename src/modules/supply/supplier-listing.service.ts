@@ -427,6 +427,50 @@ export class SupplierListingService {
     return this.getMine(userId, kind, insertedId);
   }
 
+  /** Admin creates a supplier listing on behalf of a business (same fields as manager create). */
+  async adminCreate(
+    adminUserId: number,
+    kind: BusinessKind,
+    data: CreateSupplierListingSchemaType & { businessId: number },
+    mediaPaths: string[],
+  ) {
+    const businessId = data.businessId;
+    await businessServiceInstance.requireActiveChild(kind, businessId);
+    if (mediaPaths.length < 1) throw new AppError("حداقل یک تصویر الزامی است.", 400);
+
+    const commerce = commerceColumns(data);
+    const insertedId =
+      kind === "PRODUCT"
+        ? await this.insertProduct(businessId, data as CreateProductListingSchemaType, commerce)
+        : kind === "INPUTS"
+          ? await this.insertInputs(businessId, data as CreateInputsListingSchemaType, commerce)
+          : await this.insertEquipment(businessId, data as CreateEquipmentListingSchemaType, commerce);
+
+    await this.replaceMedia(kind, insertedId, mediaPaths);
+    await videoServiceInstance.linkToEntity(
+      this.db.instance,
+      adminUserId,
+      data.videoPublicId,
+      videoEntityType(kind),
+      insertedId,
+    );
+
+    return this.getForBusiness(businessId, kind, insertedId);
+  }
+
+  async getForBusiness(businessId: number, kind: BusinessKind, id: number) {
+    const { listings } = stack(kind);
+    const [row] = await this.db.instance
+      .select()
+      .from(listings)
+      .where(and(eq(listings.id, id), eq(listings.businessId, businessId), isNull(listings.deletedAt)))
+      .limit(1);
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    const packed = await this.packList(kind, [row]);
+    const video = await videoServiceInstance.getForEntity(videoEntityType(kind), id);
+    return { ...packed[0], video };
+  }
+
   async update(userId: number, kind: BusinessKind, id: number, data: UpdateSupplierListingSchemaType, mediaPaths?: string[]) {
     const existing = await this.requireOwnedListing(userId, kind, id);
     if (kind === "PRODUCT") {

@@ -19,6 +19,9 @@ import {
   type SupplyRequestController,
 } from "@modules/supply/supply-request.controller";
 import {
+  AdminCreateEquipmentListingSchema,
+  AdminCreateInputsListingSchema,
+  AdminCreateProductListingSchema,
   CreateEquipmentListingSchema,
   CreateInputsListingSchema,
   CreateProductListingSchema,
@@ -215,6 +218,19 @@ export function createAdminSupplyRoutes(kind: GoodsBusinessKind) {
   assertGoodsBusinessKind(kind);
   const router = Router();
   const controller = supplyController(kind);
+  const listings = listingController(kind);
+  const adminCreateSchema =
+    kind === "INPUTS"
+      ? AdminCreateInputsListingSchema
+      : kind === "EQUIPMENT"
+        ? AdminCreateEquipmentListingSchema
+        : AdminCreateProductListingSchema;
+  router.post(
+    "/listings",
+    supplierListingMediaUpload,
+    validate({ body: adminCreateSchema }),
+    listings.adminCreate,
+  );
   router.get("/requests", validate({ query: AdminSupplyRequestListQuerySchema }), controller.adminList);
   router.get("/requests/:id", validate({ params: SupplyIdParamSchema }), controller.adminGet);
   router.post(

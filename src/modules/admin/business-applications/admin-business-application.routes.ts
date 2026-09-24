@@ -9,6 +9,8 @@ import {
   AdminBusinessListQuerySchema,
   AdminProvisionBusinessSchema,
   AdminReviewApplicationSchema,
+  AdminRevokeBusinessKindSchema,
+  AdminSoftDeleteBusinessSchema,
   AdminSuspendBusinessSchema,
   BusinessApplicationIdParamSchema,
   UpdateBusinessApplicationSchema,
@@ -61,5 +63,15 @@ businessAdminRouter.post(
   "/:id/suspend",
   validate({ params: AdminIntIdParamSchema, body: AdminSuspendBusinessSchema }),
   businessControllerInstance.adminSuspend,
+);
+businessAdminRouter.post(
+  "/:id/revoke-kind",
+  validate({ params: AdminIntIdParamSchema, body: AdminRevokeBusinessKindSchema }),
+  businessControllerInstance.adminRevokeKind,
+);
+businessAdminRouter.post(
+  "/:id/soft-delete",
+  validate({ params: AdminIntIdParamSchema, body: AdminSoftDeleteBusinessSchema }),
+  businessControllerInstance.adminSoftDelete,
 );
 export { businessAdminRouter as adminBusinessRoutes };

@@ -5,6 +5,7 @@ import type { GoodsBusinessKind } from "@/config/schema/enums";
 
 import { supplierListingServiceInstance, SupplierListingService } from "@modules/supply/supplier-listing.service";
 import type {
+  AdminCreateSupplierListingSchemaType,
   CreateSupplierListingSchemaType,
   SupplierListingMineQuerySchemaType,
   UpdateSupplierListingSchemaType,
@@ -59,6 +60,18 @@ export class SupplierListingController {
         : this.kind === "EQUIPMENT"
           ? "تجهیزات ثبت شد"
           : "محصول ثبت شد";
+    res.status(201).json(ApiResponse.success(data, message));
+  });
+
+  adminCreate = catchAsync<AdminCreateSupplierListingSchemaType>(async (req, res) => {
+    const media = this.files.getFilesByField(req, "media").map((f) => f.path);
+    const data = await this.service.adminCreate(req.userId!, this.kind, req.body, media);
+    const message =
+      this.kind === "INPUTS"
+        ? "نهاده برای تأمین‌کننده ثبت شد"
+        : this.kind === "EQUIPMENT"
+          ? "تجهیزات برای تأمین‌کننده ثبت شد"
+          : "محصول برای تأمین‌کننده ثبت شد";
     res.status(201).json(ApiResponse.success(data, message));
   });
 

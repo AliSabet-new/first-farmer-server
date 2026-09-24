@@ -490,6 +490,18 @@ export const AdminServiceProfileStatusSchema = z
   });
 export type AdminServiceProfileStatusSchemaType = z.infer<typeof AdminServiceProfileStatusSchema>;
 
+/** Soft-delete a service provider profile so the owner can re-apply from scratch. */
+export const AdminSoftDeleteServiceProfileSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(10, "دلیل حذف الزامی است (حداقل ۱۰ نویسه).")
+    .max(2000),
+});
+export type AdminSoftDeleteServiceProfileSchemaType = z.infer<
+  typeof AdminSoftDeleteServiceProfileSchema
+>;
+
 export const QuoteIdParamSchema = z.object({
   id: z.coerce.number().int().positive(),
   quoteId: z.coerce.number().int().positive(),

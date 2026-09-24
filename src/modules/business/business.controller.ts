@@ -20,6 +20,8 @@ import type {
   AdminBusinessListQuerySchemaType,
   AdminProvisionBusinessSchemaType,
   AdminReviewApplicationSchemaType,
+  AdminRevokeBusinessKindSchemaType,
+  AdminSoftDeleteBusinessSchemaType,
   AdminSuspendBusinessSchemaType,
   BusinessMineQuerySchemaType,
   CreateBusinessApplicationSchemaType,
@@ -270,6 +272,16 @@ export class BusinessController {
   adminSuspend = catchAsync<AdminSuspendBusinessSchemaType>(async (req, res) => {
     const data = await this.service.suspendBusiness(req.userId!, Number(req.params.id), req.body);
     res.json(ApiResponse.success(data));
+  });
+
+  adminRevokeKind = catchAsync<AdminRevokeBusinessKindSchemaType>(async (req, res) => {
+    const data = await this.service.revokeBusinessKind(req.userId!, Number(req.params.id), req.body);
+    res.json(ApiResponse.success(data, "تأیید این نوع فعالیت لغو شد"));
+  });
+
+  adminSoftDelete = catchAsync<AdminSoftDeleteBusinessSchemaType>(async (req, res) => {
+    const data = await this.service.softDeleteBusiness(req.userId!, Number(req.params.id), req.body);
+    res.json(ApiResponse.success(data, "تأمین‌کننده حذف شد؛ متقاضی می‌تواند دوباره درخواست بدهد"));
   });
 
   adminListBusinesses = catchAsync(async (req, res) => {
