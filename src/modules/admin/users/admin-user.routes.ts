@@ -41,6 +41,11 @@ router.patch(
   validate({ params: AdminIntIdParamSchema, body: SetUserWalletLockBody }),
   adminUserController.setWalletLock,
 );
+router.post(
+  "/:id/support-otp",
+  validate({ params: AdminIntIdParamSchema }),
+  adminUserController.createSupportOtp,
+);
 router.delete("/:id", validate({ params: AdminIntIdParamSchema }), adminUserController.remove);
 
 export { router as adminUserRoutes };

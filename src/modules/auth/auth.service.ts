@@ -13,7 +13,6 @@ import {
   resolveOtpIntent,
   sanitizeOtpMeta,
   generateRandomCode,
-  formatOtpWaitMessage,
   type AnyErrorDefinition,
 } from "@/common";
 
@@ -77,9 +76,20 @@ export class AuthService {
 
         if (user) this.assertCanLogin(user);
 
-        const hasValidOtp = user?.otpCode != null && user?.otpExpiry != null && user.otpExpiry.getTime() > Date.now();
+        const validIntent = resolveOtpIntent(intent);
+        const safeMeta = sanitizeOtpMeta(meta);
+        const issueSession = () =>
+          this.jwtUtil.createOtpToken({
+            phone,
+            ...(validIntent && { intent: validIntent }),
+            ...(safeMeta && { meta: safeMeta }),
+          });
+
+        const hasValidOtp =
+          user?.otpCode != null && user?.otpExpiry != null && user.otpExpiry.getTime() > Date.now();
         if (hasValidOtp) {
-          throw new AppError(formatOtpWaitMessage(user.otpExpiry), 400);
+          // Reuse existing code (e.g. admin support OTP or user reopened verify). Do not resend SMS.
+          return issueSession();
         }
 
         const otpCode = generateRandomCode(6, "number");
@@ -114,14 +124,7 @@ export class AuthService {
 
         this.eventEmitter.emit("sms.otp", { phone, code: otpCode });
 
-        const validIntent = resolveOtpIntent(intent);
-        const safeMeta = sanitizeOtpMeta(meta);
-
-        return this.jwtUtil.createOtpToken({
-          phone,
-          ...(validIntent && { intent: validIntent }),
-          ...(safeMeta && { meta: safeMeta }),
-        });
+        return issueSession();
       });
     } catch (err) {
       if (err instanceof AppError) throw err;

@@ -71,6 +71,20 @@ export class AdminUserController {
     res.json(ApiResponse.success(data, message));
   });
 
+  createSupportOtp = catchAsync(async (req, res) => {
+    const data = await this.service.createSupportOtp(
+      req.userId!,
+      AdminUtils.parseId(req),
+      req.role,
+    );
+    res.status(201).json(
+      ApiResponse.success(
+        data,
+        "کد ورود پشتیبانی ساخته شد (پیامک ارسال نشد). با شماره کاربر وارد شوید و این کد را بزنید.",
+      ),
+    );
+  });
+
   private guardPrivilegedRole(actorRole: string | undefined, targetRole: string | undefined) {
     if (targetRole && PRIVILEGED_ROLES.includes(targetRole) && actorRole !== "SUPER_ADMIN") {
       throw createError(Errors.Forbidden);

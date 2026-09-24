@@ -1,12 +1,19 @@
 import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
 
-import { users, wallets } from "@/config";
-import { createError, Errors, patchPayload } from "@/common";
+import { auditLogs, users, wallets } from "@/config";
+import {
+  createError,
+  Errors,
+  generateRandomCode,
+  OTP_EXPIRY_MS,
+  patchPayload,
+} from "@/common";
 import { toLatinDigits } from "@/common/utils/phone";
-import { DBService, dbServiceInstance } from "@/core";
+import { AppError, DBService, dbServiceInstance, JwtUtil, jwtUtilInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
-import { DETAIL_COLUMNS, LIST_COLUMNS, SORT_MAP } from "@modules/admin/users/admin-user.constants";
+import { DETAIL_COLUMNS, LIST_COLUMNS, PRIVILEGED_ROLES, SORT_MAP } from "@modules/admin/users/admin-user.constants";
+import { assertUserCanAccess } from "@modules/user/user-access.utils";
 import { normalizeBanExpiryDate } from "@modules/user/user-ban.utils";
 import { walletServiceInstance } from "@modules/wallet/wallet.service";
 import { businessServiceInstance } from "@modules/business/business.service";
@@ -24,7 +31,10 @@ type CreateData = Omit<CreateUserBodyType, "clearAvatar">;
 type UpdateData = Omit<UpdateUserBodyType, "clearAvatar">;
 
 export class AdminUserService {
-  constructor(private readonly db: DBService) {}
+  constructor(
+    private readonly db: DBService,
+    private readonly jwtUtil: JwtUtil = jwtUtilInstance,
+  ) {}
 
   async find(query: FindUsersQueryType) {
     const { page, limit, sort, order } = query;
@@ -210,6 +220,81 @@ export class AdminUserService {
     );
     const user = await this.findOne(userId);
     return { wallet, user };
+  }
+
+  /**
+   * Generate a login OTP for support without sending SMS.
+   * Returns otpSession so admin can verify on /admin/support-login without the public OTP flow.
+   */
+  async createSupportOtp(adminUserId: number, targetUserId: number, actorRole?: string) {
+    const [target] = await this.db.instance
+      .select({
+        id: users.id,
+        phone: users.phone,
+        role: users.role,
+        status: users.status,
+        deletedAt: users.deletedAt,
+        isBanned: users.isBanned,
+        banReason: users.banReason,
+        banExpiry: users.banExpiry,
+        bannedAt: users.bannedAt,
+      })
+      .from(users)
+      .where(and(eq(users.id, targetUserId), isNull(users.deletedAt)))
+      .limit(1);
+
+    if (!target) throw createError(Errors.NotFound);
+
+    if (PRIVILEGED_ROLES.includes(target.role) && actorRole !== "SUPER_ADMIN") {
+      throw createError(Errors.Forbidden);
+    }
+
+    if (target.id === adminUserId) {
+      throw new AppError("برای ورود به حساب خودتان از مسیر عادی استفاده کنید.", 400);
+    }
+
+    assertUserCanAccess(target);
+
+    const otpCode = generateRandomCode(6, "number");
+    const expiresAt = new Date(Date.now() + OTP_EXPIRY_MS);
+
+    await this.db.instance
+      .update(users)
+      .set({
+        otpCode,
+        otpExpiry: expiresAt,
+        otpTryCount: 0,
+      })
+      .where(eq(users.id, target.id));
+
+    const otpSession = await this.jwtUtil.createOtpToken({
+      phone: target.phone,
+      intent: "/profile",
+      meta: { supportLogin: "true", adminUserId: String(adminUserId) },
+    });
+
+    await this.db.instance.insert(auditLogs).values({
+      actorUserId: adminUserId,
+      action: "USER_SUPPORT_OTP_CREATE",
+      category: "ADMIN",
+      entityType: "USER",
+      entityId: target.id,
+      metadata: {
+        phone: target.phone,
+        expiresAt: expiresAt.toISOString(),
+        smsSent: false,
+      },
+    });
+
+    return {
+      userId: target.id,
+      phone: target.phone,
+      otpCode,
+      otpSession,
+      expiresAt,
+      expiresInSeconds: Math.floor(OTP_EXPIRY_MS / 1000),
+      smsSent: false as const,
+    };
   }
 
   private buildFilters(query: FindUsersQueryType) {
