@@ -61,6 +61,7 @@ export class AdminUserService {
         ...DETAIL_COLUMNS,
         walletId: wallets.id,
         walletBalance: wallets.balance,
+        walletBonusBalance: wallets.bonusBalance,
         walletCreditLimit: wallets.creditLimit,
         walletBalanceHeld: wallets.balanceHeld,
         walletIsLocked: wallets.isLocked,
@@ -82,6 +83,7 @@ export class AdminUserService {
     const {
       walletId,
       walletBalance,
+      walletBonusBalance,
       walletCreditLimit,
       walletBalanceHeld,
       walletIsLocked,
@@ -91,6 +93,7 @@ export class AdminUserService {
     } = row;
 
     const balance = Number(walletBalance ?? 0);
+    const bonusBalance = Number(walletBonusBalance ?? 0);
     const creditLimit = Number(walletCreditLimit ?? 0);
     const balanceHeld = Number(walletBalanceHeld ?? 0);
 
@@ -99,9 +102,11 @@ export class AdminUserService {
       wallet: {
         id: walletId,
         balance,
+        bonusBalance,
         creditLimit,
         balanceHeld,
         availableToSpend: Math.max(0, balance + creditLimit),
+        availableForPromo: Math.max(0, bonusBalance + balance + creditLimit),
         debt: balance < 0 ? Math.abs(balance) : 0,
         withdrawable: Math.max(0, balance),
         isLocked: Boolean(walletIsLocked),

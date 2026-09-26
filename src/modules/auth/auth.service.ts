@@ -28,6 +28,7 @@ import {
 
 import type { OtpLoginSchemaType, VerifyOtpSchemaType } from "@modules/auth/auth.dto";
 import { assertUserCanAccess } from "@modules/user/user-access.utils";
+import { referralServiceInstance } from "@modules/referral/referral.service";
 
 export class AuthService {
   constructor(
@@ -181,10 +182,30 @@ export class AuthService {
       }
 
       return await this.db.instance.transaction(async (tx) => {
+        const wasVerified = Boolean(user.isVerified);
+
         await tx
           .update(users)
           .set({ otpCode: null, otpExpiry: null, otpTryCount: 0, isVerified: true })
           .where(eq(users.id, user.id));
+
+        const intent = resolveOtpIntent(session.intent);
+        const meta = sanitizeOtpMeta(session.meta as Record<string, string> | undefined);
+
+        if (!wasVerified && meta?.referralCode) {
+          try {
+            await referralServiceInstance.applyOnFirstVerify(user.id, meta.referralCode, tx);
+          } catch (referralErr) {
+            // Never block login on referral failure
+            console.warn("[referral] applyOnFirstVerify failed", referralErr);
+          }
+        }
+
+        try {
+          await referralServiceInstance.ensureCode(user.id, tx);
+        } catch (codeErr) {
+          console.warn("[referral] ensureCode failed", codeErr);
+        }
 
         const [vendorRow] = await tx
           .select({ id: vendors.id })
@@ -223,9 +244,6 @@ export class AuthService {
           ip: input.ip ?? null,
           userAgent: input.userAgent ?? null,
         });
-
-        const intent = resolveOtpIntent(session.intent);
-        const meta = sanitizeOtpMeta(session.meta as Record<string, string> | undefined);
 
         return {
           accessToken,

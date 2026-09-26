@@ -2006,7 +2006,14 @@ export class SupplyRequestService {
     const [row] = await this.db.instance
       .select()
       .from(t.listings)
-      .where(and(eq(t.listings.id, listingId), eq(t.listings.status, "ACTIVE"), isNull(t.listings.deletedAt)))
+      .where(
+        and(
+          eq(t.listings.id, listingId),
+          eq(t.listings.status, "ACTIVE"),
+          eq(t.listings.approvalStatus, "APPROVED"),
+          isNull(t.listings.deletedAt),
+        ),
+      )
       .limit(1);
     if (row) return row;
 

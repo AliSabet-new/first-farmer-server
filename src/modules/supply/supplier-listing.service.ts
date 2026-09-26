@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, like } from "drizzle-orm";
 
 import {
   businessProfiles,
@@ -14,12 +14,18 @@ import {
 import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import { publicReviewPhoneTail } from "@/common/utils/phone";
-import type { BusinessKind, EquipmentActivityCategory, InputsActivityCategory } from "@/config/schema/enums";
+import type { APPROVAL_STATUSES, BusinessKind, EquipmentActivityCategory, InputsActivityCategory } from "@/config/schema/enums";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
+import {
+  resolveApprovalRejectReasonPatch,
+  resolveApprovalStatusPatch,
+  resolvePublishedAtOnApprove,
+} from "@modules/admin/listings/admin-listing-approval.utils";
 import { businessServiceInstance } from "@modules/business/business.service";
 import { locationServiceInstance } from "@modules/location";
+import { publishableFeedWhere } from "@modules/listing/listing-feed.utils";
 import {
   pickEquipmentListingSpecs,
   pickInputsListingSpecs,
@@ -38,6 +44,8 @@ import type {
 } from "@modules/supply/supplier-listing.dto";
 import type { CreateSupplierListingReviewSchemaType } from "@modules/supply/supplier-listing-review.dto";
 import { videoServiceInstance } from "@modules/video/video.service";
+
+type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
 type ListingTable =
   | typeof productSupplierListings
@@ -111,11 +119,12 @@ export class SupplierListingService {
     const parent = await this.requireOwnedBusiness(userId);
     await businessServiceInstance.requireActiveChild(kind, parent.id);
     const { listings } = stack(kind);
-    const { page, limit, status } = query;
+    const { page, limit, status, approvalStatus } = query;
     const where = and(
       eq(listings.businessId, parent.id),
       isNull(listings.deletedAt),
       status ? eq(listings.status, status) : undefined,
+      approvalStatus ? eq(listings.approvalStatus, approvalStatus) : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([
@@ -131,7 +140,7 @@ export class SupplierListingService {
     const rows = await this.db.instance
       .select(this.listingCardColumns(kind, listings))
       .from(listings)
-      .where(and(eq(listings.businessId, businessId), eq(listings.status, "ACTIVE"), isNull(listings.deletedAt)))
+      .where(and(eq(listings.businessId, businessId), publishableFeedWhere(listings)))
       .orderBy(desc(listings.publishedAt), desc(listings.id));
     return this.packListCards(kind, rows);
   }
@@ -146,7 +155,7 @@ export class SupplierListingService {
     const rows = await this.db.instance
       .select(this.listingCardColumns(kind, listings))
       .from(listings)
-      .where(and(inArray(listings.businessId, businessIds), eq(listings.status, "ACTIVE"), isNull(listings.deletedAt)))
+      .where(and(inArray(listings.businessId, businessIds), publishableFeedWhere(listings)))
       .orderBy(desc(listings.publishedAt), desc(listings.id));
     const packed = await this.packListCards(kind, rows);
     const grouped = new Map<number, typeof packed>();
@@ -170,7 +179,7 @@ export class SupplierListingService {
     const [row] = await this.db.instance
       .select()
       .from(listings)
-      .where(and(eq(listings.id, id), eq(listings.status, "ACTIVE"), isNull(listings.deletedAt)))
+      .where(and(eq(listings.id, id), publishableFeedWhere(listings)))
       .limit(1);
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
@@ -455,7 +464,92 @@ export class SupplierListingService {
       insertedId,
     );
 
+    // Admin-created catalog goes live immediately (same as admin owner products).
+    const { listings } = stack(kind);
+    await this.db.instance
+      .update(listings)
+      .set({
+        approvalStatus: "APPROVED",
+        approvalRejectReason: null,
+        status: "ACTIVE",
+        publishedAt: new Date(),
+      })
+      .where(eq(listings.id, insertedId));
+
     return this.getForBusiness(businessId, kind, insertedId);
+  }
+
+  async adminList(
+    kind: BusinessKind,
+    query: { page: number; limit: number; approvalStatus?: ApprovalStatus; search?: string },
+  ) {
+    const { listings } = stack(kind);
+    const { page, limit, approvalStatus } = query;
+    const needle = query.search?.trim();
+    const where = and(
+      isNull(listings.deletedAt),
+      approvalStatus ? eq(listings.approvalStatus, approvalStatus) : undefined,
+      needle ? like(listings.title, `%${needle}%`) : undefined,
+    );
+
+    const [rows, [{ total }]] = await Promise.all([
+      this.db.instance
+        .select()
+        .from(listings)
+        .where(where)
+        .orderBy(desc(listings.createdAt), desc(listings.id))
+        .limit(limit)
+        .offset(page * limit),
+      this.db.instance.select({ total: count() }).from(listings).where(where),
+    ]);
+
+    return { data: await this.packList(kind, rows), pagination: buildPagePagination(page, limit, total) };
+  }
+
+  async adminGet(kind: BusinessKind, id: number) {
+    const { listings } = stack(kind);
+    const [row] = await this.db.instance
+      .select()
+      .from(listings)
+      .where(and(eq(listings.id, id), isNull(listings.deletedAt)))
+      .limit(1);
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    const packed = await this.packList(kind, [row]);
+    const video = await videoServiceInstance.getForEntity(videoEntityType(kind), id);
+    return { ...packed[0], video };
+  }
+
+  async adminReview(
+    kind: BusinessKind,
+    id: number,
+    body: {
+      approvalStatus: ApprovalStatus;
+      approvalRejectReason?: string | null;
+      status?: "ACTIVE" | "INACTIVE";
+      publishedAt?: Date | null;
+    },
+  ) {
+    const before = await this.adminGet(kind, id);
+    const { listings } = stack(kind);
+    const approvalStatus = body.approvalStatus;
+    const payload = patchPayload({
+      approvalStatus,
+      approvalRejectReason: resolveApprovalRejectReasonPatch(approvalStatus, body.approvalRejectReason),
+      status: resolveApprovalStatusPatch(approvalStatus, body.status),
+      publishedAt: resolvePublishedAtOnApprove({
+        approvalStatus,
+        publishedAt: body.publishedAt,
+        before: {
+          approvalStatus: (before as { approvalStatus?: ApprovalStatus | null }).approvalStatus ?? null,
+          publishedAt: (before as { publishedAt?: Date | null }).publishedAt ?? null,
+        },
+      }),
+    });
+
+    if (Object.keys(payload).length > 0) {
+      await this.db.instance.update(listings).set(payload).where(eq(listings.id, id));
+    }
+    return this.adminGet(kind, id);
   }
 
   async getForBusiness(businessId: number, kind: BusinessKind, id: number) {
@@ -473,40 +567,67 @@ export class SupplierListingService {
 
   async update(userId: number, kind: BusinessKind, id: number, data: UpdateSupplierListingSchemaType, mediaPaths?: string[]) {
     const existing = await this.requireOwnedListing(userId, kind, id);
-    if (kind === "PRODUCT") {
-      const payload = patchPayload({
-        ...commerceColumns(data, true),
-        ...this.productExtra(data as UpdateProductListingSchemaType, true),
-        status: data.status,
-      });
-      if (Object.keys(payload).length > 0) {
-        await this.db.instance.update(productSupplierListings).set(payload).where(eq(productSupplierListings.id, existing.id));
+    const existingApproval = (existing as { approvalStatus?: ApprovalStatus }).approvalStatus ?? "PENDING";
+
+    const contentPatch =
+      kind === "PRODUCT"
+        ? patchPayload({
+            ...commerceColumns(data, true),
+            ...this.productExtra(data as UpdateProductListingSchemaType, true),
+          })
+        : kind === "INPUTS"
+          ? patchPayload({
+              ...commerceColumns(data, true),
+              ...this.inputsExtra(
+                data as UpdateInputsListingSchemaType,
+                (existing as typeof inputsSupplierListings.$inferSelect).activityCategory,
+                true,
+              ),
+            })
+          : patchPayload({
+              ...commerceColumns(data, true),
+              ...this.equipmentExtra(
+                data as UpdateEquipmentListingSchemaType,
+                (existing as typeof equipmentSupplierListings.$inferSelect).activityCategory,
+                true,
+              ),
+            });
+
+    const mediaChanged = data.keptMediaIds !== undefined || mediaPaths !== undefined;
+    const videoChanged = data.clearVideo === true || data.videoPublicId !== undefined;
+    const contentChanged = Object.keys(contentPatch).length > 0 || mediaChanged || videoChanged;
+    const statusOnly = data.status !== undefined && !contentChanged;
+
+    let payload: Record<string, unknown>;
+    if (statusOnly) {
+      if (data.status === "ACTIVE" && existingApproval !== "APPROVED") {
+        throw new AppError("این آگهی هنوز تأیید نشده و قابل انتشار نیست.", 400);
       }
-    } else if (kind === "INPUTS") {
-      const current = existing as typeof inputsSupplierListings.$inferSelect;
-      const payload = patchPayload({
-        ...commerceColumns(data, true),
-        ...this.inputsExtra(data as UpdateInputsListingSchemaType, current.activityCategory, true),
-        status: data.status,
-      });
-      if (Object.keys(payload).length > 0) {
-        await this.db.instance.update(inputsSupplierListings).set(payload).where(eq(inputsSupplierListings.id, existing.id));
-      }
+      payload = patchPayload({ status: data.status });
     } else {
-      const current = existing as typeof equipmentSupplierListings.$inferSelect;
-      const payload = patchPayload({
-        ...commerceColumns(data, true),
-        ...this.equipmentExtra(data as UpdateEquipmentListingSchemaType, current.activityCategory, true),
-        status: data.status,
-      });
-      if (Object.keys(payload).length > 0) {
+      // Content edits return to moderation — cannot self-publish.
+      payload = {
+        ...contentPatch,
+        approvalStatus: "PENDING",
+        approvalRejectReason: null,
+        status: "INACTIVE",
+      };
+    }
+
+    if (Object.keys(payload).length > 0) {
+      if (kind === "PRODUCT") {
+        await this.db.instance.update(productSupplierListings).set(payload).where(eq(productSupplierListings.id, existing.id));
+      } else if (kind === "INPUTS") {
+        await this.db.instance.update(inputsSupplierListings).set(payload).where(eq(inputsSupplierListings.id, existing.id));
+      } else {
         await this.db.instance
           .update(equipmentSupplierListings)
           .set(payload)
           .where(eq(equipmentSupplierListings.id, existing.id));
       }
     }
-    if (data.keptMediaIds !== undefined || mediaPaths !== undefined) {
+
+    if (mediaChanged) {
       await this.mergeMedia(kind, existing.id, data.keptMediaIds ?? [], mediaPaths ?? []);
     }
     if (data.clearVideo) {
@@ -571,9 +692,11 @@ export class SupplierListingService {
         grade: extra.grade ?? null,
         originRegion: extra.originRegion ?? null,
         moistureNotes: extra.moistureNotes ?? null,
-        status: "ACTIVE",
+        status: "INACTIVE",
+        approvalStatus: "PENDING",
+        approvalRejectReason: null,
         availabilityStatus: commerce.availabilityStatus ?? "READY",
-        publishedAt: new Date(),
+        publishedAt: null,
       })
       .$returningId();
     return inserted.id;
@@ -608,9 +731,11 @@ export class SupplierListingService {
         itemCondition: extra.itemCondition ?? null,
         packSize: extra.packSize ?? null,
         specs: extra.specs ?? {},
-        status: "ACTIVE",
+        status: "INACTIVE",
+        approvalStatus: "PENDING",
+        approvalRejectReason: null,
         availabilityStatus: commerce.availabilityStatus ?? "READY",
-        publishedAt: new Date(),
+        publishedAt: null,
       })
       .$returningId();
     return inserted.id;
@@ -645,9 +770,11 @@ export class SupplierListingService {
         itemCondition: extra.itemCondition ?? "NEW",
         packSize: extra.packSize ?? null,
         specs: extra.specs ?? {},
-        status: "ACTIVE",
+        status: "INACTIVE",
+        approvalStatus: "PENDING",
+        approvalRejectReason: null,
         availabilityStatus: commerce.availabilityStatus ?? "READY",
-        publishedAt: new Date(),
+        publishedAt: null,
       })
       .$returningId();
     return inserted.id;

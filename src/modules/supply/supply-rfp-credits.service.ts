@@ -188,7 +188,7 @@ export class SupplyRfpCreditsService {
     }
 
     const wallet = await this.wallet.getWallet(userId);
-    const availableToSpend = Math.round(wallet.availableToSpend);
+    const availableToSpend = Math.round(wallet.availableForPromo);
     if (availableToSpend >= amount) {
       return this.completePackPurchase(userId, kind, parent.id, body.pack, credits, amount);
     }
@@ -243,6 +243,7 @@ export class SupplyRfpCreditsService {
       if (amount > 0) {
         await this.wallet.purchase(userId, amount, `بسته سهمیه درخواست باز (${credits})`, db, {
           allowCredit: true,
+          spendProfile: "promo",
           referenceType: "BUSINESS_PROFILE",
           referenceId: businessId,
           referenceCode: `SUPPLY-RFP-${pack}-${businessId}`,

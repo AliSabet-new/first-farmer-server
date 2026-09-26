@@ -22,6 +22,8 @@ import {
   AdminCreateEquipmentListingSchema,
   AdminCreateInputsListingSchema,
   AdminCreateProductListingSchema,
+  AdminSupplierListingListQuerySchema,
+  AdminSupplierListingReviewSchema,
   CreateEquipmentListingSchema,
   CreateInputsListingSchema,
   CreateProductListingSchema,
@@ -225,11 +227,22 @@ export function createAdminSupplyRoutes(kind: GoodsBusinessKind) {
       : kind === "EQUIPMENT"
         ? AdminCreateEquipmentListingSchema
         : AdminCreateProductListingSchema;
+  router.get(
+    "/listings",
+    validate({ query: AdminSupplierListingListQuerySchema }),
+    listings.adminList,
+  );
+  router.get("/listings/:id", validate({ params: SupplierListingIdParamSchema }), listings.adminGet);
   router.post(
     "/listings",
     supplierListingMediaUpload,
     validate({ body: adminCreateSchema }),
     listings.adminCreate,
+  );
+  router.patch(
+    "/listings/:id/review",
+    validate({ params: SupplierListingIdParamSchema, body: AdminSupplierListingReviewSchema }),
+    listings.adminReview,
   );
   router.get("/requests", validate({ query: AdminSupplyRequestListQuerySchema }), controller.adminList);
   router.get("/requests/:id", validate({ params: SupplyIdParamSchema }), controller.adminGet);

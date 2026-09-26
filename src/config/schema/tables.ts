@@ -64,6 +64,7 @@ import {
   TICKET_STATUSES,
   TRANSACTION_STATUSES,
   TRANSACTION_TYPES,
+  REFERRAL_STATUSES,
   WALLET_HOLD_REASONS,
   WALLET_HOLD_STATUSES,
   WALLET_LOCK_REASONS,
@@ -906,8 +907,12 @@ export const wallets = mysqlTable(
     userId: bigint("user_id", { mode: "number", unsigned: true })
       .notNull()
       .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
-    /** Spendable balance — may go negative down to -creditLimit (platform debt). */
+    /** Cash balance — may go negative down to -creditLimit (platform debt). Used for shopping later. */
     balance: decimal("balance", { precision: 14, scale: 2 }).notNull().default("0"),
+    /**
+     * Promo / referral bonus (≥ 0). Not withdrawable. Only for ads, upgrades, RFP packs — never shopping.
+     */
+    bonusBalance: decimal("bonus_balance", { precision: 14, scale: 2 }).notNull().default("0"),
     /** Max debt allowed: spending allowed while balance >= -creditLimit. */
     creditLimit: decimal("credit_limit", { precision: 14, scale: 2 }).notNull().default("0"),
     /** Escrow / reserved funds (≥ 0). Never negative. Not withdrawable. */
@@ -963,6 +968,7 @@ export const walletTransactions = mysqlTable(
     status: mysqlEnum("status", TRANSACTION_STATUSES).notNull().default("PENDING"),
     amount: decimal("amount", { precision: 14, scale: 2 }).notNull(),
     balanceAfter: decimal("balance_after", { precision: 14, scale: 2 }),
+    bonusAfter: decimal("bonus_after", { precision: 14, scale: 2 }),
     heldAfter: decimal("held_after", { precision: 14, scale: 2 }),
     referenceCode: varchar("reference_code", { length: 100 }),
     referenceType: varchar("reference_type", { length: 64 }),
@@ -981,6 +987,48 @@ export const walletTransactions = mysqlTable(
     index("ix_wallet_transactions_type_status").on(t.type, t.status),
     index("ix_wallet_transactions_created_at").on(t.createdAt),
     index("ix_wallet_transactions_reference_code").on(t.referenceCode),
+  ],
+);
+
+/** One shareable invite code per user (max 5 successful invites by default). */
+export const referralCodes = mysqlTable(
+  "referral_codes",
+  {
+    id: bigPk(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    code: varchar("code", { length: 16 }).notNull(),
+    maxInvites: int("max_invites").notNull().default(5),
+    inviteCount: int("invite_count").notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_referral_codes_user_id").on(t.userId),
+    uniqueIndex("uk_referral_codes_code").on(t.code),
+  ],
+);
+
+/** Completed invite → invitee mapping (one referral per invitee). */
+export const referrals = mysqlTable(
+  "referrals",
+  {
+    id: bigPk(),
+    referrerUserId: bigint("referrer_user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    inviteeUserId: bigint("invitee_user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    code: varchar("code", { length: 16 }).notNull(),
+    bonusAmount: decimal("bonus_amount", { precision: 14, scale: 2 }).notNull(),
+    status: mysqlEnum("status", REFERRAL_STATUSES).notNull().default("COMPLETED"),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_referrals_invitee").on(t.inviteeUserId),
+    index("ix_referrals_referrer").on(t.referrerUserId),
+    index("ix_referrals_code").on(t.code),
   ],
 );
 
@@ -1821,7 +1869,9 @@ export const productSupplierListings = mysqlTable(
     grade: varchar("grade", { length: 80 }),
     originRegion: varchar("origin_region", { length: 160 }),
     moistureNotes: text("moisture_notes"),
-    status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
+    status: mysqlEnum("status", STATUSES).notNull().default("INACTIVE"),
+    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
+    approvalRejectReason: text("approval_reject_reason"),
     availabilityStatus: mysqlEnum("availability_status", SUPPLIER_LISTING_AVAILABILITY_STATUSES)
       .notNull()
       .default("READY"),
@@ -1832,6 +1882,7 @@ export const productSupplierListings = mysqlTable(
     index("ix_product_listings_business").on(t.businessId, t.status, t.deletedAt),
     index("ix_product_listings_category").on(t.categoryId, t.status, t.deletedAt),
     index("ix_product_listings_published").on(t.status, t.publishedAt),
+    ...publishableFeedIndexes("product_supplier_listings", t),
   ],
 );
 
@@ -1881,7 +1932,9 @@ export const inputsSupplierListings = mysqlTable(
     itemCondition: mysqlEnum("item_condition", INPUTS_ITEM_CONDITIONS),
     packSize: varchar("pack_size", { length: 80 }),
     specs: json("specs").$type<Record<string, string>>().notNull().default({}),
-    status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
+    status: mysqlEnum("status", STATUSES).notNull().default("INACTIVE"),
+    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
+    approvalRejectReason: text("approval_reject_reason"),
     availabilityStatus: mysqlEnum("availability_status", SUPPLIER_LISTING_AVAILABILITY_STATUSES)
       .notNull()
       .default("READY"),
@@ -1893,6 +1946,7 @@ export const inputsSupplierListings = mysqlTable(
     index("ix_inputs_listings_category").on(t.categoryId, t.status, t.deletedAt),
     index("ix_inputs_listings_published").on(t.status, t.publishedAt),
     index("ix_inputs_listings_activity").on(t.activityCategory, t.status, t.deletedAt),
+    ...publishableFeedIndexes("inputs_supplier_listings", t),
   ],
 );
 
@@ -1989,7 +2043,9 @@ export const equipmentSupplierListings = mysqlTable(
     itemCondition: mysqlEnum("item_condition", EQUIPMENT_ITEM_CONDITIONS),
     packSize: varchar("pack_size", { length: 80 }),
     specs: json("specs").$type<Record<string, string>>().notNull().default({}),
-    status: mysqlEnum("status", STATUSES).notNull().default("ACTIVE"),
+    status: mysqlEnum("status", STATUSES).notNull().default("INACTIVE"),
+    approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
+    approvalRejectReason: text("approval_reject_reason"),
     availabilityStatus: mysqlEnum("availability_status", SUPPLIER_LISTING_AVAILABILITY_STATUSES)
       .notNull()
       .default("READY"),
@@ -2001,6 +2057,7 @@ export const equipmentSupplierListings = mysqlTable(
     index("ix_equipment_listings_category").on(t.categoryId, t.status, t.deletedAt),
     index("ix_equipment_listings_published").on(t.status, t.publishedAt),
     index("ix_equipment_listings_activity").on(t.activityCategory, t.status, t.deletedAt),
+    ...publishableFeedIndexes("equipment_supplier_listings", t),
   ],
 );
 

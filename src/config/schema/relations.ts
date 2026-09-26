@@ -30,6 +30,8 @@ import {
   walletHolds,
   walletTransactions,
   payments,
+  referralCodes,
+  referrals,
   businessProfiles,
   businessCoworkers,
   productBusinessProfiles,
@@ -63,6 +65,16 @@ export const usersRelations = relations(users, ({ many, one }) => ({
   wallets: many(wallets),
   payments: many(payments),
   legacyIds: many(userLegacyIds),
+  referralCode: one(referralCodes, {
+    fields: [users.id],
+    references: [referralCodes.userId],
+  }),
+  referralsSent: many(referrals, { relationName: "referralsSent" }),
+  referralReceived: one(referrals, {
+    fields: [users.id],
+    references: [referrals.inviteeUserId],
+    relationName: "referralReceived",
+  }),
 }));
 
 export const userLegacyIdsRelations = relations(userLegacyIds, ({ one }) => ({
@@ -88,6 +100,23 @@ export const walletHoldsRelations = relations(walletHolds, ({ one, many }) => ({
 export const walletTransactionsRelations = relations(walletTransactions, ({ one }) => ({
   wallet: one(wallets, { fields: [walletTransactions.walletId], references: [wallets.id] }),
   hold: one(walletHolds, { fields: [walletTransactions.holdId], references: [walletHolds.id] }),
+}));
+
+export const referralCodesRelations = relations(referralCodes, ({ one }) => ({
+  user: one(users, { fields: [referralCodes.userId], references: [users.id] }),
+}));
+
+export const referralsRelations = relations(referrals, ({ one }) => ({
+  referrer: one(users, {
+    fields: [referrals.referrerUserId],
+    references: [users.id],
+    relationName: "referralsSent",
+  }),
+  invitee: one(users, {
+    fields: [referrals.inviteeUserId],
+    references: [users.id],
+    relationName: "referralReceived",
+  }),
 }));
 
 export const conversationsRelations = relations(conversations, ({ many }) => ({

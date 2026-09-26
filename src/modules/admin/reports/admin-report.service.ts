@@ -7,6 +7,7 @@ import { DBService, dbServiceInstance } from "@/core";
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { REPORT_DETAIL_SELECT } from "@modules/report/report.constants";
 import { resolveAdminReportEntityContext } from "@modules/admin/reports/admin-report-entity.utils";
+import { notifyReporterReportStatusChanged } from "@modules/admin/reports/admin-report-notify.utils";
 
 import type {
   AdminReportListQueryType,
@@ -99,8 +100,32 @@ export class AdminReportService {
   }
 
   async update(id: number, data: AdminReportUpdateBodyType) {
-    await this.assertExists(id);
+    const [before] = await this.db.instance
+      .select({
+        id: reports.id,
+        reporterUserId: reports.reporterUserId,
+        status: reports.status,
+        entityType: reports.entityType,
+        entityId: reports.entityId,
+      })
+      .from(reports)
+      .where(eq(reports.id, id))
+      .limit(1);
+    if (!before) throw createError(Errors.NotFound);
+
+    const statusChanged = before.status !== data.status;
     await this.db.instance.update(reports).set(patchPayload({ status: data.status })).where(eq(reports.id, id));
+
+    if (statusChanged && before.reporterUserId != null) {
+      notifyReporterReportStatusChanged({
+        userId: before.reporterUserId,
+        reportId: before.id,
+        status: data.status,
+        entityType: before.entityType,
+        entityId: before.entityId,
+      });
+    }
+
     return this.findOne(id);
   }
 

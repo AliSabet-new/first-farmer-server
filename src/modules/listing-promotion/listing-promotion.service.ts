@@ -120,7 +120,7 @@ export class ListingPromotionService {
 
     const wallet = await this.wallet.getWallet(userId);
     const walletBalance = Math.round(wallet.balance);
-    const availableToSpend = Math.round(wallet.availableToSpend);
+    const availableToSpend = Math.round(wallet.availableForPromo);
     if (availableToSpend >= amount) {
       return this.completeWalletPurchase(userId, entity, listingId, listing, body, amount);
     }
@@ -184,6 +184,7 @@ export class ListingPromotionService {
         amount,
         `${PROMOTION_LABELS[body.type]} ${ENTITY_LABELS[entity]} #${listingId}`,
         db,
+        { spendProfile: "promo", allowCredit: true },
       );
       await this.persistPromotionUpdate(db, entity, listingId, result.dbUpdate);
       return {

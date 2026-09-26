@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  APPROVAL_STATUSES,
   CAPACITY_PERIODS,
   EQUIPMENT_ACTIVITY_CATEGORIES,
   EQUIPMENT_ITEM_CONDITIONS,
@@ -12,6 +13,10 @@ import {
   SUPPLIER_LISTING_AVAILABILITY_STATUSES,
 } from "@/config/schema/enums";
 import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
+import {
+  adminListingRejectReasonField,
+  refineAdminListingApproval,
+} from "@modules/admin/listings/admin-listing-approval.dto";
 import { keptMediaIdsField } from "@modules/listing/listing-update-media.dto";
 
 const emptyToNull = (value: unknown) => (value === "" || value === undefined ? null : value);
@@ -170,5 +175,22 @@ export type PublicSupplierListingQuerySchemaType = z.infer<typeof PublicSupplier
 
 export const SupplierListingMineQuerySchema = PaginationQuerySchema.extend({
   status: z.enum(STATUSES).optional(),
+  approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
 });
 export type SupplierListingMineQuerySchemaType = z.infer<typeof SupplierListingMineQuerySchema>;
+
+export const AdminSupplierListingListQuerySchema = PaginationQuerySchema.extend({
+  approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
+  search: z.string().trim().min(1).max(100).optional(),
+});
+export type AdminSupplierListingListQuerySchemaType = z.infer<typeof AdminSupplierListingListQuerySchema>;
+
+export const AdminSupplierListingReviewSchema = z
+  .object({
+    approvalStatus: z.enum(APPROVAL_STATUSES),
+    approvalRejectReason: adminListingRejectReasonField,
+    status: z.enum(STATUSES).optional(),
+    publishedAt: z.coerce.date().optional().nullable(),
+  })
+  .superRefine(refineAdminListingApproval);
+export type AdminSupplierListingReviewSchemaType = z.infer<typeof AdminSupplierListingReviewSchema>;

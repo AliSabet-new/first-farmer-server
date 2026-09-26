@@ -12,6 +12,7 @@ const TRANSACTION_SELECT = {
   status: walletTransactions.status,
   amount: walletTransactions.amount,
   balanceAfter: walletTransactions.balanceAfter,
+  bonusAfter: walletTransactions.bonusAfter,
   heldAfter: walletTransactions.heldAfter,
   referenceCode: walletTransactions.referenceCode,
   referenceType: walletTransactions.referenceType,
@@ -54,11 +55,17 @@ type ListHoldsQuery = {
 
 export type WalletView = {
   id: number;
+  /** Cash balance (shopping / withdrawable when positive). */
   balance: number;
+  /** Promo / referral bonus — ads & upgrades only, never shopping. */
+  bonusBalance: number;
   creditLimit: number;
   balanceHeld: number;
   availableCredit: number;
+  /** Cash + credit (shopping / escrow shortfall checks). */
   availableToSpend: number;
+  /** Bonus + cash + credit (listing / supply promo purchases). */
+  availableForPromo: number;
   debt: number;
   withdrawable: number;
   currencyCode: string;
@@ -76,6 +83,8 @@ type MoneyMoveOptions = {
 
 type PurchaseOptions = {
   allowCredit?: boolean;
+  /** `promo` = debit bonus first, then cash. Default `cash` = cash only. */
+  spendProfile?: "cash" | "promo";
   referenceCode?: string;
   referenceType?: string;
   referenceId?: string | number;
@@ -108,19 +117,23 @@ const refId = (value: string | number | undefined) => (value == null ? undefined
 
 const serializeWallet = (wallet: WalletRow): WalletView => {
   const balance = toMoney(wallet.balance);
+  const bonusBalance = Math.max(0, toMoney(wallet.bonusBalance));
   const creditLimit = Math.max(0, toMoney(wallet.creditLimit));
   const balanceHeld = Math.max(0, toMoney(wallet.balanceHeld));
   const availableToSpend = roundMoney(balance + creditLimit);
+  const availableForPromo = roundMoney(bonusBalance + balance + creditLimit);
   const availableCredit = Math.max(0, roundMoney(creditLimit + Math.min(balance, 0)));
   const debt = balance < 0 ? roundMoney(-balance) : 0;
 
   return {
     id: wallet.id,
     balance,
+    bonusBalance,
     creditLimit,
     balanceHeld,
     availableCredit,
     availableToSpend: Math.max(0, availableToSpend),
+    availableForPromo: Math.max(0, availableForPromo),
     debt,
     withdrawable: Math.max(0, balance),
     currencyCode: wallet.currencyCode,
@@ -140,6 +153,7 @@ export class WalletService {
     await tx.insert(wallets).values({
       userId,
       balance: "0",
+      bonusBalance: "0",
       creditLimit: "0",
       balanceHeld: "0",
       currencyCode: "IRR",
@@ -181,6 +195,7 @@ export class WalletService {
         ...row,
         amount: toMoney(row.amount),
         balanceAfter: row.balanceAfter == null ? null : toMoney(row.balanceAfter),
+        bonusAfter: row.bonusAfter == null ? null : toMoney(row.bonusAfter),
         heldAfter: row.heldAfter == null ? null : toMoney(row.heldAfter),
       })),
       pagination: buildPagePagination(page, limit, total),
@@ -237,6 +252,7 @@ export class WalletService {
       const now = new Date();
       const nextBalance = roundMoney(toMoney(wallet.balance) + amount);
       const held = toMoney(wallet.balanceHeld);
+      const bonus = Math.max(0, toMoney(wallet.bonusBalance));
       const unlockPatch = this.creditLimitUnlockPatch(wallet, nextBalance);
 
       await tx
@@ -252,6 +268,7 @@ export class WalletService {
           status: "COMPLETED",
           amount: amount.toFixed(2),
           balanceAfter: nextBalance.toFixed(2),
+          bonusAfter: bonus.toFixed(2),
           heldAfter: held.toFixed(2),
           referenceCode: options?.referenceCode || `TOPUP-${now.getTime()}`,
           referenceType: options?.referenceType ?? null,
@@ -282,8 +299,10 @@ export class WalletService {
 
   /**
    * Platform fee / promotion spend.
-   * Default allowCredit=true: balance may go negative down to -creditLimit.
-   * Escrow must use hold() — credit cannot fund deal money.
+   * Default spendProfile=cash: debit cash only (shopping / accept fees).
+   * spendProfile=promo: debit bonus first, then cash (ads / upgrades).
+   * Default allowCredit=true: cash may go negative down to -creditLimit.
+   * Escrow must use hold() — bonus and credit cannot fund deal money.
    */
   async purchase(
     userId: number,
@@ -294,24 +313,41 @@ export class WalletService {
   ) {
     if (amount <= 0) throw new AppError("مبلغ پرداخت نامعتبر است.", 400);
     const allowCredit = options?.allowCredit !== false;
+    const spendProfile = options?.spendProfile ?? "cash";
 
     const run = async (db: DbOrTx) => {
       const wallet = await this.lockWalletRow(userId, db);
       this.assertNotHardLocked(wallet);
 
       const balance = toMoney(wallet.balance);
+      const bonusBalance = Math.max(0, toMoney(wallet.bonusBalance));
       const creditLimit = Math.max(0, toMoney(wallet.creditLimit));
       const floor = allowCredit ? -creditLimit : 0;
-      const nextBalance = roundMoney(balance - amount);
+
+      let fromBonus = 0;
+      let fromCash = amount;
+      if (spendProfile === "promo") {
+        fromBonus = Math.min(bonusBalance, amount);
+        fromCash = roundMoney(amount - fromBonus);
+      }
+
+      const nextBonus = roundMoney(bonusBalance - fromBonus);
+      const nextBalance = roundMoney(balance - fromCash);
 
       if (nextBalance < floor - 1e-9) {
+        const available =
+          spendProfile === "promo"
+            ? roundMoney(bonusBalance + balance - floor)
+            : roundMoney(balance - floor);
         throw new AppError("موجودی کیف پول کافی نیست.", 402, {
           balance,
+          bonusBalance,
           creditLimit,
-          availableToSpend: roundMoney(balance - floor),
+          availableToSpend: available,
           required: amount,
-          shortfall: roundMoney(amount - (balance - floor)),
+          shortfall: roundMoney(amount - available),
           allowCredit,
+          spendProfile,
         });
       }
 
@@ -321,7 +357,12 @@ export class WalletService {
 
       await db
         .update(wallets)
-        .set({ balance: nextBalance.toFixed(2), updatedAt: now, ...lockPatch })
+        .set({
+          balance: nextBalance.toFixed(2),
+          bonusBalance: nextBonus.toFixed(2),
+          updatedAt: now,
+          ...lockPatch,
+        })
         .where(eq(wallets.id, wallet.id));
 
       await db.insert(walletTransactions).values({
@@ -330,6 +371,7 @@ export class WalletService {
         status: "COMPLETED",
         amount: amount.toFixed(2),
         balanceAfter: nextBalance.toFixed(2),
+        bonusAfter: nextBonus.toFixed(2),
         heldAfter: held.toFixed(2),
         referenceCode: options?.referenceCode ?? null,
         referenceType: options?.referenceType ?? null,
@@ -340,7 +382,10 @@ export class WalletService {
 
       return {
         balance: nextBalance,
+        bonusBalance: nextBonus,
         spent: amount,
+        fromBonus,
+        fromCash,
         creditLimit,
         isLocked: Boolean(lockPatch.isLocked ?? wallet.isLocked),
       };
@@ -348,6 +393,65 @@ export class WalletService {
 
     if (tx === this.db.instance) return this.db.instance.transaction(run);
     return run(tx);
+  }
+
+  /**
+   * Credit non-withdrawable promo bonus (referrals, campaigns).
+   * Idempotent when `referenceCode` is provided.
+   */
+  async creditBonus(
+    userId: number,
+    amount: number,
+    description: string,
+    options?: MoneyMoveOptions,
+  ) {
+    if (amount <= 0) throw new AppError("مبلغ اعتبار نامعتبر است.", 400);
+
+    const run = async (tx: DbOrTx) => {
+      const wallet = await this.lockWalletRow(userId, tx);
+
+      if (options?.referenceCode) {
+        const [existing] = await tx
+          .select({ id: walletTransactions.id })
+          .from(walletTransactions)
+          .where(eq(walletTransactions.referenceCode, options.referenceCode))
+          .limit(1);
+        if (existing) {
+          return { ...serializeWallet(wallet), credited: 0, duplicate: true as const };
+        }
+      }
+
+      const now = new Date();
+      const balance = toMoney(wallet.balance);
+      const held = toMoney(wallet.balanceHeld);
+      const nextBonus = roundMoney(Math.max(0, toMoney(wallet.bonusBalance)) + amount);
+
+      await tx
+        .update(wallets)
+        .set({ bonusBalance: nextBonus.toFixed(2), updatedAt: now })
+        .where(eq(wallets.id, wallet.id));
+
+      await tx.insert(walletTransactions).values({
+        walletId: wallet.id,
+        type: "BONUS_CREDIT",
+        status: "COMPLETED",
+        amount: amount.toFixed(2),
+        balanceAfter: balance.toFixed(2),
+        bonusAfter: nextBonus.toFixed(2),
+        heldAfter: held.toFixed(2),
+        referenceCode: options?.referenceCode ?? null,
+        referenceType: options?.referenceType ?? "REFERRAL_BONUS",
+        referenceId: refId(options?.referenceId) ?? null,
+        description: description.trim() || "اعتبار هدیه",
+        processedAt: now,
+      });
+
+      const [updated] = await tx.select().from(wallets).where(eq(wallets.id, wallet.id)).limit(1);
+      return { ...serializeWallet(updated!), credited: amount, duplicate: false as const };
+    };
+
+    if (options?.tx) return run(options.tx);
+    return this.db.instance.transaction(run);
   }
 
   /** Move prepaid funds into escrow. Requires positive balance (no credit for escrow). */
@@ -401,6 +505,7 @@ export class WalletService {
         status: "COMPLETED",
         amount: amount.toFixed(2),
         balanceAfter: nextBalance.toFixed(2),
+        bonusAfter: Math.max(0, toMoney(wallet.bonusBalance)).toFixed(2),
         heldAfter: nextHeld.toFixed(2),
         holdId: holdInserted.id,
         referenceType: input.referenceType ?? null,
@@ -457,6 +562,7 @@ export class WalletService {
         status: "COMPLETED",
         amount: amount.toFixed(2),
         balanceAfter: nextBalance.toFixed(2),
+        bonusAfter: Math.max(0, toMoney(wallet.bonusBalance)).toFixed(2),
         heldAfter: nextHeld.toFixed(2),
         holdId: hold.id,
         referenceType: hold.referenceType,
@@ -502,6 +608,7 @@ export class WalletService {
         status: "COMPLETED",
         amount: amount.toFixed(2),
         balanceAfter: toMoney(wallet.balance).toFixed(2),
+        bonusAfter: Math.max(0, toMoney(wallet.bonusBalance)).toFixed(2),
         heldAfter: nextHeld.toFixed(2),
         holdId: hold.id,
         referenceType: hold.referenceType,
@@ -566,6 +673,7 @@ export class WalletService {
         status: "COMPLETED",
         amount: amount.toFixed(2),
         balanceAfter: nextBalance.toFixed(2),
+        bonusAfter: Math.max(0, toMoney(wallet.bonusBalance)).toFixed(2),
         heldAfter: held.toFixed(2),
         referenceCode: options?.referenceCode ?? `REFUND-${now.getTime()}`,
         referenceType: options?.referenceType ?? null,
@@ -616,6 +724,7 @@ export class WalletService {
         status: "COMPLETED",
         amount: amount.toFixed(2),
         balanceAfter: nextBalance.toFixed(2),
+        bonusAfter: Math.max(0, toMoney(wallet.bonusBalance)).toFixed(2),
         heldAfter: held.toFixed(2),
         referenceCode: options?.referenceCode ?? `PAYOUT-${now.getTime()}`,
         referenceType: options?.referenceType ?? null,
@@ -661,6 +770,7 @@ export class WalletService {
         status: "COMPLETED",
         amount: "0.00",
         balanceAfter: balance.toFixed(2),
+        bonusAfter: Math.max(0, toMoney(wallet.bonusBalance)).toFixed(2),
         heldAfter: toMoney(wallet.balanceHeld).toFixed(2),
         description: description?.trim() || `تنظیم سقف اعتبار به ${nextLimit}`,
         processedAt: now,
@@ -697,6 +807,7 @@ export class WalletService {
         status: "COMPLETED",
         amount: "0.00",
         balanceAfter: toMoney(wallet.balance).toFixed(2),
+        bonusAfter: Math.max(0, toMoney(wallet.bonusBalance)).toFixed(2),
         heldAfter: toMoney(wallet.balanceHeld).toFixed(2),
         description:
           description?.trim() || (locked ? `قفل کیف پول (${reason})` : "باز کردن قفل کیف پول"),
@@ -757,6 +868,7 @@ export class WalletService {
           status: "COMPLETED",
           amount: amount.toFixed(2),
           balanceAfter: nextBalance.toFixed(2),
+          bonusAfter: Math.max(0, toMoney(wallet.bonusBalance)).toFixed(2),
           heldAfter: held.toFixed(2),
           referenceCode: `ADMIN-WITHDRAW-${now.getTime()}`,
           description: input.description?.trim() || "برداشت کیف پول توسط ادمین",

@@ -144,7 +144,10 @@ export const TRANSACTION_TYPES = [
   "RELEASE",
   "FORFEIT",
   "PAYOUT",
+  "BONUS_CREDIT",
 ] as const;
+export const REFERRAL_STATUSES = ["COMPLETED"] as const;
+export type ReferralStatus = (typeof REFERRAL_STATUSES)[number];
 export const TRANSACTION_STATUSES = ["PENDING", "COMPLETED", "FAILED", "CANCELLED"] as const;
 export const WALLET_LOCK_REASONS = ["ADMIN", "CREDIT_LIMIT", "FRAUD"] as const;
 export type WalletLockReason = (typeof WALLET_LOCK_REASONS)[number];

@@ -30,6 +30,7 @@ import { listingPromotionRoutes } from "@modules/listing-promotion";
 import { promotionStyleBadgeRoutes } from "@modules/promotion-style-badge";
 import { walletRoutes } from "@modules/wallet";
 import { paymentRoutes } from "@modules/payment";
+import { referralRoutes } from "@modules/referral";
 import { videoRoutes } from "@modules/video";
 import { tagRoutes } from "@modules/tag";
 import {
@@ -87,6 +88,7 @@ rootRouter.use("/promotion-style-badges", promotionStyleBadgeRoutes);
 // ─── Wallet (balance, top-up, transaction history) ───────────────────────────
 rootRouter.use("/wallet", walletRoutes);
 rootRouter.use("/payments", paymentRoutes);
+rootRouter.use("/referral", referralRoutes);
 
 // ─── Content tags ─────────────────────────────────────────────────────────────
 rootRouter.use("/tags", tagRoutes);

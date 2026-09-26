@@ -522,14 +522,18 @@ export class BusinessService {
       SELECT 1 FROM ${sql.raw(listingsTable)} AS listing
       WHERE listing.business_id = ${businessProfiles.id}
         AND listing.status = 'ACTIVE'
+        AND listing.approval_status = 'APPROVED'
         AND listing.deleted_at IS NULL
+        AND (listing.published_at IS NULL OR listing.published_at <= CURRENT_TIMESTAMP(3))
     )`;
 
     const listingCountExpr = sql<number>`(
       SELECT COUNT(*) FROM ${sql.raw(listingsTable)} AS listing
       WHERE listing.business_id = ${businessProfiles.id}
         AND listing.status = 'ACTIVE'
+        AND listing.approval_status = 'APPROVED'
         AND listing.deleted_at IS NULL
+        AND (listing.published_at IS NULL OR listing.published_at <= CURRENT_TIMESTAMP(3))
     )`;
 
     const roleWhere = roleCandidates ? supplierRoleMembershipWhere(child.roles, roleCandidates) : undefined;

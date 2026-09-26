@@ -6,6 +6,8 @@ import type { GoodsBusinessKind } from "@/config/schema/enums";
 import { supplierListingServiceInstance, SupplierListingService } from "@modules/supply/supplier-listing.service";
 import type {
   AdminCreateSupplierListingSchemaType,
+  AdminSupplierListingListQuerySchemaType,
+  AdminSupplierListingReviewSchemaType,
   CreateSupplierListingSchemaType,
   SupplierListingMineQuerySchemaType,
   UpdateSupplierListingSchemaType,
@@ -56,10 +58,10 @@ export class SupplierListingController {
     const data = await this.service.create(req.userId!, this.kind, req.body, media);
     const message =
       this.kind === "INPUTS"
-        ? "نهاده ثبت شد"
+        ? "نهاده ثبت شد و پس از تأیید ادمین در پروفایل نمایش داده می‌شود"
         : this.kind === "EQUIPMENT"
-          ? "تجهیزات ثبت شد"
-          : "محصول ثبت شد";
+          ? "تجهیزات ثبت شد و پس از تأیید ادمین در پروفایل نمایش داده می‌شود"
+          : "محصول ثبت شد و پس از تأیید ادمین در پروفایل نمایش داده می‌شود";
     res.status(201).json(ApiResponse.success(data, message));
   });
 
@@ -75,16 +77,38 @@ export class SupplierListingController {
     res.status(201).json(ApiResponse.success(data, message));
   });
 
+  adminList = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as AdminSupplierListingListQuerySchemaType;
+    const data = await this.service.adminList(this.kind, query);
+    res.json(ApiResponse.success(data));
+  });
+
+  adminGet = catchAsync(async (req, res) => {
+    const data = await this.service.adminGet(this.kind, Number(req.params.id));
+    res.json(ApiResponse.success(data));
+  });
+
+  adminReview = catchAsync<AdminSupplierListingReviewSchemaType>(async (req, res) => {
+    const data = await this.service.adminReview(this.kind, Number(req.params.id), req.body);
+    const message =
+      req.body.approvalStatus === "APPROVED"
+        ? "آگهی تأیید و در پروفایل تأمین‌کننده منتشر شد"
+        : req.body.approvalStatus === "REJECTED"
+          ? "آگهی رد شد"
+          : "وضعیت بررسی به‌روزرسانی شد";
+    res.json(ApiResponse.success(data, message));
+  });
+
   update = catchAsync<UpdateSupplierListingSchemaType>(async (req, res) => {
     const mediaFiles = this.files.getFilesByField(req, "media");
     const media = mediaFiles.length > 0 ? mediaFiles.map((f) => f.path) : undefined;
     const data = await this.service.update(req.userId!, this.kind, Number(req.params.id), req.body, media);
     const message =
       this.kind === "INPUTS"
-        ? "نهاده به‌روزرسانی شد"
+        ? "نهاده به‌روزرسانی شد و دوباره در انتظار تأیید است"
         : this.kind === "EQUIPMENT"
-          ? "تجهیزات به‌روزرسانی شد"
-          : "محصول به‌روزرسانی شد";
+          ? "تجهیزات به‌روزرسانی شد و دوباره در انتظار تأیید است"
+          : "محصول به‌روزرسانی شد و دوباره در انتظار تأیید است";
     res.json(ApiResponse.success(data, message));
   });
 

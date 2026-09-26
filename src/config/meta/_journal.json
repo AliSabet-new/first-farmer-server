@@ -694,6 +694,20 @@
       "when": 1788700000000,
       "tag": "0099_report_entity_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "5",
+      "when": 1788701000000,
+      "tag": "0100_wallet_bonus_referral",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "5",
+      "when": 1788702000000,
+      "tag": "0101_supplier_listing_approval",
+      "breakpoints": true
     }
   ]
 }

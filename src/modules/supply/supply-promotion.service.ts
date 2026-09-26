@@ -156,7 +156,7 @@ export class SupplyPromotionService {
     returnPath?: string,
   ) {
     const wallet = await this.wallet.getWallet(userId);
-    const availableToSpend = Math.round(wallet.availableToSpend);
+    const availableToSpend = Math.round(wallet.availableForPromo);
     if (availableToSpend >= amount) {
       return this.completePromotion(userId, kind, requestId, action, amount);
     }
@@ -220,6 +220,7 @@ export class SupplyPromotionService {
       if (amount > 0) {
         await this.wallet.purchase(userId, amount, `ارتقای درخواست تأمین #${requestId}`, db, {
           allowCredit: true,
+          spendProfile: "promo",
           referenceType: kind === "PRODUCT" ? "PRODUCT_SUPPLY_REQUEST" : "INPUTS_SUPPLY_REQUEST",
           referenceId: requestId,
           referenceCode: `SUPPLY-PROMO-${action}-${kind}-${requestId}`,
