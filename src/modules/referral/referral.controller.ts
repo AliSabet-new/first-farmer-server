@@ -11,6 +11,11 @@ export class ReferralController {
     res.json(ApiResponse.success(data));
   });
 
+  listInvitees = catchAsync(async (req, res) => {
+    const data = await this.service.listInvitees(req.userId!);
+    res.json(ApiResponse.success(data));
+  });
+
   checkInvitePhone = catchAsync(async (req, res) => {
     const body = req.body as ReferralCheckPhoneBodyType;
     const data = await this.service.assertInvitePhoneIsNew(req.userId!, body.phone);

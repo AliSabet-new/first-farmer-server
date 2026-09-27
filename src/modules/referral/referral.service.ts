@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 
 import { referralCodes, referrals, users } from "@/config";
 import { CLIENT_URL, generateRandomCode } from "@/common";
@@ -87,6 +87,42 @@ export class ReferralService {
       sharePath,
       shareUrl,
     };
+  }
+
+  /** People who registered with this user's invite code. */
+  async listInvitees(userId: number) {
+    const rows = await this.db.instance
+      .select({
+        id: referrals.id,
+        userId: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        phone: users.phone,
+        joinedAt: referrals.createdAt,
+        bonusAmount: referrals.bonusAmount,
+      })
+      .from(referrals)
+      .innerJoin(users, eq(users.id, referrals.inviteeUserId))
+      .where(
+        and(
+          eq(referrals.referrerUserId, userId),
+          isNull(referrals.deletedAt),
+          isNull(users.deletedAt),
+        ),
+      )
+      .orderBy(desc(referrals.createdAt), desc(referrals.id));
+
+    return rows.map((row) => {
+      const name = [row.firstName, row.lastName].filter(Boolean).join(" ").trim();
+      return {
+        id: row.id,
+        userId: row.userId,
+        name: name || "کاربر اول کشاورز",
+        phone: row.phone,
+        joinedAt: row.joinedAt,
+        bonusAmount: Number(row.bonusAmount),
+      };
+    });
   }
 
   /**

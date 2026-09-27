@@ -9,6 +9,7 @@ const router = Router();
 
 router.use(authMiddlewareInstance.authenticate);
 router.get("/mine", referralControllerInstance.getMine);
+router.get("/invitees", referralControllerInstance.listInvitees);
 router.post(
   "/check-invite-phone",
   validate({ body: ReferralCheckPhoneBody }),
