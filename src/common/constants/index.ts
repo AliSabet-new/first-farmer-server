@@ -88,6 +88,8 @@ export const IMAGE_SIZES = {
   LARGE: { height: 512, width: 512, fit: "cover" as const },
   /** Home landing banner — keep in sync with client `LANDING_BANNER_UPLOAD` (2:1). */
   LANDING_BANNER: { width: 1200, height: 600, fit: "cover" as const },
+  /** Home popup — keep the full image, do not crop it into a banner. */
+  LANDING_POPUP: { width: 1080, height: 1440, fit: "inside" as const },
 } as const;
 
 export const OTP_EXPIRY_MS = 1000 * 60 * 2;

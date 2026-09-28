@@ -8,6 +8,10 @@ import {
   adminLandingBannerImageUpload,
 } from "@modules/admin/platform-settings/admin-landing-banner.controller";
 import {
+  adminLandingPopupController,
+  adminLandingPopupImageUpload,
+} from "@modules/admin/platform-settings/admin-landing-popup.controller";
+import {
   adminLandingPromoBannerController,
   adminLandingPromoBannerImageUpload,
 } from "@modules/admin/platform-settings/admin-landing-promo-banner.controller";
@@ -24,6 +28,7 @@ import { adminSearchSuggestionController } from "@modules/admin/platform-setting
 import {
   AdminLandingBannerBodySchema,
   AdminLandingBannerItemIdParamSchema,
+  AdminLandingPopupBodySchema,
   AdminLandingAboutBodySchema,
   AdminLandingMapPromoBodySchema,
   AdminLandingPromoBannerBodySchema,
@@ -61,6 +66,29 @@ bannerRouter.delete(
 );
 
 router.use("/landing-banners", bannerRouter);
+
+const popupRouter = Router();
+
+popupRouter.get("/", adminLandingPopupController.list);
+popupRouter.post(
+  "/",
+  adminLandingPopupImageUpload,
+  validate({ body: AdminLandingPopupBodySchema }),
+  adminLandingPopupController.create,
+);
+popupRouter.patch(
+  "/:itemId",
+  adminLandingPopupImageUpload,
+  validate({ params: AdminLandingBannerItemIdParamSchema, body: AdminLandingPopupBodySchema }),
+  adminLandingPopupController.update,
+);
+popupRouter.delete(
+  "/:itemId",
+  validate({ params: AdminLandingBannerItemIdParamSchema }),
+  adminLandingPopupController.remove,
+);
+
+router.use("/landing-popups", popupRouter);
 
 const promoBannerRouter = Router();
 

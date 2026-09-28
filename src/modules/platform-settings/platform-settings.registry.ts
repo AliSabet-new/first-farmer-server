@@ -6,6 +6,7 @@ export const PLATFORM_SETTING_KEYS = [
   "listing_expiry",
   "promotion_fees",
   "landing_banners",
+  "landing_popups",
   "landing_promo_banners",
   "landing_market_prices",
   "landing_map_promo",
@@ -239,6 +240,31 @@ export const LandingPromoBannersSettingsSchema = z.object({
 });
 
 export type LandingPromoBannersSettings = z.infer<typeof LandingPromoBannersSettingsSchema>;
+
+export const LandingPopupItemSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  title: z.string().trim().max(150).optional().nullable(),
+  imagePath: z.string().trim().min(1).max(512),
+  linkUrl: z.string().trim().max(500).optional().nullable(),
+  sortOrder: z.coerce.number().int().min(0).default(0),
+  isActive: z.coerce.boolean().default(true),
+  startsAt: z.coerce.date().optional().nullable(),
+  endsAt: z.coerce.date().optional().nullable(),
+  /** Seconds after the home page loads before the popup opens. */
+  delaySeconds: z.coerce.number().int().min(0).max(300).default(1),
+  /** Seconds the popup stays open. 0 means it stays until the user closes it. */
+  visibleSeconds: z.coerce.number().int().min(0).max(300).default(0),
+  /** How many times this device may see the popup. Closing counts as a view. */
+  maxShows: z.coerce.number().int().min(1).max(100).default(1),
+});
+
+export type LandingPopupItem = z.infer<typeof LandingPopupItemSchema>;
+
+export const LandingPopupsSettingsSchema = z.object({
+  items: z.array(LandingPopupItemSchema).default([]),
+});
+
+export type LandingPopupsSettings = z.infer<typeof LandingPopupsSettingsSchema>;
 
 export const LandingMarketPricesSettingsSchema = z.object({
   /** Empty = all active hubs ordered by sortOrder */
@@ -603,6 +629,7 @@ export const PLATFORM_SETTING_SCHEMAS = {
   listing_expiry: ListingExpirySettingsSchema,
   promotion_fees: PromotionFeesSettingsSchema,
   landing_banners: LandingBannersSettingsSchema,
+  landing_popups: LandingPopupsSettingsSchema,
   landing_promo_banners: LandingPromoBannersSettingsSchema,
   landing_market_prices: LandingMarketPricesSettingsSchema,
   landing_map_promo: LandingMapPromoSettingsSchema,
@@ -619,6 +646,7 @@ export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
   listing_expiry: ListingExpirySettingsSchema.parse({}),
   promotion_fees: PromotionFeesSettingsSchema.parse({}),
   landing_banners: LandingBannersSettingsSchema.parse({ items: [] }),
+  landing_popups: LandingPopupsSettingsSchema.parse({ items: [] }),
   landing_promo_banners: LandingPromoBannersSettingsSchema.parse({ items: [] }),
   landing_market_prices: LandingMarketPricesSettingsSchema.parse({}),
   landing_map_promo: LandingMapPromoSettingsSchema.parse({}),
@@ -638,6 +666,7 @@ export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
   listing_expiry: "انقضای آگهی‌ها و محصولات",
   promotion_fees: "تعرفه تبلیغات و ارتقا",
   landing_banners: "بنرهای صفحه اصلی",
+  landing_popups: "پاپ‌آپ صفحه اصلی",
   landing_promo_banners: "بنرهای دعوت صفحه اصلی",
   landing_market_prices: "قیمت‌های صفحه اصلی",
   landing_map_promo: "بنر نقشه صفحه اصلی",
@@ -692,6 +721,10 @@ export function filterActiveLandingBanners(items: LandingBannerItem[], now = new
 }
 
 export function filterActiveLandingPromoBanners(items: LandingPromoBannerItem[], now = new Date()): LandingPromoBannerItem[] {
+  return filterActiveScheduledLandingItems(items, now);
+}
+
+export function filterActiveLandingPopups(items: LandingPopupItem[], now = new Date()): LandingPopupItem[] {
   return filterActiveScheduledLandingItems(items, now);
 }
 

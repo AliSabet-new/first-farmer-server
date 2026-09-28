@@ -10,6 +10,7 @@ import {
   PLATFORM_SETTING_KEYS,
   type PlatformSettingKey,
   filterActiveLandingBanners,
+  filterActiveLandingPopups,
   isPlatformSettingKey,
   parsePlatformSettingValue,
   PromotionFeesSettingsSchema,
@@ -73,6 +74,14 @@ export class PlatformSettingsService {
       return {
         key: record.key,
         value: { items: filterActiveLandingBanners(parsed.items) },
+      };
+    }
+
+    if (key === "landing_popups") {
+      const parsed = parsePlatformSettingValue("landing_popups", record.value);
+      return {
+        key: record.key,
+        value: { items: filterActiveLandingPopups(parsed.items) },
       };
     }
 

@@ -4,6 +4,7 @@ import { categories } from "@/config";
 import { dbServiceInstance } from "@/core";
 import {
   filterActiveLandingBanners,
+  filterActiveLandingPopups,
   filterActiveLandingPromoBanners,
   filterActiveLandingShortcuts,
   resolveActiveLandingAbout,
@@ -169,6 +170,20 @@ export class LandingService {
   async getBanners() {
     const setting = await platformSettingsServiceInstance.get("landing_banners");
     return filterActiveLandingBanners(setting.items).map(slimLandingBanner);
+  }
+
+  async getPopups() {
+    const setting = await platformSettingsServiceInstance.get("landing_popups");
+    return filterActiveLandingPopups(setting.items).map((item) => ({
+      id: item.id,
+      title: item.title ?? null,
+      imagePath: item.imagePath,
+      linkUrl: item.linkUrl ?? null,
+      sortOrder: item.sortOrder,
+      delaySeconds: item.delaySeconds,
+      visibleSeconds: item.visibleSeconds,
+      maxShows: item.maxShows,
+    }));
   }
 
   async getPromoBanners() {

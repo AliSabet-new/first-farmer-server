@@ -28,6 +28,36 @@ export const AdminLandingBannerBodySchema = z.object({
 
 export type AdminLandingBannerBodyType = z.infer<typeof AdminLandingBannerBodySchema>;
 
+const formBoolean = z.preprocess((value) => {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "true" || normalized === "1") return true;
+    if (normalized === "false" || normalized === "0") return false;
+  }
+  return value;
+}, z.boolean().optional());
+
+const optionalDate = z.preprocess((value) => {
+  if (value === undefined) return undefined;
+  if (value == null || value === "") return null;
+  return value;
+}, z.coerce.date().nullable().optional());
+
+export const AdminLandingPopupBodySchema = z.object({
+  title: z.string().trim().max(150).optional().nullable(),
+  linkUrl: z.string().trim().max(500).optional().nullable(),
+  sortOrder: z.coerce.number().int().min(0).optional(),
+  isActive: formBoolean.optional(),
+  startsAt: optionalDate.optional(),
+  endsAt: optionalDate.optional(),
+  delaySeconds: z.coerce.number().int().min(0).max(300).optional(),
+  visibleSeconds: z.coerce.number().int().min(0).max(300).optional(),
+  maxShows: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+export type AdminLandingPopupBodyType = z.infer<typeof AdminLandingPopupBodySchema>;
+
 export const AdminLandingPromoBannerBodySchema = z.object({
   badgeLabel: z.string().trim().max(100).optional(),
   content: z.string().trim().max(1000).optional(),

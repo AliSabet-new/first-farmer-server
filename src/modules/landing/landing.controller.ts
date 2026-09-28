@@ -22,6 +22,11 @@ export class LandingController {
     res.json(ApiResponse.success({ items: data }));
   });
 
+  getPopups = catchAsync(async (_req, res) => {
+    const data = await this.service.getPopups();
+    res.json(ApiResponse.success({ items: data }));
+  });
+
   getPromoBanners = catchAsync(async (_req, res) => {
     const data = await this.service.getPromoBanners();
     res.json(ApiResponse.success({ items: data }));

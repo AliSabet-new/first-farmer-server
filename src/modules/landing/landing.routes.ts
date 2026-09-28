@@ -10,6 +10,7 @@ const router = Router();
 router.get("/", validate({ query: LandingQuerySchema }), landingControllerInstance.getHome);
 router.get("/counts", landingControllerInstance.getCounts);
 router.get("/banners", landingControllerInstance.getBanners);
+router.get("/popups", landingControllerInstance.getPopups);
 router.get("/promo-banners", landingControllerInstance.getPromoBanners);
 router.get("/about", landingControllerInstance.getAbout);
 router.get("/market-prices", landingControllerInstance.getMarketPrices);

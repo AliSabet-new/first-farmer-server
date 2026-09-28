@@ -1,6 +1,6 @@
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
-const LANDING_BANNER_DIRS = ["public/landing-banners", "public/landing-promo-banners"] as const;
+const LANDING_BANNER_DIRS = ["public/landing-banners", "public/landing-promo-banners", "public/landing-popups"] as const;
 
 export const normalizeLandingBannerImagePath = (value: string): string =>
   value.replace(/^\.\//, "").replace(/\\/g, "/").replace(/^\/+/, "");
