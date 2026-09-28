@@ -44,8 +44,24 @@ const optionalDate = z.preprocess((value) => {
   return value;
 }, z.coerce.date().nullable().optional());
 
+const optionalMarkup = z.preprocess((value) => {
+  if (value === undefined) return undefined;
+  if (value == null) return null;
+  const text = String(value).trim();
+  return text ? text : null;
+}, z.string().max(50_000).nullable().optional());
+
+const optionalCss = z.preprocess((value) => {
+  if (value === undefined) return undefined;
+  if (value == null) return null;
+  const text = String(value);
+  return text.trim() ? text : null;
+}, z.string().max(120_000).nullable().optional());
+
 export const AdminLandingPopupBodySchema = z.object({
   title: z.string().trim().max(150).optional().nullable(),
+  html: optionalMarkup,
+  htmlCss: optionalCss,
   linkUrl: z.string().trim().max(500).optional().nullable(),
   sortOrder: z.coerce.number().int().min(0).optional(),
   isActive: formBoolean.optional(),

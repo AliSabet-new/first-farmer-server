@@ -177,7 +177,9 @@ export class LandingService {
     return filterActiveLandingPopups(setting.items).map((item) => ({
       id: item.id,
       title: item.title ?? null,
-      imagePath: item.imagePath,
+      imagePath: item.imagePath ?? null,
+      html: item.html ?? null,
+      htmlCss: item.htmlCss ?? null,
       linkUrl: item.linkUrl ?? null,
       sortOrder: item.sortOrder,
       delaySeconds: item.delaySeconds,

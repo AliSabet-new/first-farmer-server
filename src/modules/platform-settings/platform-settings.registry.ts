@@ -241,22 +241,28 @@ export const LandingPromoBannersSettingsSchema = z.object({
 
 export type LandingPromoBannersSettings = z.infer<typeof LandingPromoBannersSettingsSchema>;
 
-export const LandingPopupItemSchema = z.object({
-  id: z.string().trim().min(1).max(64),
-  title: z.string().trim().max(150).optional().nullable(),
-  imagePath: z.string().trim().min(1).max(512),
-  linkUrl: z.string().trim().max(500).optional().nullable(),
-  sortOrder: z.coerce.number().int().min(0).default(0),
-  isActive: z.coerce.boolean().default(true),
-  startsAt: z.coerce.date().optional().nullable(),
-  endsAt: z.coerce.date().optional().nullable(),
-  /** Seconds after the home page loads before the popup opens. */
-  delaySeconds: z.coerce.number().int().min(0).max(300).default(1),
-  /** Seconds the popup stays open. 0 means it stays until the user closes it. */
-  visibleSeconds: z.coerce.number().int().min(0).max(300).default(0),
-  /** How many times this device may see the popup. Closing counts as a view. */
-  maxShows: z.coerce.number().int().min(1).max(100).default(1),
-});
+export const LandingPopupItemSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    title: z.string().trim().max(150).optional().nullable(),
+    imagePath: z.string().trim().min(1).max(512).optional().nullable(),
+    html: z.string().trim().max(50_000).optional().nullable(),
+    htmlCss: z.string().max(120_000).optional().nullable(),
+    linkUrl: z.string().trim().max(500).optional().nullable(),
+    sortOrder: z.coerce.number().int().min(0).default(0),
+    isActive: z.coerce.boolean().default(true),
+    startsAt: z.coerce.date().optional().nullable(),
+    endsAt: z.coerce.date().optional().nullable(),
+    /** Seconds after the home page loads before the popup opens. */
+    delaySeconds: z.coerce.number().int().min(0).max(300).default(1),
+    /** Seconds the popup stays open. 0 means it stays until the user closes it. */
+    visibleSeconds: z.coerce.number().int().min(0).max(300).default(0),
+    /** How many times this device may see the popup. Closing counts as a view. */
+    maxShows: z.coerce.number().int().min(1).max(100).default(1),
+  })
+  .refine((item) => Boolean(item.imagePath?.trim() || item.html?.trim()), {
+    message: "تصویر یا HTML الزامی است.",
+  });
 
 export type LandingPopupItem = z.infer<typeof LandingPopupItemSchema>;
 
