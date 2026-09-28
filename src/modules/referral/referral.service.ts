@@ -22,9 +22,13 @@ const normalizeCode = (raw: string) =>
 const clientOrigin = () =>
   (CLIENT_URL.split(",")[0] || "https://avalkeshavarz.ir").replace(/\/$/, "");
 
-/** Sign-in deep link — clicking sets referral automatically via ?ref=. */
+/** Sign-in deep link. ?ref= applies the code; backlink sends the new user to the app download page. */
 export function buildReferralSharePath(code: string) {
-  return `/auth/signin?ref=${encodeURIComponent(code)}`;
+  const params = new URLSearchParams({
+    ref: code,
+    backlink: "/download",
+  });
+  return `/auth/signin?${params.toString()}`;
 }
 
 export function buildReferralShareUrl(code: string) {
