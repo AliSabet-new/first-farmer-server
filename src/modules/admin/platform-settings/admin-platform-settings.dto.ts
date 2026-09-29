@@ -65,6 +65,7 @@ export const AdminLandingPopupBodySchema = z.object({
   linkUrl: z.string().trim().max(500).optional().nullable(),
   sortOrder: z.coerce.number().int().min(0).optional(),
   isActive: formBoolean.optional(),
+  audience: z.enum(["public", "authenticated"]).optional(),
   startsAt: optionalDate.optional(),
   endsAt: optionalDate.optional(),
   delaySeconds: z.coerce.number().int().min(0).max(300).optional(),

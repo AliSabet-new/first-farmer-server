@@ -185,6 +185,7 @@ export class LandingService {
       delaySeconds: item.delaySeconds,
       visibleSeconds: item.visibleSeconds,
       maxShows: item.maxShows,
+      audience: item.audience,
     }));
   }
 

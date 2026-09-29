@@ -251,6 +251,8 @@ export const LandingPopupItemSchema = z
     linkUrl: z.string().trim().max(500).optional().nullable(),
     sortOrder: z.coerce.number().int().min(0).default(0),
     isActive: z.coerce.boolean().default(true),
+    /** public: everyone. authenticated: signed-in users only. */
+    audience: z.enum(["public", "authenticated"]).default("public"),
     startsAt: z.coerce.date().optional().nullable(),
     endsAt: z.coerce.date().optional().nullable(),
     /** Seconds after the home page loads before the popup opens. */
