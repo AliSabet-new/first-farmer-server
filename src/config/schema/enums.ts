@@ -177,6 +177,11 @@ export const GATEWAY_FULFILLMENT_STATUSES = ["PENDING", "COMPLETED", "FAILED", "
 export type GatewayPaymentPurpose = (typeof GATEWAY_PAYMENT_PURPOSES)[number];
 export type GatewayPaymentStatus = (typeof GATEWAY_PAYMENT_STATUSES)[number];
 export type GatewayFulfillmentStatus = (typeof GATEWAY_FULFILLMENT_STATUSES)[number];
+
+export const INVOICE_STATUSES = ["ISSUED", "VOID"] as const;
+export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
+export const INVOICE_SOURCE_TYPES = ["PAYMENT", "WALLET_PURCHASE", "ADMIN_ADJUST", "MANUAL"] as const;
+export type InvoiceSourceType = (typeof INVOICE_SOURCE_TYPES)[number];
 export const DEVICE_PLATFORMS = ["android", "ios", "web"] as const;
 export const AUDIT_LOG_CATEGORIES = ["AUTH", "LISTING", "MESSAGE", "ADMIN", "SYSTEM"] as const;
 

@@ -708,6 +708,13 @@
       "when": 1788702000000,
       "tag": "0101_supplier_listing_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "5",
+      "when": 1788703000000,
+      "tag": "0102_billing_invoices",
+      "breakpoints": true
     }
   ]
 }

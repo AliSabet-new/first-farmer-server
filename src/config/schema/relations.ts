@@ -30,6 +30,7 @@ import {
   walletHolds,
   walletTransactions,
   payments,
+  invoices,
   referralCodes,
   referrals,
   businessProfiles,
@@ -64,6 +65,7 @@ export const usersRelations = relations(users, ({ many, one }) => ({
   orders: many(orders),
   wallets: many(wallets),
   payments: many(payments),
+  invoices: many(invoices, { relationName: "invoiceOwner" }),
   legacyIds: many(userLegacyIds),
   referralCode: one(referralCodes, {
     fields: [users.id],
@@ -83,6 +85,19 @@ export const userLegacyIdsRelations = relations(userLegacyIds, ({ one }) => ({
 
 export const paymentsRelations = relations(payments, ({ one }) => ({
   user: one(users, { fields: [payments.userId], references: [users.id] }),
+}));
+
+export const invoicesRelations = relations(invoices, ({ one }) => ({
+  user: one(users, {
+    fields: [invoices.userId],
+    references: [users.id],
+    relationName: "invoiceOwner",
+  }),
+  issuedByAdmin: one(users, {
+    fields: [invoices.issuedByAdminId],
+    references: [users.id],
+    relationName: "invoiceIssuer",
+  }),
 }));
 
 export const walletsRelations = relations(wallets, ({ one, many }) => ({

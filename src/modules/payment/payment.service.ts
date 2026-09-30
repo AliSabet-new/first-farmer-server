@@ -13,6 +13,7 @@ import {
 import { AppError } from "@/core";
 import { DBService, dbServiceInstance } from "@/core";
 import { WalletService, walletServiceInstance } from "@modules/wallet/wallet.service";
+import { invoiceServiceInstance } from "@modules/billing/invoice.service";
 import { requestSepToken, verifySepTransaction } from "@modules/payment/sep.client";
 import {
   PromotionPaymentMetadataSchema,
@@ -181,6 +182,9 @@ export class PaymentService {
         payment.fulfillmentStatus === "PENDING"
           ? await this.fulfillPaidPayment(payment)
           : payment.fulfillmentStatus;
+      if (fulfillment === "COMPLETED" || (payment.purpose === "WALLET_TOPUP" && fulfillment === "SKIPPED")) {
+        await invoiceServiceInstance.tryAutoIssueFromPayment(payment.id);
+      }
       const status = resultStatus(fulfillment, payment.purpose);
       return this.callbackResponse(resultUrl(status, { next: returnPath }), options);
     }
@@ -228,6 +232,9 @@ export class PaymentService {
         traceNo: verified.traceNo || asString(raw.TraceNo),
       });
       const fulfillment = await this.fulfillPaidPayment(paid);
+      if (fulfillment === "COMPLETED" || (paid.purpose === "WALLET_TOPUP" && fulfillment === "SKIPPED")) {
+        await invoiceServiceInstance.tryAutoIssueFromPayment(paid.id);
+      }
       const status = resultStatus(fulfillment, paid.purpose);
       return this.callbackResponse(resultUrl(status, { next: returnPath }), options);
     } catch (error) {
@@ -275,6 +282,31 @@ export class PaymentService {
       const [updated] = await tx.select().from(payments).where(eq(payments.id, locked.id)).limit(1);
       return updated ?? { ...locked, status: "PAID" as const, refNum: input.refNum };
     });
+  }
+
+  async adminRetryFulfill(paymentId: number) {
+    const [payment] = await this.db.instance.select().from(payments).where(eq(payments.id, paymentId)).limit(1);
+    if (!payment) throw new AppError("پرداخت یافت نشد.", 404);
+    if (payment.status !== "PAID") throw new AppError("فقط پرداخت‌های تأییدشده قابل تکمیل مجدد هستند.", 409);
+    if (payment.fulfillmentStatus === "COMPLETED" || payment.fulfillmentStatus === "SKIPPED") {
+      throw new AppError("این پرداخت قبلاً تکمیل شده است.", 409);
+    }
+
+    if (payment.fulfillmentStatus === "FAILED") {
+      await this.db.instance
+        .update(payments)
+        .set({ fulfillmentStatus: "PENDING", failureReason: null, fulfilledAt: null })
+        .where(eq(payments.id, payment.id));
+    }
+
+    const [fresh] = await this.db.instance.select().from(payments).where(eq(payments.id, payment.id)).limit(1);
+    const fulfillment = await this.fulfillPaidPayment(fresh ?? payment);
+    if (fulfillment === "COMPLETED" || ((fresh ?? payment).purpose === "WALLET_TOPUP" && fulfillment === "SKIPPED")) {
+      await invoiceServiceInstance.tryAutoIssueFromPayment(payment.id);
+    }
+
+    const [updated] = await this.db.instance.select().from(payments).where(eq(payments.id, payment.id)).limit(1);
+    return updated!;
   }
 
   private async fulfillPaidPayment(payment: typeof payments.$inferSelect) {

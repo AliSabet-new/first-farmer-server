@@ -23,6 +23,7 @@ import {
   adminLandingAboutController,
   adminLandingAboutImageUpload,
 } from "@modules/admin/platform-settings/admin-landing-about.controller";
+import { adminMediaController, adminMediaImageUpload } from "@modules/admin/platform-settings/admin-media.controller";
 import { adminPromotionFeesController } from "@modules/admin/platform-settings/admin-promotion-fees.controller";
 import { adminSearchSuggestionController } from "@modules/admin/platform-settings/admin-search-suggestion.controller";
 import {
@@ -183,6 +184,8 @@ searchSuggestionsRouter.delete(
 );
 
 router.use("/search-suggestions", searchSuggestionsRouter);
+
+router.post("/media", adminMediaImageUpload, adminMediaController.upload);
 
 router.get("/", adminPlatformSettingsController.list);
 router.get("/:key", validate({ params: AdminPlatformSettingKeyParamSchema }), adminPlatformSettingsController.findOne);

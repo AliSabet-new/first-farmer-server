@@ -12,6 +12,7 @@ import { adminCategoryRoutes } from "@modules/admin/categories/admin-category.ro
 import { adminReportRoutes } from "@modules/admin/reports/admin-report.routes";
 import { adminTicketRoutes } from "@modules/admin/tickets/admin-ticket.routes";
 import { adminPlatformSettingsRoutes } from "@modules/admin/platform-settings";
+import { adminBillingRoutes } from "@modules/admin/billing/admin-billing.routes";
 import { adminMarketPriceRoutes } from "@modules/admin/market-prices";
 import { adminVideoRoutes } from "@modules/admin/videos/admin-video.routes";
 import { adminTagRoutes } from "@modules/admin/tags/admin-tag.routes";
@@ -44,6 +45,7 @@ router.use("/reports", adminReportRoutes);
 router.use("/reviews", adminReviewRoutes);
 router.use("/tickets", adminTicketRoutes);
 router.use("/platform-settings", adminPlatformSettingsRoutes);
+router.use("/billing", adminBillingRoutes);
 router.use("/market-prices", adminMarketPriceRoutes);
 router.use("/videos", adminVideoRoutes);
 router.use("/tags", adminTagRoutes);

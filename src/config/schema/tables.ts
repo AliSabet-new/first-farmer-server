@@ -72,6 +72,8 @@ import {
   GATEWAY_PAYMENT_PURPOSES,
   GATEWAY_PAYMENT_STATUSES,
   GATEWAY_FULFILLMENT_STATUSES,
+  INVOICE_STATUSES,
+  INVOICE_SOURCE_TYPES,
   USER_LEGACY_SOURCES,
   USER_RESPONSE_STATUSES,
   VIDEO_ENTITY_TYPES,
@@ -1065,6 +1067,40 @@ export const payments = mysqlTable(
     uniqueIndex("uk_payments_ref_num").on(t.refNum),
     index("ix_payments_user_status").on(t.userId, t.status),
     index("ix_payments_created_at").on(t.createdAt),
+  ],
+);
+
+/** Formal billing invoices issued from gateway payments or wallet purchases. */
+export const invoices = mysqlTable(
+  "invoices",
+  {
+    id: bigPk(),
+    publicId: char("public_id", { length: 36 }).notNull(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    status: mysqlEnum("status", INVOICE_STATUSES).notNull().default("ISSUED"),
+    sourceType: mysqlEnum("source_type", INVOICE_SOURCE_TYPES).notNull(),
+    sourceId: varchar("source_id", { length: 64 }),
+    amount: decimal("amount", { precision: 14, scale: 2 }).notNull(),
+    currencyCode: char("currency_code", { length: 3 }).notNull().default("IRR"),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description"),
+    lineItems: json("line_items"),
+    metadata: json("metadata"),
+    issuedAt: timestamp("issued_at", { fsp: 3, mode: "date" }).notNull(),
+    voidedAt: timestamp("voided_at", { fsp: 3, mode: "date" }),
+    issuedByAdminId: bigint("issued_by_admin_id", { mode: "number", unsigned: true }).references(() => users.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_invoices_public_id").on(t.publicId),
+    uniqueIndex("uk_invoices_source").on(t.sourceType, t.sourceId),
+    index("ix_invoices_user_status").on(t.userId, t.status),
+    index("ix_invoices_issued_at").on(t.issuedAt),
   ],
 );
 
