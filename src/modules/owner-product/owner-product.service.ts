@@ -89,7 +89,6 @@ export class OwnerProductService {
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
-      listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
       ids ? inArray(ownerProductRegistrations.id, ids) : undefined,
       ownerFilter,
       listingSearchWhere(ownerProductRegistrations.title, search),
@@ -139,8 +138,12 @@ export class OwnerProductService {
       countQuery.where(where),
     ]);
 
+    const packed = await this.packList(rows);
     return {
-      data: await this.packList(rows),
+      data: packed.map((row) => ({
+        ...row,
+        ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays),
+      })),
       pagination: buildPagePagination(page, limit, total),
     };
   }
@@ -316,7 +319,14 @@ export class OwnerProductService {
   async getPublic(id: number) {
     const row = await this.findApprovedRow(id);
     void this.incrementViewCount(id);
-    return this.packDetail(row);
+    const [packed, expiry] = await Promise.all([
+      this.packDetail(row),
+      platformSettingsServiceInstance.get("listing_expiry"),
+    ]);
+    return {
+      ...packed,
+      ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays),
+    };
   }
 
   async listSimilarPublic(id: number, limit = 8) {
@@ -711,8 +721,6 @@ export class OwnerProductService {
   }
 
   private async findApprovedRow(id: number) {
-    const expiry = await platformSettingsServiceInstance.get("listing_expiry");
-
     const [row] = await this.db.instance
       .select({
         ...OWNER_PRODUCT_DETAIL_SELECT,
@@ -726,11 +734,7 @@ export class OwnerProductService {
       .from(ownerProductRegistrations)
       .leftJoin(users, eq(ownerProductRegistrations.userId, users.id))
       .where(
-        and(
-          eq(ownerProductRegistrations.id, id),
-          publishableFeedWhere(ownerProductRegistrations),
-          listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
-        ),
+        and(eq(ownerProductRegistrations.id, id), publishableFeedWhere(ownerProductRegistrations)),
       )
       .limit(1);
 

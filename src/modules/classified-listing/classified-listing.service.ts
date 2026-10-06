@@ -70,7 +70,6 @@ export class ClassifiedListingService {
 
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),
-      listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
       ids ? inArray(classifiedListings.id, ids) : undefined,
       userId ? eq(classifiedListings.userId, userId) : undefined,
       listingSearchWhere(classifiedListings.title, search),
@@ -102,8 +101,12 @@ export class ClassifiedListingService {
       this.db.instance.select({ total: count() }).from(classifiedListings).where(where),
     ]);
 
+    const packed = await this.packList(rows);
     return {
-      data: await this.packList(rows),
+      data: packed.map((row) => ({
+        ...row,
+        ...listingVisibilityMeta(row.publishedAt, expiry.classifiedVisibilityDays),
+      })),
       pagination: buildPagePagination(page, limit, total),
     };
   }
@@ -250,7 +253,14 @@ export class ClassifiedListingService {
   async getPublic(id: number) {
     const row = await this.findApprovedRow(id);
     void this.incrementViewCount(id);
-    return this.packDetail(row);
+    const [packed, expiry] = await Promise.all([
+      this.packDetail(row),
+      platformSettingsServiceInstance.get("listing_expiry"),
+    ]);
+    return {
+      ...packed,
+      ...listingVisibilityMeta(row.publishedAt, expiry.classifiedVisibilityDays),
+    };
   }
 
   async listSimilarPublic(id: number, limit = 8) {
@@ -620,8 +630,6 @@ export class ClassifiedListingService {
   }
 
   private async findApprovedRow(id: number) {
-    const expiry = await platformSettingsServiceInstance.get("listing_expiry");
-
     const [row] = await this.db.instance
       .select({
         ...CLASSIFIED_DETAIL_SELECT,
@@ -635,11 +643,7 @@ export class ClassifiedListingService {
       .from(classifiedListings)
       .leftJoin(users, eq(classifiedListings.userId, users.id))
       .where(
-        and(
-          eq(classifiedListings.id, id),
-          publishableFeedWhere(classifiedListings),
-          listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
-        ),
+        and(eq(classifiedListings.id, id), publishableFeedWhere(classifiedListings)),
       )
       .limit(1);
 
