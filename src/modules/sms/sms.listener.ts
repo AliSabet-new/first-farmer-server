@@ -4,6 +4,8 @@ import { eventEmitterServiceInstance } from "@/core";
 import {
   FARAZ_SMS_ADV_PATTERN_ID,
   FARAZ_SMS_ADV_SCHEDULE_PATTERN_ID,
+  FARAZ_SMS_BULK_ADV_PATTERN_ID,
+  FARAZ_SMS_BULK_PRODUCT_PATTERN_ID,
   FARAZ_SMS_NUMBER1,
   FARAZ_SMS_NUMBER2,
   FARAZ_SMS_OTP_PATTERN_ID,
@@ -19,6 +21,8 @@ const PROP_PATTERN_ID = FARAZ_SMS_PROP_PATTERN_ID;
 const ADV_PATTERN_ID = FARAZ_SMS_ADV_PATTERN_ID;
 const PROP_SCHEDULE_PATTERN_ID = FARAZ_SMS_PROP_SCHEDULE_PATTERN_ID;
 const ADV_SCHEDULE_PATTERN_ID = FARAZ_SMS_ADV_SCHEDULE_PATTERN_ID;
+const BULK_ADV_PATTERN_ID = FARAZ_SMS_BULK_ADV_PATTERN_ID;
+const BULK_PRODUCT_PATTERN_ID = FARAZ_SMS_BULK_PRODUCT_PATTERN_ID;
 const TEHRAN = "Asia/Tehran";
 
 /** Aval always sends listing SMS from NUMBER2. */
@@ -185,6 +189,33 @@ class SmsService {
       console.info("[SMS] scheduleAd ok", { phone, id, scheduledAt });
     } catch (error) {
       console.error("[SMS] scheduleAd error:", smsErrorDetail(error), payload);
+    }
+  }
+
+  /** Admin Excel broadcast. Ads and products use separate Faraz patterns; only `title` is filled. */
+  async sendBulkTitle(
+    kind: "classified" | "owner-product",
+    phone: string,
+    title: string,
+  ): Promise<{ ok: boolean; error?: string }> {
+    const patternId = kind === "classified" ? BULK_ADV_PATTERN_ID : BULK_PRODUCT_PATTERN_ID;
+    if (!patternId) {
+      const envName =
+        kind === "classified" ? "FARAZ_SMS_BULK_ADV_PATTERN_ID" : "FARAZ_SMS_BULK_PRODUCT_PATTERN_ID";
+      return { ok: false, error: `الگوی پیامک تنظیم نشده (${envName})` };
+    }
+    const payload = {
+      code: patternId,
+      sender: listingSender(),
+      recipient: phone,
+      variable: { title: truncateTitle(title) },
+    };
+    try {
+      await httpClientInstance.smsApi().post("/", payload);
+      return { ok: true };
+    } catch (error) {
+      console.error("[SMS] sendBulkTitle error:", smsErrorDetail(error), { kind, phone });
+      return { ok: false, error: "ارسال پیامک ناموفق بود" };
     }
   }
 
