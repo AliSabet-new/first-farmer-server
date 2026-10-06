@@ -178,7 +178,7 @@ export class AdminOwnerProductService {
   }
 
   async create(data: AdminOwnerProductCreateBodyType, mediaPaths: string[], actorUserId: number) {
-    const { userId: rawUserId, ownerPhone, ownerFirstName, ownerLastName, sendSms, ...product } = data;
+    const { userId: rawUserId, ownerPhone, ownerFirstName, ownerLastName, sendSms, expiresAt, ...product } = data;
     const userId = await resolveOrCreateListingOwner(this.db.instance, {
       userId: rawUserId,
       ownerPhone,
@@ -193,6 +193,7 @@ export class AdminOwnerProductService {
         approvalStatus: "APPROVED",
         status: "ACTIVE",
         publishedAt: product.publishedAt ?? created.publishedAt ?? new Date(),
+        expiresAt: expiresAt ?? null,
         firstMessage: true,
         updatedAt: new Date(),
       })
@@ -286,6 +287,7 @@ export class AdminOwnerProductService {
       approvalRejectReason: rejectReasonPatch,
       status: statusPatch,
       publishedAt: publishedAtPatch,
+      expiresAt: data.expiresAt,
     });
 
     if (Object.keys(payload).length > 0) {

@@ -64,14 +64,23 @@ export function listingVisibilityWhere(publishedAtCol: MySqlColumn, visibilityDa
   return or(isNull(publishedAtCol), gte(publishedAtCol, visibleSince));
 }
 
-/** End of the public show window based on platform `listing_expiry` days. */
+function parseListingInstant(value: Date | string | null | undefined): Date | null {
+  if (value == null || value === "") return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** End of the public show window. An admin-set `expiresAt` wins over platform days. */
 export function listingVisibilityExpiresAt(
   publishedAt: Date | string | null | undefined,
   visibilityDays: number,
+  explicitExpiresAt?: Date | string | null,
 ): Date | null {
+  const explicit = parseListingInstant(explicitExpiresAt);
+  if (explicit) return explicit;
   if (visibilityDays <= 0 || publishedAt == null) return null;
-  const published = publishedAt instanceof Date ? publishedAt : new Date(publishedAt);
-  if (Number.isNaN(published.getTime())) return null;
+  const published = parseListingInstant(publishedAt);
+  if (!published) return null;
   return new Date(published.getTime() + visibilityDays * MS_DAY);
 }
 
@@ -80,12 +89,13 @@ export function isListingVisibilityExpired(
   publishedAt: Date | string | null | undefined,
   visibilityDays: number,
   now = new Date(),
+  explicitExpiresAt?: Date | string | null,
 ): boolean {
-  const expiresAt = listingVisibilityExpiresAt(publishedAt, visibilityDays);
+  const expiresAt = listingVisibilityExpiresAt(publishedAt, visibilityDays, explicitExpiresAt);
   if (!expiresAt) return false;
   // Scheduled (future) publish is not expired yet.
-  const published = publishedAt instanceof Date ? publishedAt : new Date(publishedAt!);
-  if (published.getTime() > now.getTime()) return false;
+  const published = parseListingInstant(publishedAt);
+  if (published && published.getTime() > now.getTime()) return false;
   return now.getTime() > expiresAt.getTime();
 }
 
@@ -93,10 +103,11 @@ export function listingVisibilityMeta(
   publishedAt: Date | string | null | undefined,
   visibilityDays: number,
   now = new Date(),
+  explicitExpiresAt?: Date | string | null,
 ) {
-  const expiresAt = listingVisibilityExpiresAt(publishedAt, visibilityDays);
+  const expiresAt = listingVisibilityExpiresAt(publishedAt, visibilityDays, explicitExpiresAt);
   return {
-    isExpired: isListingVisibilityExpired(publishedAt, visibilityDays, now),
+    isExpired: isListingVisibilityExpired(publishedAt, visibilityDays, now, explicitExpiresAt),
     expiresAt: expiresAt ? expiresAt.toISOString() : null,
   };
 }

@@ -63,6 +63,7 @@ type ListingRow = {
   promotionUntil: Date | null;
   promotionDiscountPercent: string | null;
   publishedAt: Date | null;
+  expiresAt: Date | null;
 };
 
 type PromotionUpdate = {
@@ -114,7 +115,7 @@ export class ListingPromotionService {
     const amount = Math.round(this.resolveFee(settings, entity, body.type, body.specialSaleDays));
     listingId = Number(listingId);
     const listing = await this.getListing(entity, listingId, { ownerUserId: userId });
-    await this.assertListingNotExpired(entity, listing.publishedAt);
+    await this.assertListingNotExpired(entity, listing.publishedAt, listing.expiresAt);
     this.validatePromotionBody(entity, listing, body);
     body.promotionStyleBadge = (await this.resolveStyleBadge(entity, body.type, body.promotionStyleBadge)) ?? undefined;
 
@@ -153,7 +154,7 @@ export class ListingPromotionService {
 
   async fulfillAfterTopUp(userId: number, metadata: PromotionPaymentMetadata, tx: DbOrTx) {
     const listing = await this.getListing(metadata.entity, metadata.listingId, { ownerUserId: userId }, tx);
-    await this.assertListingNotExpired(metadata.entity, listing.publishedAt);
+    await this.assertListingNotExpired(metadata.entity, listing.publishedAt, listing.expiresAt);
     const body: ListingPromotionPurchaseBodyType = {
       type: metadata.type,
       discountPercent: metadata.discountPercent,
@@ -460,6 +461,7 @@ export class ListingPromotionService {
           promotionUntil: classifiedListings.promotionUntil,
           promotionDiscountPercent: classifiedListings.promotionDiscountPercent,
           publishedAt: classifiedListings.publishedAt,
+          expiresAt: classifiedListings.expiresAt,
         })
         .from(classifiedListings)
         .where(
@@ -485,6 +487,7 @@ export class ListingPromotionService {
           promotionUntil: ownerProductRegistrations.promotionUntil,
           promotionDiscountPercent: ownerProductRegistrations.promotionDiscountPercent,
           publishedAt: ownerProductRegistrations.publishedAt,
+          expiresAt: ownerProductRegistrations.expiresAt,
         })
         .from(ownerProductRegistrations)
         .where(
@@ -506,12 +509,13 @@ export class ListingPromotionService {
   private async assertListingNotExpired(
     entity: PromotableEntityType,
     publishedAt: Date | string | null | undefined,
+    explicitExpiresAt?: Date | string | null,
   ) {
     if (entity !== "CLASSIFIED" && entity !== "OWNER_PRODUCT") return;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const days =
       entity === "CLASSIFIED" ? expiry.classifiedVisibilityDays : expiry.ownerProductVisibilityDays;
-    if (isListingVisibilityExpired(publishedAt, days)) {
+    if (isListingVisibilityExpired(publishedAt, days, new Date(), explicitExpiresAt)) {
       throw new AppError(EXPIRED_PROMOTION_MESSAGE[entity] ?? "مدت نمایش به پایان رسیده است.", 403);
     }
   }

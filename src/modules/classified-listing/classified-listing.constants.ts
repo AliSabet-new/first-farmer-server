@@ -14,6 +14,7 @@ export const CLASSIFIED_LIST_SELECT = {
   provinceId: classifiedListings.provinceId,
   categoryId: classifiedListings.categoryId,
   publishedAt: classifiedListings.publishedAt,
+  expiresAt: classifiedListings.expiresAt,
   viewCount: classifiedListings.viewCount,
   createdAt: classifiedListings.createdAt,
   promotionTier: classifiedListings.promotionTier,

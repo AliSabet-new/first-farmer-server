@@ -15,6 +15,7 @@ export const OWNER_PRODUCT_LIST_SELECT = {
   cityId: ownerProductRegistrations.cityId,
   categoryId: ownerProductRegistrations.categoryId,
   publishedAt: ownerProductRegistrations.publishedAt,
+  expiresAt: ownerProductRegistrations.expiresAt,
   viewCount: ownerProductRegistrations.viewCount,
   plantedAt: ownerProductRegistrations.plantedAt,
   harvestedAt: ownerProductRegistrations.harvestedAt,

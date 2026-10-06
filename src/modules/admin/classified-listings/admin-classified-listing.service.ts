@@ -177,7 +177,7 @@ export class AdminClassifiedListingService {
   }
 
   async create(data: AdminClassifiedCreateBodyType, mediaPaths: string[], actorUserId: number) {
-    const { userId: rawUserId, ownerPhone, ownerFirstName, ownerLastName, sendSms, ...listing } = data;
+    const { userId: rawUserId, ownerPhone, ownerFirstName, ownerLastName, sendSms, expiresAt, ...listing } = data;
     const userId = await resolveOrCreateListingOwner(this.db.instance, {
       userId: rawUserId,
       ownerPhone,
@@ -192,6 +192,7 @@ export class AdminClassifiedListingService {
         approvalStatus: "APPROVED",
         status: "ACTIVE",
         publishedAt: listing.publishedAt ?? created.publishedAt ?? new Date(),
+        expiresAt: expiresAt ?? null,
         firstMessage: true,
         updatedAt: new Date(),
       })
@@ -269,6 +270,7 @@ export class AdminClassifiedListingService {
       approvalRejectReason: rejectReasonPatch,
       status: statusPatch,
       publishedAt: publishedAtPatch,
+      expiresAt: data.expiresAt,
     });
 
     if (Object.keys(payload).length > 0) {

@@ -103,9 +103,14 @@ export class ClassifiedListingService {
 
     const packed = await this.packList(rows);
     return {
-      data: packed.map((row) => ({
+      data: packed.map((row, index) => ({
         ...row,
-        ...listingVisibilityMeta(row.publishedAt, expiry.classifiedVisibilityDays),
+        ...listingVisibilityMeta(
+          row.publishedAt,
+          expiry.classifiedVisibilityDays,
+          new Date(),
+          rows[index]?.expiresAt,
+        ),
       })),
       pagination: buildPagePagination(page, limit, total),
     };
@@ -259,7 +264,7 @@ export class ClassifiedListingService {
     ]);
     return {
       ...packed,
-      ...listingVisibilityMeta(row.publishedAt, expiry.classifiedVisibilityDays),
+      ...listingVisibilityMeta(row.publishedAt, expiry.classifiedVisibilityDays, new Date(), row.expiresAt),
     };
   }
 
@@ -458,9 +463,14 @@ export class ClassifiedListingService {
 
     const packed = await this.packList(rows);
     return {
-      data: packed.map((row) => ({
+      data: packed.map((row, index) => ({
         ...row,
-        ...listingVisibilityMeta(row.publishedAt, expiry.classifiedVisibilityDays),
+        ...listingVisibilityMeta(
+          row.publishedAt,
+          expiry.classifiedVisibilityDays,
+          new Date(),
+          rows[index]?.expiresAt,
+        ),
       })),
       pagination: buildPagePagination(page, limit, total),
     };
@@ -474,7 +484,7 @@ export class ClassifiedListingService {
     ]);
     return {
       ...packed,
-      ...listingVisibilityMeta(row.publishedAt, expiry.classifiedVisibilityDays),
+      ...listingVisibilityMeta(row.publishedAt, expiry.classifiedVisibilityDays, new Date(), row.expiresAt),
     };
   }
 
@@ -537,7 +547,7 @@ export class ClassifiedListingService {
 
     return this.db.instance.transaction(async (tx) => {
       const existing = await this.findOwnedRow(id, userId, tx);
-      await this.assertNotVisibilityExpired(existing.publishedAt);
+      await this.assertNotVisibilityExpired(existing.publishedAt, existing.expiresAt);
 
       if (data.categoryId != null) await this.assertCategory(tx, data.categoryId);
 
@@ -595,7 +605,7 @@ export class ClassifiedListingService {
 
   async setVisibility(userId: number, id: number, status: "ACTIVE" | "INACTIVE") {
     const existing = await this.findOwnedRow(id, userId);
-    await this.assertNotVisibilityExpired(existing.publishedAt);
+    await this.assertNotVisibilityExpired(existing.publishedAt, existing.expiresAt);
     await this.db.instance
       .update(classifiedListings)
       .set({ status, updatedAt: new Date() })
@@ -662,9 +672,12 @@ export class ClassifiedListingService {
     return row;
   }
 
-  private async assertNotVisibilityExpired(publishedAt: Date | string | null | undefined) {
+  private async assertNotVisibilityExpired(
+    publishedAt: Date | string | null | undefined,
+    explicitExpiresAt?: Date | string | null,
+  ) {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
-    if (isListingVisibilityExpired(publishedAt, expiry.classifiedVisibilityDays)) {
+    if (isListingVisibilityExpired(publishedAt, expiry.classifiedVisibilityDays, new Date(), explicitExpiresAt)) {
       throw new AppError(EXPIRED_LISTING_MESSAGE, 403);
     }
   }

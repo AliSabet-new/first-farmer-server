@@ -142,7 +142,7 @@ export class OwnerProductService {
     return {
       data: packed.map((row) => ({
         ...row,
-        ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays),
+        ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays, new Date(), row.expiresAt),
       })),
       pagination: buildPagePagination(page, limit, total),
     };
@@ -325,7 +325,7 @@ export class OwnerProductService {
     ]);
     return {
       ...packed,
-      ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays),
+      ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays, new Date(), row.expiresAt),
     };
   }
 
@@ -526,7 +526,7 @@ export class OwnerProductService {
     return {
       data: packed.map((row) => ({
         ...row,
-        ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays),
+        ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays, new Date(), row.expiresAt),
       })),
       pagination: buildPagePagination(page, limit, total),
     };
@@ -540,7 +540,7 @@ export class OwnerProductService {
     ]);
     return {
       ...packed,
-      ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays),
+      ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays, new Date(), row.expiresAt),
     };
   }
 
@@ -613,7 +613,7 @@ export class OwnerProductService {
 
     return this.db.instance.transaction(async (tx) => {
       const existing = await this.findOwnedRow(id, userId, tx);
-      await this.assertNotVisibilityExpired(existing.publishedAt);
+      await this.assertNotVisibilityExpired(existing.publishedAt, existing.expiresAt);
 
       if (data.categoryId != null) await this.assertCategory(tx, data.categoryId);
 
@@ -674,7 +674,7 @@ export class OwnerProductService {
 
   async setVisibility(userId: number, id: number, status: "ACTIVE" | "INACTIVE") {
     const existing = await this.findOwnedRow(id, userId);
-    await this.assertNotVisibilityExpired(existing.publishedAt);
+    await this.assertNotVisibilityExpired(existing.publishedAt, existing.expiresAt);
     await this.db.instance
       .update(ownerProductRegistrations)
       .set({ status, updatedAt: new Date() })
@@ -768,9 +768,12 @@ export class OwnerProductService {
     return row;
   }
 
-  private async assertNotVisibilityExpired(publishedAt: Date | string | null | undefined) {
+  private async assertNotVisibilityExpired(
+    publishedAt: Date | string | null | undefined,
+    explicitExpiresAt?: Date | string | null,
+  ) {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
-    if (isListingVisibilityExpired(publishedAt, expiry.ownerProductVisibilityDays)) {
+    if (isListingVisibilityExpired(publishedAt, expiry.ownerProductVisibilityDays, new Date(), explicitExpiresAt)) {
       throw new AppError(EXPIRED_PRODUCT_MESSAGE, 403);
     }
   }

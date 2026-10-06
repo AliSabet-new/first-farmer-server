@@ -53,6 +53,10 @@ export const AdminOwnerProductUpdateBody = z
     approvalRejectReason: adminListingRejectReasonField,
     status: z.enum(STATUSES).optional(),
     publishedAt: z.coerce.date().optional().nullable(),
+    expiresAt: z.preprocess(
+      (value) => (value === "" || value == null ? null : value),
+      z.coerce.date().nullable().optional(),
+    ),
   })
   .superRefine(refineAdminListingApproval)
   .superRefine(refinePartialNegotiablePrice)
@@ -71,6 +75,10 @@ export const AdminOwnerProductUpdateBody = z
 
 export const AdminOwnerProductCreateBody = CreateOwnerProductBaseSchema.extend({
   ...adminListingOwnerCreateFields,
+  expiresAt: z.preprocess(
+    (value) => (value === "" || value == null ? null : value),
+    z.coerce.date().nullable().optional(),
+  ),
 })
   .superRefine(refineNegotiablePrice)
   .superRefine(refineProcessStatusHarvestDate)
