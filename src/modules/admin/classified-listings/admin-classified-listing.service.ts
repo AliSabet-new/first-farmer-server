@@ -23,6 +23,7 @@ import {
   resolvePublishedAtOnApprove,
 } from "@modules/admin/listings/admin-listing-approval.utils";
 import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
+import { assertPhoneNotBlocked } from "@modules/blocked-phone/blocked-phone.service";
 import { buildAdminListingOwnerSearch } from "@modules/admin/listings/admin-listing-search.utils";
 import { adminListingQueueOrder } from "@modules/admin/listings/admin-listing-order.utils";
 import { adminActivePromotionOrder, enrichListingPromotion } from "@modules/listing-promotion";
@@ -119,6 +120,7 @@ export class AdminClassifiedListingService {
   /** Aval-style admin create: show existing ads for a phone before unlocking the form. */
   async findByOwnerPhone(phoneRaw: string) {
     const phone = normalizeIranPhone(phoneRaw);
+    await assertPhoneNotBlocked(this.db.instance, phone);
     const [user] = await this.db.instance
       .select({
         id: users.id,

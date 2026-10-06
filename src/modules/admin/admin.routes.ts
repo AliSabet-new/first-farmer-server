@@ -4,6 +4,7 @@ import { authMiddlewareInstance } from "@/core";
 
 import { adminNotificationRoutes } from "@modules/admin/notifications";
 import { adminUserRoutes } from "@modules/admin/users";
+import { adminBlockedPhoneRoutes } from "@modules/admin/blocked-phones/admin-blocked-phone.routes";
 import { adminClassifiedListingRoutes } from "@modules/admin/classified-listings/admin-classified-listing.routes";
 import { adminOwnerProductRoutes } from "@modules/admin/owner-products/admin-owner-product.routes";
 import { adminSmsBroadcastRoutes } from "@modules/admin/sms-broadcast/admin-sms-broadcast.routes";
@@ -36,6 +37,7 @@ router.use(authMiddlewareInstance.authenticate, authMiddlewareInstance.authoriza
 
 router.use("/notifications", adminNotificationRoutes);
 router.use("/users", adminUserRoutes);
+router.use("/blocked-phones", adminBlockedPhoneRoutes);
 router.use("/crm", adminCrmRoutes);
 router.use("/classified-listings", adminClassifiedListingRoutes);
 router.use("/owner-products", adminOwnerProductRoutes);

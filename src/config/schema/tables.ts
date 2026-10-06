@@ -1108,6 +1108,18 @@ export const invoices = mysqlTable(
   ],
 );
 
+/** Phones that cannot sign in or receive an ad/product, including from admin. */
+export const blockedPhones = mysqlTable(
+  "blocked_phones",
+  {
+    id: bigPk(),
+    phone: varchar("phone", { length: 20 }).notNull(),
+    note: varchar("note", { length: 255 }),
+    ...timestamps(),
+  },
+  (t) => [uniqueIndex("uk_blocked_phones_phone").on(t.phone)],
+);
+
 /* Videos hosted on Arvan Cloud VOD (transcoding + HLS delivery offloaded). */
 export const videos = mysqlTable(
   "videos",

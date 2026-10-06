@@ -6,6 +6,7 @@ import { resolveListingContactPhone, publicReviewPhoneTail } from "@/common/util
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
+import { assertUserIdNotBlocked } from "@modules/blocked-phone/blocked-phone.service";
 import { LocationService, locationServiceInstance } from "@modules/location";
 import {
   activeSpecialSaleWhere,
@@ -546,6 +547,7 @@ export class OwnerProductService {
 
   async create(userId: number, data: CreateOwnerProductSchemaType, mediaPaths: string[], videoUploaderUserId?: number) {
     this.assertMediaCount(mediaPaths);
+    await assertUserIdNotBlocked(this.db.instance, userId);
 
     return this.db.instance.transaction(async (tx) => {
       await this.assertCategory(tx, data.categoryId);

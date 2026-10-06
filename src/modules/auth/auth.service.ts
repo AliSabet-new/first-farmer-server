@@ -28,6 +28,7 @@ import {
 
 import type { OtpLoginSchemaType, VerifyOtpSchemaType } from "@modules/auth/auth.dto";
 import { assertUserCanAccess } from "@modules/user/user-access.utils";
+import { assertPhoneNotBlocked } from "@modules/blocked-phone/blocked-phone.service";
 import { referralServiceInstance } from "@modules/referral/referral.service";
 
 export class AuthService {
@@ -69,6 +70,7 @@ export class AuthService {
 
   async otpLogin({ phone, meta, intent, ip, userAgent }: OtpLoginSchemaType) {
     try {
+      await assertPhoneNotBlocked(this.db.instance, phone);
       return await this.db.instance.transaction(async (tx) => {
         const [user] = await tx
           .select()
@@ -146,6 +148,7 @@ export class AuthService {
         .where(and(eq(users.phone, session.phone), isNull(users.deletedAt)));
       this.checkExist(user, ErrorDefinitions.Auth.Unauthorized);
       this.assertCanLogin(user);
+      await assertPhoneNotBlocked(this.db.instance, user.phone);
 
       if (user.otpTryCount >= MAX_OTP_TRY) {
         throw new AppError(...ErrorDefinitions.Auth.TooManyOtpAttempts);
@@ -324,11 +327,13 @@ export class AuthService {
             banReason: users.banReason,
             banExpiry: users.banExpiry,
             bannedAt: users.bannedAt,
+            phone: users.phone,
           })
           .from(users)
           .where(eq(users.id, payload.userId));
         this.checkExist(user, ErrorDefinitions.Auth.Unauthorized);
         this.assertCanLogin(user);
+        await assertPhoneNotBlocked(tx, user.phone);
 
         const [vendorRow] = await tx.select({ id: vendors.id }).from(vendors).where(eq(vendors.userId, payload.userId)).limit(1);
         const vendorId = vendorRow?.id ?? null;

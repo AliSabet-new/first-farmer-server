@@ -7,6 +7,7 @@ import { catchAsync } from "@/core/utils/catch-async";
 import { dbServiceInstance, DBService } from "@/core/services/database/database.service";
 import { jwtUtilInstance, type JwtUtil } from "@/core/utils/jwt/jwt.utils";
 import { assertUserCanAccess } from "@modules/user/user-access.utils";
+import { assertPhoneNotBlocked } from "@modules/blocked-phone/blocked-phone.service";
 
 import type { Request } from "express";
 
@@ -64,6 +65,7 @@ export class AuthMiddleware {
         banReason: users.banReason,
         banExpiry: users.banExpiry,
         bannedAt: users.bannedAt,
+        phone: users.phone,
       })
       .from(users)
       .where(and(eq(users.id, payload.userId), isNull(users.deletedAt)));
@@ -72,6 +74,7 @@ export class AuthMiddleware {
 
     try {
       assertUserCanAccess(user);
+      await assertPhoneNotBlocked(this.db.instance, user.phone);
     } catch (error) {
       return next(error);
     }

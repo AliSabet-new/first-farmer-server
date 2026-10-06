@@ -5,6 +5,7 @@ import { createError, Errors } from "@/common";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError } from "@/core";
 import { normalizeIranPhone } from "@/common/utils/phone";
+import { assertPhoneNotBlocked, assertUserIdNotBlocked } from "@modules/blocked-phone/blocked-phone.service";
 
 export type ResolveListingOwnerInput = {
   userId?: number;
@@ -23,6 +24,7 @@ export async function resolveOrCreateListingOwner(
   input: ResolveListingOwnerInput,
 ): Promise<number> {
   if (input.userId != null) {
+    await assertUserIdNotBlocked(db, input.userId);
     const [row] = await db
       .select({ id: users.id })
       .from(users)
@@ -36,6 +38,7 @@ export async function resolveOrCreateListingOwner(
   if (!phone) {
     throw new AppError("شناسه کاربر یا شماره موبایل مالک الزامی است.", 400);
   }
+  await assertPhoneNotBlocked(db, phone);
 
   const [existing] = await db
     .select({
