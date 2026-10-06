@@ -500,8 +500,21 @@ class UploadMiddleware {
         }
 
         if (req.file) {
-          // Convert to structured file details (no Sharp path - use file as-is)
-          req.file = this.convertToFileDetails(req.file as unknown as ProcessedFile) as any;
+          let file = req.file as unknown as ProcessedFile;
+          // Memory storage has a buffer and no path. Images are handled above; spreadsheets land here.
+          if (!file.path && file.buffer) {
+            const dest = config.destination || this.defaultConfig.destination!;
+            this.ensureStorageExists(dest);
+            const fileName = this.generateFileName(
+              file.originalname,
+              config.fileNamePrefix || "",
+              config.preserveOriginalName || false,
+            );
+            const filePath = path.join(dest, fileName).replace(/\\/g, "/");
+            fs.writeFileSync(filePath, file.buffer);
+            file = { ...file, path: filePath, filename: fileName, size: file.buffer.length };
+          }
+          req.file = this.convertToFileDetails(file) as any;
         }
 
         next();

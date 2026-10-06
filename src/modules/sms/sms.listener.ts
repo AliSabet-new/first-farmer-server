@@ -5,6 +5,7 @@ import {
   FARAZ_SMS_ADV_PATTERN_ID,
   FARAZ_SMS_ADV_SCHEDULE_PATTERN_ID,
   FARAZ_SMS_BULK_ADV_PATTERN_ID,
+  FARAZ_SMS_BULK_NUMBER,
   FARAZ_SMS_BULK_PRODUCT_PATTERN_ID,
   FARAZ_SMS_NUMBER1,
   FARAZ_SMS_NUMBER2,
@@ -23,6 +24,7 @@ const PROP_SCHEDULE_PATTERN_ID = FARAZ_SMS_PROP_SCHEDULE_PATTERN_ID;
 const ADV_SCHEDULE_PATTERN_ID = FARAZ_SMS_ADV_SCHEDULE_PATTERN_ID;
 const BULK_ADV_PATTERN_ID = FARAZ_SMS_BULK_ADV_PATTERN_ID;
 const BULK_PRODUCT_PATTERN_ID = FARAZ_SMS_BULK_PRODUCT_PATTERN_ID;
+const BULK_NUMBER = FARAZ_SMS_BULK_NUMBER;
 const TEHRAN = "Asia/Tehran";
 
 /** Aval always sends listing SMS from NUMBER2. */
@@ -36,9 +38,7 @@ function otpSender() {
 
 /** Aval/main hardcodes the public site. Faraz WAF rejects private IPs in `link`. */
 function listingPublicUrl(kind: "owner-product" | "classified", id: number) {
-  return kind === "owner-product"
-    ? `https://avalkeshavarz.ir/land/${id}`
-    : `https://avalkeshavarz.ir/ads/${id}`;
+  return kind === "owner-product" ? `https://avalkeshavarz.ir/land/${id}` : `https://avalkeshavarz.ir/ads/${id}`;
 }
 
 function truncateTitle(title: string, maxLength = 13): string {
@@ -201,13 +201,15 @@ class SmsService {
     const sentTitle = truncateTitle(title);
     const patternId = kind === "classified" ? BULK_ADV_PATTERN_ID : BULK_PRODUCT_PATTERN_ID;
     if (!patternId) {
-      const envName =
-        kind === "classified" ? "FARAZ_SMS_BULK_ADV_PATTERN_ID" : "FARAZ_SMS_BULK_PRODUCT_PATTERN_ID";
+      const envName = kind === "classified" ? "FARAZ_SMS_BULK_ADV_PATTERN_ID" : "FARAZ_SMS_BULK_PRODUCT_PATTERN_ID";
       return { ok: false, sentTitle, error: `الگوی پیامک تنظیم نشده (${envName})` };
+    }
+    if (!BULK_NUMBER) {
+      return { ok: false, sentTitle, error: "شماره ارسال پیامک گروهی تنظیم نشده (FARAZ_SMS_BULK_NUMBER)" };
     }
     const payload = {
       code: patternId,
-      sender: listingSender(),
+      sender: BULK_NUMBER,
       recipient: phone,
       variable: { title: sentTitle },
     };

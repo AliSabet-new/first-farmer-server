@@ -25,14 +25,18 @@ export class AdminSmsBroadcastController {
 
 export const adminSmsBroadcastController = new AdminSmsBroadcastController();
 
-export const adminSmsBroadcastUpload = uploadMiddleware.single("file", {
-  destination: "./tmp/sms-broadcast",
-  allowedExtensions: [".xlsx", ".xls"],
-  allowedMimeTypes: [
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/vnd.ms-excel",
-    "application/octet-stream",
-  ],
-  strictValidation: false,
-  maxFileSize: 5 * 1024 * 1024,
-});
+export const adminSmsBroadcastUpload = uploadMiddleware.single(
+  "file",
+  {
+    destination: "./tmp/sms-broadcast",
+    allowedExtensions: [".xlsx", ".xls"],
+    allowedMimeTypes: [
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-excel",
+      "application/octet-stream",
+    ],
+    strictValidation: false,
+    maxFileSize: 5 * 1024 * 1024,
+  },
+  { enabled: false },
+);
