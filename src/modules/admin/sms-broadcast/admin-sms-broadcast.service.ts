@@ -12,6 +12,7 @@ export type SmsBroadcastRowResult = {
   row: number;
   phone: string;
   title: string;
+  sentTitle: string;
   ok: boolean;
   error?: string;
 };
@@ -41,8 +42,9 @@ const headerKey = (value: unknown) => cellText(value).toLowerCase();
 
 export class AdminSmsBroadcastService {
   async sendFromFile(kind: SmsBroadcastKind, filePath: string): Promise<SmsBroadcastResult> {
+    const storedPath = resolveStoredPath(filePath);
     try {
-      const buffer = await fs.readFile(resolveStoredPath(filePath));
+      const buffer = await fs.readFile(storedPath);
       const rows = this.parseRows(buffer);
       if (rows.length === 0) {
         throw createErrorWithMessage(Errors.BadRequest, "فایل ردیف قابل ارسال ندارد. ستون‌ها باید شماره و عنوان باشند.");
@@ -51,28 +53,29 @@ export class AdminSmsBroadcastService {
       const results: SmsBroadcastRowResult[] = [];
       for (const row of rows) {
         const sent = await smsServiceInstance.sendBulkTitle(kind, row.phone, row.title);
+        if (!sent.ok && sent.error?.includes("FARAZ_SMS_BULK_")) {
+          throw createErrorWithMessage(Errors.BadRequest, sent.error);
+        }
         results.push({
           row: row.row,
           phone: row.phone,
           title: row.title,
+          sentTitle: sent.sentTitle,
           ok: sent.ok,
           error: sent.error,
         });
-        if (!sent.ok && sent.error?.includes("FARAZ_SMS_BULK_")) {
-          throw createErrorWithMessage(Errors.BadRequest, sent.error);
-        }
       }
 
-      const sent = results.filter((row) => row.ok).length;
+      const sentCount = results.filter((row) => row.ok).length;
       return {
         kind,
         total: results.length,
-        sent,
-        failed: results.length - sent,
+        sent: sentCount,
+        failed: results.length - sentCount,
         rows: results,
       };
     } finally {
-      await fs.unlink(filePath).catch(() => undefined);
+      await fs.unlink(storedPath).catch(() => undefined);
     }
   }
 

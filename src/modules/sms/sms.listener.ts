@@ -197,25 +197,26 @@ class SmsService {
     kind: "classified" | "owner-product",
     phone: string,
     title: string,
-  ): Promise<{ ok: boolean; error?: string }> {
+  ): Promise<{ ok: boolean; error?: string; sentTitle: string }> {
+    const sentTitle = truncateTitle(title);
     const patternId = kind === "classified" ? BULK_ADV_PATTERN_ID : BULK_PRODUCT_PATTERN_ID;
     if (!patternId) {
       const envName =
         kind === "classified" ? "FARAZ_SMS_BULK_ADV_PATTERN_ID" : "FARAZ_SMS_BULK_PRODUCT_PATTERN_ID";
-      return { ok: false, error: `الگوی پیامک تنظیم نشده (${envName})` };
+      return { ok: false, sentTitle, error: `الگوی پیامک تنظیم نشده (${envName})` };
     }
     const payload = {
       code: patternId,
       sender: listingSender(),
       recipient: phone,
-      variable: { title: truncateTitle(title) },
+      variable: { title: sentTitle },
     };
     try {
       await httpClientInstance.smsApi().post("/", payload);
-      return { ok: true };
+      return { ok: true, sentTitle };
     } catch (error) {
       console.error("[SMS] sendBulkTitle error:", smsErrorDetail(error), { kind, phone });
-      return { ok: false, error: "ارسال پیامک ناموفق بود" };
+      return { ok: false, sentTitle, error: "ارسال پیامک ناموفق بود" };
     }
   }
 
