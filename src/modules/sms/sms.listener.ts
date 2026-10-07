@@ -5,8 +5,10 @@ import {
   FARAZ_SMS_ADV_PATTERN_ID,
   FARAZ_SMS_ADV_SCHEDULE_PATTERN_ID,
   FARAZ_SMS_BULK_ADV_PATTERN_ID,
+  FARAZ_SMS_BULK_INPUTS_EQUIPMENT_PATTERN_ID,
   FARAZ_SMS_BULK_NUMBER,
   FARAZ_SMS_BULK_PRODUCT_PATTERN_ID,
+  FARAZ_SMS_BULK_PRODUCT_SUPPLIER_PATTERN_ID,
   FARAZ_SMS_NUMBER1,
   FARAZ_SMS_NUMBER2,
   FARAZ_SMS_OTP_PATTERN_ID,
@@ -24,6 +26,8 @@ const PROP_SCHEDULE_PATTERN_ID = FARAZ_SMS_PROP_SCHEDULE_PATTERN_ID;
 const ADV_SCHEDULE_PATTERN_ID = FARAZ_SMS_ADV_SCHEDULE_PATTERN_ID;
 const BULK_ADV_PATTERN_ID = FARAZ_SMS_BULK_ADV_PATTERN_ID;
 const BULK_PRODUCT_PATTERN_ID = FARAZ_SMS_BULK_PRODUCT_PATTERN_ID;
+const BULK_INPUTS_EQUIPMENT_PATTERN_ID = FARAZ_SMS_BULK_INPUTS_EQUIPMENT_PATTERN_ID;
+const BULK_PRODUCT_SUPPLIER_PATTERN_ID = FARAZ_SMS_BULK_PRODUCT_SUPPLIER_PATTERN_ID;
 const BULK_NUMBER = FARAZ_SMS_BULK_NUMBER;
 const TEHRAN = "Asia/Tehran";
 
@@ -192,23 +196,28 @@ class SmsService {
     }
   }
 
-  /** Admin Excel broadcast. Ads and products use separate Faraz patterns; only `title` is filled. */
+  /** Admin Excel broadcast. Each kind has its own Faraz pattern; only `title` is filled. */
   async sendBulkTitle(
-    kind: "classified" | "owner-product",
+    kind: "classified" | "owner-product" | "inputs-equipment" | "product-supplier",
     phone: string,
     title: string,
   ): Promise<{ ok: boolean; error?: string; sentTitle: string }> {
     const sentTitle = truncateTitle(title);
-    const patternId = kind === "classified" ? BULK_ADV_PATTERN_ID : BULK_PRODUCT_PATTERN_ID;
-    if (!patternId) {
-      const envName = kind === "classified" ? "FARAZ_SMS_BULK_ADV_PATTERN_ID" : "FARAZ_SMS_BULK_PRODUCT_PATTERN_ID";
-      return { ok: false, sentTitle, error: `الگوی پیامک تنظیم نشده (${envName})` };
+    const patterns = {
+      classified: { id: BULK_ADV_PATTERN_ID, env: "FARAZ_SMS_BULK_ADV_PATTERN_ID" },
+      "owner-product": { id: BULK_PRODUCT_PATTERN_ID, env: "FARAZ_SMS_BULK_PRODUCT_PATTERN_ID" },
+      "inputs-equipment": { id: BULK_INPUTS_EQUIPMENT_PATTERN_ID, env: "FARAZ_SMS_BULK_INPUTS_EQUIPMENT_PATTERN_ID" },
+      "product-supplier": { id: BULK_PRODUCT_SUPPLIER_PATTERN_ID, env: "FARAZ_SMS_BULK_PRODUCT_SUPPLIER_PATTERN_ID" },
+    } as const;
+    const pattern = patterns[kind];
+    if (!pattern.id) {
+      return { ok: false, sentTitle, error: `الگوی پیامک تنظیم نشده (${pattern.env})` };
     }
     if (!BULK_NUMBER) {
       return { ok: false, sentTitle, error: "شماره ارسال پیامک گروهی تنظیم نشده (FARAZ_SMS_BULK_NUMBER)" };
     }
     const payload = {
-      code: patternId,
+      code: pattern.id,
       sender: BULK_NUMBER,
       recipient: phone,
       variable: { title: sentTitle },

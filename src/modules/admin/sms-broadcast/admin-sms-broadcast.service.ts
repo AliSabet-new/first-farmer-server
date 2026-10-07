@@ -6,7 +6,7 @@ import * as XLSX from "xlsx";
 import { createErrorWithMessage, Errors, normalizeIranPhone, toLatinDigits } from "@/common";
 import { smsServiceInstance } from "@modules/sms/sms.listener";
 
-export type SmsBroadcastKind = "classified" | "owner-product";
+export type SmsBroadcastKind = "classified" | "owner-product" | "inputs-equipment" | "product-supplier";
 
 export type SmsBroadcastRowResult = {
   row: number;

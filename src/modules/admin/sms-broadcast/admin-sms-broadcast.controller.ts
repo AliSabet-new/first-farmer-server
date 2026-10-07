@@ -7,13 +7,13 @@ import {
   type SmsBroadcastKind,
 } from "@modules/admin/sms-broadcast/admin-sms-broadcast.service";
 
-const KINDS = new Set<SmsBroadcastKind>(["classified", "owner-product"]);
+const KINDS = new Set<SmsBroadcastKind>(["classified", "owner-product", "inputs-equipment", "product-supplier"]);
 
 export class AdminSmsBroadcastController {
   send = catchAsync(async (req, res) => {
     const kind = String(req.body?.kind ?? "");
     if (!KINDS.has(kind as SmsBroadcastKind)) {
-      throw createErrorWithMessage(Errors.BadRequest, "نوع ارسال باید آگهی یا محصول باشد.");
+      throw createErrorWithMessage(Errors.BadRequest, "نوع ارسال نامعتبر است.");
     }
     if (!req.file?.path) {
       throw createErrorWithMessage(Errors.BadRequest, "فایل اکسل را انتخاب کنید.");

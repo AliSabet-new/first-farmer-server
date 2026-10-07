@@ -22,6 +22,8 @@ declare global {
       FARAZ_SMS_SCHEDULE_ADVERTISE?: string;
       FARAZ_SMS_BULK_ADV_PATTERN_ID?: string;
       FARAZ_SMS_BULK_PRODUCT_PATTERN_ID?: string;
+      FARAZ_SMS_BULK_INPUTS_EQUIPMENT_PATTERN_ID?: string;
+      FARAZ_SMS_BULK_PRODUCT_SUPPLIER_PATTERN_ID?: string;
       FARAZ_SMS_BULK_NUMBER?: string;
       FARAZ_SMS_API_KEY?: string;
       FARAZ_SMS_NUMBER1?: string;
