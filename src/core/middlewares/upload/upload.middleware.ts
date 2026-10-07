@@ -30,6 +30,8 @@ export interface SharpConfig {
   format?: "jpeg" | "png" | "webp" | "avif" | "original";
   quality?: number;
   withoutEnlargement?: boolean;
+  /** Keep an uploaded GIF as an animated GIF instead of converting it. */
+  preserveGif?: boolean;
 }
 
 export interface FieldUploadConfig {
@@ -215,12 +217,15 @@ class UploadMiddleware {
     size: number;
     originalSize: number;
     optimizedSize: number;
+    format: string;
   }> {
     const dest = config.destination || this.defaultConfig.destination!;
     this.ensureStorageExists(dest);
 
     const mergedConfig = { ...this.defaultSharpConfig, ...sharpConfig };
-    const targetExt = `.${mergedConfig.format}`;
+    const keepGif = Boolean(mergedConfig.preserveGif) && this.isGifUpload(file);
+    const outputFormat = keepGif ? "gif" : (mergedConfig.format ?? "webp");
+    const targetExt = outputFormat === "original" ? path.extname(file.originalname) : `.${outputFormat}`;
     const customName = config.customFileNameField ? this.getCustomNameFromRequest(req, config.customFileNameField) : undefined;
     const fileName = this.generateFileName(
       file.originalname,
@@ -230,13 +235,22 @@ class UploadMiddleware {
       customName,
     );
     const filePath = path.join(dest, fileName).replace(/\\/g, "/");
-
     const originalSize = file.buffer.length;
 
-    // Process image with Sharp
+    if (keepGif) {
+      fs.writeFileSync(filePath, file.buffer);
+      return {
+        path: filePath,
+        filename: fileName,
+        size: originalSize,
+        originalSize,
+        optimizedSize: originalSize,
+        format: "gif",
+      };
+    }
+
     let transformer = sharp(file.buffer);
 
-    // Apply resize if configured
     if (mergedConfig.resize) {
       transformer = transformer.resize({
         width: mergedConfig.resize.width,
@@ -246,7 +260,6 @@ class UploadMiddleware {
       });
     }
 
-    // Apply format and quality
     switch (mergedConfig.format) {
       case "jpeg":
         transformer = transformer.jpeg({ quality: mergedConfig.quality });
@@ -262,7 +275,6 @@ class UploadMiddleware {
         break;
     }
 
-    // Save processed image directly to disk
     await transformer.toFile(filePath);
     const optimizedSize = fs.statSync(filePath).size;
 
@@ -272,7 +284,12 @@ class UploadMiddleware {
       size: optimizedSize,
       originalSize,
       optimizedSize,
+      format: outputFormat,
     };
+  }
+
+  private isGifUpload(file: Express.Multer.File) {
+    return file.mimetype === "image/gif" || path.extname(file.originalname).toLowerCase() === ".gif";
   }
 
   private validateExtension(filename: string, allowedExtensions: string[]): boolean {
@@ -477,7 +494,7 @@ class UploadMiddleware {
                 ...file,
                 path: processed.path,
                 filename: processed.filename,
-                mimetype: `image/${mergedSharpConfig.format}`,
+                mimetype: `image/${processed.format}`,
                 size: processed.optimizedSize,
                 optimized: true,
                 originalSize: processed.originalSize,
@@ -557,7 +574,7 @@ class UploadMiddleware {
                   ...file,
                   path: processed.path,
                   filename: processed.filename,
-                  mimetype: `image/${mergedSharpConfig.format}`,
+                  mimetype: `image/${processed.format}`,
                   size: processed.optimizedSize,
                   optimized: true,
                   originalSize: processed.originalSize,

@@ -48,5 +48,5 @@ export const adminLandingPopupImageUpload = uploadMiddleware.single(
     destination: "./public/landing-popups",
     allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
   },
-  { format: "webp", quality: 90, resize: IMAGE_SIZES.LANDING_POPUP },
+  { format: "webp", quality: 90, resize: IMAGE_SIZES.LANDING_POPUP, preserveGif: true },
 );

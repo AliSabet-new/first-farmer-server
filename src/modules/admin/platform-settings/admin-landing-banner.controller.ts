@@ -48,5 +48,5 @@ export const adminLandingBannerImageUpload = uploadMiddleware.single(
     destination: "./public/landing-banners",
     allowedExtensions: uploadMiddleware.getExtensionPreset("images"),
   },
-  { format: "webp", quality: 100, resize: IMAGE_SIZES.LANDING_BANNER },
+  { format: "webp", quality: 100, resize: IMAGE_SIZES.LANDING_BANNER, preserveGif: true },
 );
