@@ -80,6 +80,17 @@ function smsErrorDetail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function farazErrorMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data;
+    if (data && typeof data === "object" && "error_message" in data) {
+      const message = data.error_message;
+      if (typeof message === "string" && message.trim()) return message.trim();
+    }
+  }
+  return "ارسال پیامک ناموفق بود";
+}
+
 class SmsService {
   private initialized = false;
 
@@ -196,7 +207,7 @@ class SmsService {
     }
   }
 
-  /** Admin Excel broadcast. Each kind has its own Faraz pattern; only `title` is filled. */
+  /** Admin Excel broadcast. Ads and products fill `title`. Supplier invites fill `titel` and `phone`. */
   async sendBulkTitle(
     kind: "classified" | "owner-product" | "inputs-equipment" | "product-supplier",
     phone: string,
@@ -216,18 +227,20 @@ class SmsService {
     if (!BULK_NUMBER) {
       return { ok: false, sentTitle, error: "شماره ارسال پیامک گروهی تنظیم نشده (FARAZ_SMS_BULK_NUMBER)" };
     }
+    const invite = kind === "inputs-equipment" || kind === "product-supplier";
     const payload = {
       code: pattern.id,
       sender: BULK_NUMBER,
       recipient: phone,
-      variable: { title: sentTitle },
+      // Supplier patterns on Faraz spell the title variable `titel`.
+      variable: invite ? { titel: sentTitle, phone } : { title: sentTitle },
     };
     try {
       await httpClientInstance.smsApi().post("/", payload);
       return { ok: true, sentTitle };
     } catch (error) {
       console.error("[SMS] sendBulkTitle error:", smsErrorDetail(error), { kind, phone });
-      return { ok: false, sentTitle, error: "ارسال پیامک ناموفق بود" };
+      return { ok: false, sentTitle, error: farazErrorMessage(error) };
     }
   }
 
