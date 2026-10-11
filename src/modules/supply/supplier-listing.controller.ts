@@ -88,6 +88,19 @@ export class SupplierListingController {
     res.json(ApiResponse.success(data));
   });
 
+  adminUpdate = catchAsync<UpdateSupplierListingSchemaType>(async (req, res) => {
+    const mediaFiles = this.files.getFilesByField(req, "media");
+    const media = mediaFiles.length > 0 ? mediaFiles.map((f) => f.path) : undefined;
+    const data = await this.service.adminUpdate(
+      req.userId!,
+      this.kind,
+      Number(req.params.id),
+      req.body,
+      media,
+    );
+    res.json(ApiResponse.success(data, "آگهی به‌روزرسانی شد"));
+  });
+
   adminReview = catchAsync<AdminSupplierListingReviewSchemaType>(async (req, res) => {
     const data = await this.service.adminReview(this.kind, Number(req.params.id), req.body);
     const message =

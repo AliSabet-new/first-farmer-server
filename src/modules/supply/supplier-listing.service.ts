@@ -519,6 +519,67 @@ export class SupplierListingService {
     return { ...packed[0], video };
   }
 
+  /** Admin edits listing content. Approval stays as it is; the supplier is not sent back to review. */
+  async adminUpdate(
+    adminUserId: number,
+    kind: BusinessKind,
+    id: number,
+    data: UpdateSupplierListingSchemaType,
+    mediaPaths?: string[],
+  ) {
+    const existing = await this.adminGet(kind, id);
+    const contentPatch =
+      kind === "PRODUCT"
+        ? patchPayload({
+            ...commerceColumns(data, true),
+            ...this.productExtra(data as UpdateProductListingSchemaType, true),
+          })
+        : kind === "INPUTS"
+          ? patchPayload({
+              ...commerceColumns(data, true),
+              ...this.inputsExtra(
+                data as UpdateInputsListingSchemaType,
+                (existing as typeof inputsSupplierListings.$inferSelect).activityCategory,
+                true,
+              ),
+            })
+          : patchPayload({
+              ...commerceColumns(data, true),
+              ...this.equipmentExtra(
+                data as UpdateEquipmentListingSchemaType,
+                (existing as typeof equipmentSupplierListings.$inferSelect).activityCategory,
+                true,
+              ),
+            });
+
+    const payload = patchPayload({
+      ...contentPatch,
+      status: data.status,
+    });
+    const { listings } = stack(kind);
+    if (Object.keys(payload).length > 0) {
+      await this.db.instance.update(listings).set(payload).where(eq(listings.id, id));
+    }
+
+    if (data.keptMediaIds !== undefined || mediaPaths !== undefined) {
+      await this.mergeMedia(kind, id, data.keptMediaIds ?? [], mediaPaths ?? []);
+    }
+
+    if (data.clearVideo) {
+      await videoServiceInstance.unlinkFromEntity(this.db.instance, videoEntityType(kind), id);
+    } else if (data.videoPublicId) {
+      await videoServiceInstance.linkToEntity(
+        this.db.instance,
+        adminUserId,
+        data.videoPublicId,
+        videoEntityType(kind),
+        id,
+      );
+    }
+
+    return this.adminGet(kind, id);
+  }
+
   async adminReview(
     kind: BusinessKind,
     id: number,

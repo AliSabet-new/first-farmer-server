@@ -239,6 +239,18 @@ export function createAdminSupplyRoutes(kind: GoodsBusinessKind) {
     validate({ body: adminCreateSchema }),
     listings.adminCreate,
   );
+  const adminUpdateSchema =
+    kind === "INPUTS"
+      ? UpdateInputsListingSchema
+      : kind === "EQUIPMENT"
+        ? UpdateEquipmentListingSchema
+        : UpdateProductListingSchema;
+  router.patch(
+    "/listings/:id",
+    supplierListingMediaUpload,
+    validate({ params: SupplierListingIdParamSchema, body: adminUpdateSchema }),
+    listings.adminUpdate,
+  );
   router.patch(
     "/listings/:id/review",
     validate({ params: SupplierListingIdParamSchema, body: AdminSupplierListingReviewSchema }),
