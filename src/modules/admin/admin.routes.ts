@@ -8,6 +8,7 @@ import { adminBlockedPhoneRoutes } from "@modules/admin/blocked-phones/admin-blo
 import { adminClassifiedListingRoutes } from "@modules/admin/classified-listings/admin-classified-listing.routes";
 import { adminOwnerProductRoutes } from "@modules/admin/owner-products/admin-owner-product.routes";
 import { adminSmsBroadcastRoutes } from "@modules/admin/sms-broadcast/admin-sms-broadcast.routes";
+import { adminWebPushRoutes } from "@modules/admin/web-push/admin-web-push.routes";
 import { adminEventRoutes } from "@modules/admin/events/admin-event.routes";
 import { adminArticleRoutes } from "@modules/admin/articles/admin-article.routes";
 import { adminCategoryRoutes } from "@modules/admin/categories/admin-category.routes";
@@ -42,6 +43,7 @@ router.use("/crm", adminCrmRoutes);
 router.use("/classified-listings", adminClassifiedListingRoutes);
 router.use("/owner-products", adminOwnerProductRoutes);
 router.use("/sms-broadcast", adminSmsBroadcastRoutes);
+router.use("/web-push", adminWebPushRoutes);
 router.use("/events", adminEventRoutes);
 router.use("/articles", adminArticleRoutes);
 router.use("/categories", adminCategoryRoutes);

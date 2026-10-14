@@ -207,7 +207,15 @@ export class SupplyRequestService {
       })
       .$returningId();
 
-    // No push notification — supplier sees this via messages unread badge.
+    await this.notifyBusinessOwner(
+      kind,
+      listing.businessId,
+      t.notifyRequest,
+      "استعلام قیمت جدید",
+      listing.title,
+      inserted.id,
+    );
+
     return this.getRequestForUser(userId, kind, inserted.id);
   }
 
@@ -1065,10 +1073,11 @@ export class SupplyRequestService {
     if (owner) {
       await notificationServiceInstance.createForUser(owner.ownerUserId, {
         type: t.notifyOrder,
-        title: "پیشنهاد شما پذیرفته شد",
-        message: result.request.title,
+        title: "سفارش جدید",
+        message: result.request.title?.trim() || "یک سفارش مستقیم برای شما ثبت شد.",
         actionUrl: supplyOrderSupplierUrl(result.orderId, kind),
         metadata: { requestId, orderId: result.orderId, kind },
+        webPush: true,
       });
     }
 
@@ -2057,6 +2066,7 @@ export class SupplyRequestService {
       message,
       actionUrl: supplyRequestSupplierUrl(requestId, kind, { tab: "requests" }),
       metadata: { requestId, kind, businessId },
+      webPush: true,
     });
   }
 

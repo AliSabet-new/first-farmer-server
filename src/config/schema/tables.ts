@@ -1359,6 +1359,27 @@ export const notificationDismissals = mysqlTable(
   (t) => [primaryKey({ columns: [t.userId, t.notificationId], name: "pk_notification_dismissals" })],
 );
 
+/** Browser Web Push subscription. One row per device endpoint. */
+export const webPushSubscriptions = mysqlTable(
+  "web_push_subscriptions",
+  {
+    id: bigPk(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    endpoint: varchar("endpoint", { length: 512 }).notNull(),
+    p256dh: varchar("p256dh", { length: 255 }).notNull(),
+    auth: varchar("auth", { length: 255 }).notNull(),
+    userAgent: varchar("user_agent", { length: 255 }),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [
+    uniqueIndex("uk_web_push_subscriptions_endpoint").on(t.endpoint),
+    index("ix_web_push_subscriptions_user").on(t.userId),
+  ],
+);
+
 export const deviceTokens = mysqlTable(
   "device_tokens",
   {

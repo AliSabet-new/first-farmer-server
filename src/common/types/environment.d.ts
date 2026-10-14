@@ -29,6 +29,9 @@ declare global {
       FARAZ_SMS_NUMBER1?: string;
       FARAZ_SMS_NUMBER2?: string;
       FARAZ_SMS_BASE_URL?: string;
+      WEB_PUSH_VAPID_PUBLIC_KEY?: string;
+      WEB_PUSH_VAPID_PRIVATE_KEY?: string;
+      WEB_PUSH_VAPID_SUBJECT?: string;
       DATABASE_HOST?: string;
       DATABASE_PORT?: string;
       DATABASE_USERNAME?: string;

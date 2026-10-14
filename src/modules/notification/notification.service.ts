@@ -4,6 +4,7 @@ import { notificationDismissals, notifications } from "@/config";
 import { ErrorDefinitions } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { type WebSocketGateway, webSocketGatewayInstance } from "@/gateway";
+import { webPushServiceInstance } from "@/modules/web-push/web-push.service";
 
 import type {
   NotificationListQueryType,
@@ -43,6 +44,8 @@ type CreateUserNotificationInput = {
   message: string;
   actionUrl?: string | null;
   metadata?: Record<string, unknown> | null;
+  /** Also deliver a browser notification when this user has allowed web push. */
+  webPush?: boolean;
 };
 
 export class NotificationService {
@@ -277,6 +280,17 @@ export class NotificationService {
         await this.pushUnreadCount(userId);
       } catch {
         // Notifications should persist even if the socket server is not running.
+      }
+      if (input.webPush) {
+        void webPushServiceInstance
+          .sendToUser(userId, {
+            title: input.title,
+            body: input.message,
+            url: input.actionUrl,
+          })
+          .catch((error) => {
+            console.error("[push] delivery failed", error instanceof Error ? error.message : error);
+          });
       }
     }
 

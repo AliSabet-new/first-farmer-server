@@ -818,10 +818,11 @@ export class ServiceRequestService {
     if (owner) {
       await notificationServiceInstance.createForUser(owner.ownerUserId, {
         type: "SERVICE_JOB",
-        title: "پیشنهاد خدمات شما پذیرفته شد",
+        title: "سفارش خدمات جدید",
         message: `درخواست «${request.title}» پذیرفته شد.`,
         actionUrl: `/services/jobs/${requestId}`,
         metadata: { requestId, quoteId },
+        webPush: true,
       });
 
       try {
@@ -1286,10 +1287,11 @@ export class ServiceRequestService {
       if (owner) {
         await notificationServiceInstance.createForUser(owner.ownerUserId, {
           type: "SERVICE_REQUEST",
-          title: "درخواست جدید خدمات",
+          title: "درخواست مستقیم خدمات",
           message: request.title,
           actionUrl: `/services/jobs/${requestId}`,
           metadata: { requestId },
+          webPush: true,
         });
       }
       return;

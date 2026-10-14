@@ -64,6 +64,10 @@ export const FARAZ_SMS_NUMBER1 = process.env.FARAZ_SMS_NUMBER1 || "";
 export const FARAZ_SMS_NUMBER2 = process.env.FARAZ_SMS_NUMBER2 || "";
 export const FARAZ_SMS_BASE_URL = process.env.FARAZ_SMS_BASE_URL || "";
 
+export const WEB_PUSH_VAPID_PUBLIC_KEY = process.env.WEB_PUSH_VAPID_PUBLIC_KEY || "";
+export const WEB_PUSH_VAPID_PRIVATE_KEY = process.env.WEB_PUSH_VAPID_PRIVATE_KEY || "";
+export const WEB_PUSH_VAPID_SUBJECT = process.env.WEB_PUSH_VAPID_SUBJECT || "mailto:support@avalkeshavarz.ir";
+
 export const DATABASE_HOST = process.env.DATABASE_HOST || "";
 export const DATABASE_PORT = Number(process.env.DATABASE_PORT) || 3306;
 export const DATABASE_USERNAME = process.env.DATABASE_USERNAME || "";

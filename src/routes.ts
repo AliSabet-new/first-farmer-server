@@ -7,6 +7,7 @@ import { authRoutes } from "@modules/auth";
 import { userRoutes } from "@modules/user";
 import { healthRoutes } from "@/modules/health/health.route";
 import { notificationRoutes } from "@modules/notification";
+import { webPushRoutes } from "@/modules/web-push/web-push.routes";
 import { adminRoutes } from "@modules/admin/admin.routes";
 import { locationRoutes } from "@modules/location";
 import { categoryRoutes } from "@modules/category";
@@ -69,6 +70,7 @@ rootRouter.use("/users", userRoutes);
 
 // ─── Notifications ───────────────────────────────────────────────────────────
 rootRouter.use("/notifications", notificationRoutes);
+rootRouter.use("/push", webPushRoutes);
 
 // ─── Locations (provinces / cities) ──────────────────────────────────────────
 rootRouter.use("/locations", locationRoutes);

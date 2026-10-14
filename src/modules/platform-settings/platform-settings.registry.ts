@@ -17,6 +17,7 @@ export const PLATFORM_SETTING_KEYS = [
   "user_video_upload",
   "supply_marketplace",
   "service_marketplace",
+  "web_push_prompt",
 ] as const;
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number];
@@ -155,9 +156,7 @@ export function normalizePromotionFeesValue(value: unknown): unknown {
       classified: normalizeListingEntityPromotionFeesValue(record.classified),
       ownerProduct: normalizeListingEntityPromotionFeesValue(record.ownerProduct),
       business: normalizeListingEntityPromotionFeesValue(record.business ?? record.ownerProduct),
-      equipmentOffering: normalizeListingEntityPromotionFeesValue(
-        record.equipmentOffering ?? record.ownerProduct,
-      ),
+      equipmentOffering: normalizeListingEntityPromotionFeesValue(record.equipmentOffering ?? record.ownerProduct),
     };
   }
 
@@ -611,6 +610,17 @@ export const SupplyMarketplaceSettingsSchema = z.object({
 
 export type SupplyMarketplaceSettings = z.infer<typeof SupplyMarketplaceSettingsSchema>;
 
+export const WebPushPromptSettingsSchema = z.object({
+  promptEnabled: z.boolean().default(true),
+  promptDelaySeconds: z.coerce.number().int().min(0).max(30).default(2),
+  promptTitle: z.string().trim().min(1).max(80).default("خبرهای اول‌کشاورز را از دست ندهید"),
+  promptBody: z.string().trim().min(1).max(280).default("پیام‌ها و خبرهای مهم اول‌کشاورز رو از دست نده"),
+  promptAcceptLabel: z.string().trim().min(1).max(40).default("خبرم کن"),
+  promptDismissLabel: z.string().trim().min(1).max(40).default("فعلاً نه"),
+});
+
+export type WebPushPromptSettings = z.infer<typeof WebPushPromptSettingsSchema>;
+
 export const ServiceMarketplaceSettingsSchema = z.object({
   enabled: z.coerce.boolean().default(true),
   liveMapEnabled: z.coerce.boolean().default(true),
@@ -619,7 +629,18 @@ export const ServiceMarketplaceSettingsSchema = z.object({
   openRequestsEnabled: z.coerce.boolean().default(true),
   categoriesEnabled: z
     .array(z.string().trim().min(1).max(40))
-    .default(["DRONE", "COMBINE", "TRACTOR_SERVICE", "FIELD_LABOR", "LAB", "CONSULTING", "TRANSPORT", "PACKING_MOBILE", "VET_CLINIC", "OTHER"]),
+    .default([
+      "DRONE",
+      "COMBINE",
+      "TRACTOR_SERVICE",
+      "FIELD_LABOR",
+      "LAB",
+      "CONSULTING",
+      "TRANSPORT",
+      "PACKING_MOBILE",
+      "VET_CLINIC",
+      "OTHER",
+    ]),
 });
 
 export type ServiceMarketplaceSettings = z.infer<typeof ServiceMarketplaceSettingsSchema>;
@@ -648,6 +669,7 @@ export const PLATFORM_SETTING_SCHEMAS = {
   user_video_upload: UserVideoUploadSettingsSchema,
   supply_marketplace: SupplyMarketplaceSettingsSchema,
   service_marketplace: ServiceMarketplaceSettingsSchema,
+  web_push_prompt: WebPushPromptSettingsSchema,
 } as const satisfies Record<PlatformSettingKey, z.ZodTypeAny>;
 
 export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
@@ -668,6 +690,7 @@ export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
   user_video_upload: UserVideoUploadSettingsSchema.parse({ enabled: false }),
   supply_marketplace: SupplyMarketplaceSettingsSchema.parse({}),
   service_marketplace: ServiceMarketplaceSettingsSchema.parse({}),
+  web_push_prompt: WebPushPromptSettingsSchema.parse({}),
 };
 
 export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
@@ -685,6 +708,7 @@ export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
   user_video_upload: "بارگذاری ویدیو توسط کاربر",
   supply_marketplace: "بازار تأمین (درخواست، موج‌ها، سهمیه)",
   service_marketplace: "بازار خدمات (نقشه زنده، حضور، درخواست)",
+  web_push_prompt: "کارت اجازه اعلان مرورگر",
 };
 
 export const PUBLIC_PLATFORM_SETTING_KEYS: PlatformSettingKey[] = [
@@ -692,6 +716,7 @@ export const PUBLIC_PLATFORM_SETTING_KEYS: PlatformSettingKey[] = [
   "promotion_fees",
   "landing_banners",
   "user_video_upload",
+  "web_push_prompt",
 ];
 
 export function coercePlatformSettingValue(value: unknown): unknown {
@@ -750,9 +775,7 @@ function filterActiveScheduledLandingItems<
 }
 
 export function filterActiveLandingShortcuts(items: LandingShortcutItem[]): LandingShortcutItem[] {
-  const sorted = items
-    .filter((item) => item.isActive)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+  const sorted = items.filter((item) => item.isActive).sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
 
   const result: LandingShortcutItem[] = [];
   let articlesShortcutAdded = false;
