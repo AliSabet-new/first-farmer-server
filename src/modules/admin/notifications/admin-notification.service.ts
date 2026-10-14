@@ -61,6 +61,7 @@ export class AdminNotificationService {
         title: data.title,
         message: data.message,
         actionUrl: data.actionUrl ?? null,
+        imageUrl: data.imageUrl ?? null,
         metadata: data.metadata ?? null,
       })
       .$returningId();
@@ -80,6 +81,7 @@ export class AdminNotificationService {
       title: data.title,
       message: data.message,
       actionUrl: data.actionUrl,
+      imageUrl: data.imageUrl,
       metadata: data.metadata,
     });
 

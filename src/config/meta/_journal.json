@@ -743,6 +743,13 @@
       "when": 1788707000000,
       "tag": "0106_web_push_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "5",
+      "when": 1788708000000,
+      "tag": "0107_notification_image",
+      "breakpoints": true
     }
   ]
 }

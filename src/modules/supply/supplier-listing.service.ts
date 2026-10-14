@@ -26,10 +26,7 @@ import {
 import { businessServiceInstance } from "@modules/business/business.service";
 import { locationServiceInstance } from "@modules/location";
 import { publishableFeedWhere } from "@modules/listing/listing-feed.utils";
-import {
-  pickEquipmentListingSpecs,
-  pickInputsListingSpecs,
-} from "@modules/supply/listing-specs";
+import { pickEquipmentListingSpecs, pickInputsListingSpecs } from "@modules/supply/listing-specs";
 import { supplierListingStack, supplyStack } from "@modules/supply/supply-kind.utils";
 import type {
   CreateEquipmentListingSchemaType,
@@ -56,14 +53,8 @@ import { videoServiceInstance } from "@modules/video/video.service";
 
 type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
-type ListingTable =
-  | typeof productSupplierListings
-  | typeof inputsSupplierListings
-  | typeof equipmentSupplierListings;
-type MediaTable =
-  | typeof productSupplierListingMedia
-  | typeof inputsSupplierListingMedia
-  | typeof equipmentSupplierListingMedia;
+type ListingTable = typeof productSupplierListings | typeof inputsSupplierListings | typeof equipmentSupplierListings;
+type MediaTable = typeof productSupplierListingMedia | typeof inputsSupplierListingMedia | typeof equipmentSupplierListingMedia;
 type PackedListingRow = Awaited<ReturnType<SupplierListingService["packList"]>>[number];
 
 function stack(kind: BusinessKind): { listings: ListingTable; media: MediaTable } {
@@ -97,10 +88,7 @@ function toFsPath(raw?: string | null): string | null {
   return stored ? `./${stored}` : null;
 }
 
-function commerceColumns(
-  data: CreateSupplierListingSchemaType | UpdateSupplierListingSchemaType,
-  partial = false,
-) {
+function commerceColumns(data: CreateSupplierListingSchemaType | UpdateSupplierListingSchemaType, partial = false) {
   return {
     title: data.title,
     description: data.description,
@@ -114,10 +102,7 @@ function commerceColumns(
     capacityAmount: data.capacityAmount !== undefined ? toDecimalString(data.capacityAmount) : undefined,
     capacityUnit: data.capacityUnit === undefined && partial ? undefined : (data.capacityUnit ?? null),
     capacityPeriod: data.capacityPeriod === undefined && partial ? undefined : (data.capacityPeriod ?? null),
-    availabilityStatus:
-      data.availabilityStatus === undefined && partial
-        ? undefined
-        : (data.availabilityStatus ?? "READY"),
+    availabilityStatus: data.availabilityStatus === undefined && partial ? undefined : (data.availabilityStatus ?? "READY"),
   };
 }
 
@@ -137,7 +122,13 @@ export class SupplierListingService {
     );
 
     const [rows, [{ total }]] = await Promise.all([
-      this.db.instance.select().from(listings).where(where).orderBy(desc(listings.createdAt)).limit(limit).offset(page * limit),
+      this.db.instance
+        .select()
+        .from(listings)
+        .where(where)
+        .orderBy(desc(listings.createdAt))
+        .limit(limit)
+        .offset(page * limit),
       this.db.instance.select({ total: count() }).from(listings).where(where),
     ]);
 
@@ -198,11 +189,7 @@ export class SupplierListingService {
       .select()
       .from(businessProfiles)
       .where(
-        and(
-          eq(businessProfiles.id, row.businessId),
-          eq(businessProfiles.status, "ACTIVE"),
-          isNull(businessProfiles.deletedAt),
-        ),
+        and(eq(businessProfiles.id, row.businessId), eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt)),
       )
       .limit(1);
     if (!parent) throw new AppError(...ErrorDefinitions.Resource.NotFound);
@@ -213,10 +200,7 @@ export class SupplierListingService {
     await businessServiceInstance.requireActiveChild(kind, row.businessId);
     const child = await businessServiceInstance.findChild(kind, row.businessId);
     const childCityId = child?.cityId ?? null;
-    const labels = await locationServiceInstance.getLabelsByCityIds(
-      this.db.instance,
-      childCityId != null ? [childCityId] : [],
-    );
+    const labels = await locationServiceInstance.getLabelsByCityIds(this.db.instance, childCityId != null ? [childCityId] : []);
     const location = childCityId != null ? labels.get(childCityId) : undefined;
     const buyUrl = await publicBuyUrl(this.db.instance, kind, row.id, parent.listingMode);
     if (parent.listingMode === "BUY_LINK" && !buyUrl) {
@@ -252,7 +236,7 @@ export class SupplierListingService {
   async buyRedirectTarget(kind: BusinessKind, id: number) {
     const { listings } = stack(kind);
     const [row] = await this.db.instance
-      .select({ id: listings.id, businessId: listings.businessId })
+      .select({ id: listings.id, businessId: listings.businessId, title: listings.title })
       .from(listings)
       .where(and(eq(listings.id, id), publishableFeedWhere(listings)))
       .limit(1);
@@ -262,16 +246,18 @@ export class SupplierListingService {
       .select({ listingMode: businessProfiles.listingMode })
       .from(businessProfiles)
       .where(
-        and(
-          eq(businessProfiles.id, row.businessId),
-          eq(businessProfiles.status, "ACTIVE"),
-          isNull(businessProfiles.deletedAt),
-        ),
+        and(eq(businessProfiles.id, row.businessId), eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt)),
       )
       .limit(1);
     const url = parent ? await publicBuyUrl(this.db.instance, kind, row.id, parent.listingMode) : null;
     if (!url) throw new AppError(...ErrorDefinitions.Resource.NotFound);
-    return url;
+    const child = await businessServiceInstance.findChild(kind, row.businessId);
+    return {
+      url,
+      storeName: child?.name?.trim() || "فروشگاه",
+      title: row.title?.trim() || "",
+      logoUrl: toPublicUrl(child?.logoPath),
+    };
   }
 
   async listPublicReviews(kind: BusinessKind, listingId: number) {
@@ -339,12 +325,7 @@ export class SupplierListingService {
     };
   }
 
-  async createPublicReview(
-    userId: number,
-    kind: BusinessKind,
-    listingId: number,
-    data: CreateSupplierListingReviewSchemaType,
-  ) {
+  async createPublicReview(userId: number, kind: BusinessKind, listingId: number, data: CreateSupplierListingReviewSchemaType) {
     await this.getPublic(kind, listingId);
     const entityType = reviewEntityType(kind);
 
@@ -446,8 +427,7 @@ export class SupplierListingService {
     }
 
     for (const [listingId, scores] of scoresByListing) {
-      const averageScore =
-        Math.round((scores.reduce((sum, score) => sum + score, 0) / scores.length) * 10) / 10;
+      const averageScore = Math.round((scores.reduce((sum, score) => sum + score, 0) / scores.length) * 10) / 10;
       averages.set(listingId, averageScore);
     }
 
@@ -475,13 +455,7 @@ export class SupplierListingService {
 
     await this.replaceMedia(kind, insertedId, mediaPaths);
     if (buyUrl) await saveListingBuyLink(this.db.instance, kind, insertedId, buyUrl);
-    await videoServiceInstance.linkToEntity(
-      this.db.instance,
-      userId,
-      data.videoPublicId,
-      videoEntityType(kind),
-      insertedId,
-    );
+    await videoServiceInstance.linkToEntity(this.db.instance, userId, data.videoPublicId, videoEntityType(kind), insertedId);
     return this.getMine(userId, kind, insertedId);
   }
 
@@ -512,13 +486,7 @@ export class SupplierListingService {
 
     await this.replaceMedia(kind, insertedId, mediaPaths);
     if (buyUrl) await saveListingBuyLink(this.db.instance, kind, insertedId, buyUrl);
-    await videoServiceInstance.linkToEntity(
-      this.db.instance,
-      adminUserId,
-      data.videoPublicId,
-      videoEntityType(kind),
-      insertedId,
-    );
+    await videoServiceInstance.linkToEntity(this.db.instance, adminUserId, data.videoPublicId, videoEntityType(kind), insertedId);
 
     // Admin-created catalog goes live immediately (same as admin owner products).
     const { listings } = stack(kind);
@@ -535,10 +503,7 @@ export class SupplierListingService {
     return this.getForBusiness(businessId, kind, insertedId);
   }
 
-  async adminList(
-    kind: BusinessKind,
-    query: { page: number; limit: number; approvalStatus?: ApprovalStatus; search?: string },
-  ) {
+  async adminList(kind: BusinessKind, query: { page: number; limit: number; approvalStatus?: ApprovalStatus; search?: string }) {
     const { listings } = stack(kind);
     const { page, limit, approvalStatus } = query;
     const needle = query.search?.trim();
@@ -597,8 +562,7 @@ export class SupplierListingService {
       buyUrl: data.buyUrl,
       phase: "update",
     });
-    const activityCategory =
-      "activityCategory" in current ? current.activityCategory : undefined;
+    const activityCategory = "activityCategory" in current ? current.activityCategory : undefined;
     const contentPatch =
       kind === "PRODUCT"
         ? patchPayload({
@@ -608,11 +572,7 @@ export class SupplierListingService {
         : kind === "INPUTS"
           ? patchPayload({
               ...commerceColumns(data, true),
-              ...this.inputsExtra(
-                data as UpdateInputsListingSchemaType,
-                activityCategory as InputsActivityCategory,
-                true,
-              ),
+              ...this.inputsExtra(data as UpdateInputsListingSchemaType, activityCategory as InputsActivityCategory, true),
             })
           : patchPayload({
               ...commerceColumns(data, true),
@@ -638,13 +598,7 @@ export class SupplierListingService {
     if (data.clearVideo) {
       await videoServiceInstance.unlinkFromEntity(this.db.instance, videoEntityType(kind), id);
     } else if (data.videoPublicId) {
-      await videoServiceInstance.linkToEntity(
-        this.db.instance,
-        adminUserId,
-        data.videoPublicId,
-        videoEntityType(kind),
-        id,
-      );
+      await videoServiceInstance.linkToEntity(this.db.instance, adminUserId, data.videoPublicId, videoEntityType(kind), id);
     }
     if (buyUrl) await saveListingBuyLink(this.db.instance, kind, id, buyUrl);
 
@@ -770,19 +724,9 @@ export class SupplierListingService {
       await this.mergeMedia(kind, existing.id, data.keptMediaIds ?? [], mediaPaths ?? []);
     }
     if (data.clearVideo) {
-      await videoServiceInstance.unlinkFromEntity(
-        this.db.instance,
-        videoEntityType(kind),
-        existing.id,
-      );
+      await videoServiceInstance.unlinkFromEntity(this.db.instance, videoEntityType(kind), existing.id);
     } else if (data.videoPublicId !== undefined) {
-      await videoServiceInstance.linkToEntity(
-        this.db.instance,
-        userId,
-        data.videoPublicId,
-        videoEntityType(kind),
-        existing.id,
-      );
+      await videoServiceInstance.linkToEntity(this.db.instance, userId, data.videoPublicId, videoEntityType(kind), existing.id);
     }
     if (buyUrl) await saveListingBuyLink(this.db.instance, kind, existing.id, buyUrl);
     return this.getMine(userId, kind, id);
@@ -793,7 +737,10 @@ export class SupplierListingService {
     const { listings } = stack(kind);
     await this.purgeListingMedia(kind, existing.id);
     await softDeleteListingBuyLink(this.db.instance, kind, existing.id);
-    await this.db.instance.update(listings).set({ deletedAt: new Date(), status: "INACTIVE" }).where(eq(listings.id, existing.id));
+    await this.db.instance
+      .update(listings)
+      .set({ deletedAt: new Date(), status: "INACTIVE" })
+      .where(eq(listings.id, existing.id));
     void videoServiceInstance.deleteByEntity(videoEntityType(kind), existing.id);
     return { id, deleted: true };
   }
@@ -948,8 +895,7 @@ export class SupplierListingService {
       activityCategory: data.activityCategory === undefined && partial ? undefined : activity,
       brand: data.brand,
       originType: data.originType === undefined && partial ? undefined : (data.originType ?? null),
-      originCountry:
-        data.originCountry === undefined && partial ? undefined : (data.originCountry?.trim() || null),
+      originCountry: data.originCountry === undefined && partial ? undefined : data.originCountry?.trim() || null,
       itemCondition: data.itemCondition === undefined && partial ? undefined : (data.itemCondition ?? null),
       packSize: data.packSize,
       specs:
@@ -969,8 +915,7 @@ export class SupplierListingService {
       activityCategory: data.activityCategory === undefined && partial ? undefined : activity,
       brand: data.brand,
       originType: data.originType === undefined && partial ? undefined : (data.originType ?? null),
-      originCountry:
-        data.originCountry === undefined && partial ? undefined : (data.originCountry?.trim() || null),
+      originCountry: data.originCountry === undefined && partial ? undefined : data.originCountry?.trim() || null,
       itemCondition: data.itemCondition === undefined && partial ? undefined : (data.itemCondition ?? "NEW"),
       packSize: data.packSize,
       specs:
@@ -1009,7 +954,9 @@ export class SupplierListingService {
     const { media } = stack(kind);
     await this.db.instance.update(media).set({ deletedAt: new Date() }).where(eq(media.listingId, listingId));
     if (paths.length === 0) return;
-    await this.db.instance.insert(media).values(paths.map((filePath, sortOrder) => ({ listingId, filePath, sortOrder, mediaKind: "IMAGE" as const })));
+    await this.db.instance
+      .insert(media)
+      .values(paths.map((filePath, sortOrder) => ({ listingId, filePath, sortOrder, mediaKind: "IMAGE" as const })));
   }
 
   private async mergeMedia(kind: BusinessKind, listingId: number, keptIds: number[], newPaths: string[]) {
@@ -1027,7 +974,9 @@ export class SupplierListingService {
       const start = existing.length - toDelete.length;
       await this.db.instance
         .insert(media)
-        .values(newPaths.map((filePath, index) => ({ listingId, filePath, sortOrder: start + index, mediaKind: "IMAGE" as const })));
+        .values(
+          newPaths.map((filePath, index) => ({ listingId, filePath, sortOrder: start + index, mediaKind: "IMAGE" as const })),
+        );
     }
   }
 

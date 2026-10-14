@@ -4,6 +4,25 @@ import { NOTIFICATION_STATUSES, NOTIFICATION_TYPES } from "@/config/schema";
 
 const SORTABLE_FIELDS = ["createdAt", "id", "type", "status"] as const;
 
+const optionalImageUrl = z.preprocess(
+  (value) => {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    return trimmed ? trimmed : null;
+  },
+  z
+    .union([
+      z
+        .string()
+        .max(500)
+        .refine((value) => /^https?:\/\//i.test(value), "آدرس تصویر معتبر نیست."),
+      z.null(),
+    ])
+    .optional(),
+);
+
 export const FindNotificationsQuery = z.object({
   page: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -22,6 +41,7 @@ export const CreateNotificationBody = z.object({
   title: z.string().trim().min(1).max(255),
   message: z.string().trim().min(1).max(5000),
   actionUrl: z.string().trim().max(500).optional().nullable(),
+  imageUrl: optionalImageUrl,
   metadata: z.record(z.string(), z.unknown()).optional().nullable(),
 });
 
@@ -31,6 +51,7 @@ export const UpdateNotificationBody = z.object({
   title: z.string().trim().min(1).max(255).optional(),
   message: z.string().trim().min(1).max(5000).optional(),
   actionUrl: z.string().trim().max(500).optional().nullable(),
+  imageUrl: optionalImageUrl,
   metadata: z.record(z.string(), z.unknown()).optional().nullable(),
 });
 

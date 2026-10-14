@@ -3,6 +3,7 @@ import { ApiResponse, catchAsync } from "@/core";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 import type { GoodsBusinessKind } from "@/config/schema/enums";
 
+import { renderBuyRedirectPage } from "@modules/supply/buy-redirect-page";
 import { supplierListingServiceInstance, SupplierListingService } from "@modules/supply/supplier-listing.service";
 import type {
   AdminCreateSupplierListingSchemaType,
@@ -39,8 +40,12 @@ export class SupplierListingController {
   });
 
   redirectBuy = catchAsync(async (req, res) => {
-    const url = await this.service.buyRedirectTarget(this.kind, Number(req.params.id));
-    res.redirect(302, url);
+    const target = await this.service.buyRedirectTarget(this.kind, Number(req.params.id));
+    res
+      .status(200)
+      .set("Cache-Control", "no-store")
+      .type("html")
+      .send(renderBuyRedirectPage(target));
   });
 
   listReviews = catchAsync(async (req, res) => {
@@ -49,12 +54,7 @@ export class SupplierListingController {
   });
 
   createReview = catchAsync<CreateSupplierListingReviewSchemaType>(async (req, res) => {
-    const data = await this.service.createPublicReview(
-      req.userId!,
-      this.kind,
-      Number(req.params.id),
-      req.body,
-    );
+    const data = await this.service.createPublicReview(req.userId!, this.kind, Number(req.params.id), req.body);
     res.status(201).json(ApiResponse.success(data, "نظر شما ثبت شد و پس از تأیید نمایش داده می‌شود"));
   });
 
@@ -96,13 +96,7 @@ export class SupplierListingController {
   adminUpdate = catchAsync<UpdateSupplierListingSchemaType>(async (req, res) => {
     const mediaFiles = this.files.getFilesByField(req, "media");
     const media = mediaFiles.length > 0 ? mediaFiles.map((f) => f.path) : undefined;
-    const data = await this.service.adminUpdate(
-      req.userId!,
-      this.kind,
-      Number(req.params.id),
-      req.body,
-      media,
-    );
+    const data = await this.service.adminUpdate(req.userId!, this.kind, Number(req.params.id), req.body, media);
     res.json(ApiResponse.success(data, "آگهی به‌روزرسانی شد"));
   });
 
@@ -132,12 +126,7 @@ export class SupplierListingController {
 
   remove = catchAsync(async (req, res) => {
     const data = await this.service.remove(req.userId!, this.kind, Number(req.params.id));
-    const message =
-      this.kind === "INPUTS"
-        ? "نهاده حذف شد"
-        : this.kind === "EQUIPMENT"
-          ? "تجهیزات حذف شد"
-          : "محصول حذف شد";
+    const message = this.kind === "INPUTS" ? "نهاده حذف شد" : this.kind === "EQUIPMENT" ? "تجهیزات حذف شد" : "محصول حذف شد";
     res.json(ApiResponse.success(data, message));
   });
 }

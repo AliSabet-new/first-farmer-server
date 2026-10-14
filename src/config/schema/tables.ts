@@ -1331,6 +1331,7 @@ export const notifications = mysqlTable(
     title: varchar("title", { length: 255 }).notNull(),
     message: text("message").notNull(),
     actionUrl: varchar("action_url", { length: 500 }),
+    imageUrl: varchar("image_url", { length: 500 }),
     metadata: json("metadata"),
     readAt: timestamp("read_at", { fsp: 3, mode: "date" }),
     ...timestamps(),

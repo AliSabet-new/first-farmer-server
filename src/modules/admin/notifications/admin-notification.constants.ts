@@ -24,6 +24,7 @@ export const DETAIL_COLUMNS = {
   title: notifications.title,
   message: notifications.message,
   actionUrl: notifications.actionUrl,
+  imageUrl: notifications.imageUrl,
   metadata: notifications.metadata,
   readAt: notifications.readAt,
   createdAt: notifications.createdAt,
