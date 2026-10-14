@@ -18,6 +18,7 @@ import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { conversationServiceInstance } from "@modules/conversation";
 import { businessServiceInstance } from "@modules/business/business.service";
+import { assertBusinessAllowsInquiry } from "@modules/supply/listing-buy-link";
 import {
   assertSupplierVerifiedForMarketplace,
   isSupplierVerified,
@@ -98,8 +99,13 @@ export class SupplyRequestService {
 
     if (listingId != null) {
       const listing = await this.requireActiveListing(kind, listingId);
+      await assertBusinessAllowsInquiry(this.db.instance, listing.businessId);
       targetBusinessId = listing.businessId;
       unit = unit ?? listing.unit;
+    }
+
+    if (targetBusinessId != null) {
+      await assertBusinessAllowsInquiry(this.db.instance, targetBusinessId);
     }
 
     if (data.visibility === "DIRECT") {
@@ -169,6 +175,7 @@ export class SupplyRequestService {
   ) {
     const t = tables(kind);
     const listing = await this.requireActiveListing(kind, data.listingId);
+    await assertBusinessAllowsInquiry(this.db.instance, listing.businessId);
     const { parent } = await businessServiceInstance.requireActiveChild(kind, listing.businessId);
     assertNotSelfDeal(userId, parent.ownerUserId);
 

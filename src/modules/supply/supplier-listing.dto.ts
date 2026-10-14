@@ -60,6 +60,7 @@ const listingCommerceFields = {
   capacityUnit: optionalUnit,
   capacityPeriod: z.preprocess(emptyToNull, z.enum(CAPACITY_PERIODS).nullable().optional()),
   availabilityStatus: z.enum(SUPPLIER_LISTING_AVAILABILITY_STATUSES).default("READY"),
+  buyUrl: optionalText(512),
 };
 
 export const CreateProductListingSchema = z.object({

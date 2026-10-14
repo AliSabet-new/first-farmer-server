@@ -21,6 +21,7 @@ import type {
   AdminProvisionBusinessSchemaType,
   AdminReviewApplicationSchemaType,
   AdminRevokeBusinessKindSchemaType,
+  AdminSetListingModeSchemaType,
   AdminSoftDeleteBusinessSchemaType,
   AdminSuspendBusinessSchemaType,
   BusinessMineQuerySchemaType,
@@ -293,6 +294,18 @@ export class BusinessController {
   adminGetBusiness = catchAsync(async (req, res) => {
     const data = await this.service.adminGetBusiness(Number(req.params.id));
     res.json(ApiResponse.success(data));
+  });
+
+  adminSetListingMode = catchAsync<AdminSetListingModeSchemaType>(async (req, res) => {
+    const data = await this.service.setListingMode(Number(req.params.id), req.body);
+    res.json(
+      ApiResponse.success(
+        data,
+        data.listingMode === "BUY_LINK"
+          ? "این تأمین‌کننده با لینک خرید منتشر می‌شود"
+          : "این تأمین‌کننده به استعلام برگشت",
+      ),
+    );
   });
 }
 

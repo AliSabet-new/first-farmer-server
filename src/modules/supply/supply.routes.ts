@@ -119,6 +119,7 @@ export function createSupplyKindRoutes(kind: GoodsBusinessKind) {
   const controller = supplyController(kind);
   const listings = listingController(kind);
 
+  router.get("/listings/:id/buy", validate({ params: SupplierListingIdParamSchema }), listings.redirectBuy);
   router.get("/listings/:id", validate({ params: SupplierListingIdParamSchema, query: PublicSupplierListingQuerySchema }), listings.getPublic);
   router.get(
     "/listings/:id/reviews",

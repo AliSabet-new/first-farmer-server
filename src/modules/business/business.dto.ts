@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { BUSINESS_APPLICATION_STATUSES, BUSINESS_CHILD_STATUSES, BUSINESS_KINDS } from "@/config/schema/enums";
+import { BUSINESS_APPLICATION_STATUSES, BUSINESS_CHILD_STATUSES, BUSINESS_KINDS, LISTING_MODES } from "@/config/schema/enums";
 import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
 import { formBoolean } from "@/common/utils/form-boolean";
 import { iranPhoneSchema } from "@/common/utils/phone";
@@ -378,3 +378,8 @@ export const AdminBusinessListQuerySchema = PaginationQuerySchema.extend({
   status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"] as const).optional(),
 });
 export type AdminBusinessListQuerySchemaType = z.infer<typeof AdminBusinessListQuerySchema>;
+
+export const AdminSetListingModeSchema = z.object({
+  listingMode: z.enum(LISTING_MODES),
+});
+export type AdminSetListingModeSchemaType = z.infer<typeof AdminSetListingModeSchema>;

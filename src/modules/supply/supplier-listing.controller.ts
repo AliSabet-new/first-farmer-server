@@ -38,6 +38,11 @@ export class SupplierListingController {
     res.json(ApiResponse.success(data));
   });
 
+  redirectBuy = catchAsync(async (req, res) => {
+    const url = await this.service.buyRedirectTarget(this.kind, Number(req.params.id));
+    res.redirect(302, url);
+  });
+
   listReviews = catchAsync(async (req, res) => {
     const data = await this.service.listPublicReviews(this.kind, Number(req.params.id));
     res.json(ApiResponse.success(data));

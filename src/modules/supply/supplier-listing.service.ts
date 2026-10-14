@@ -43,6 +43,15 @@ import type {
   UpdateSupplierListingSchemaType,
 } from "@modules/supply/supplier-listing.dto";
 import type { CreateSupplierListingReviewSchemaType } from "@modules/supply/supplier-listing-review.dto";
+import {
+  activeBuyLinkIdSet,
+  listingModesForBusinesses,
+  ownerBuyLinkFields,
+  planListingBuyLink,
+  publicBuyUrl,
+  saveListingBuyLink,
+  softDeleteListingBuyLink,
+} from "@modules/supply/listing-buy-link";
 import { videoServiceInstance } from "@modules/video/video.service";
 
 type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
@@ -142,7 +151,8 @@ export class SupplierListingService {
       .from(listings)
       .where(and(eq(listings.businessId, businessId), publishableFeedWhere(listings)))
       .orderBy(desc(listings.publishedAt), desc(listings.id));
-    return this.packListCards(kind, rows);
+    const visible = await this.publicListingRows(kind, rows);
+    return this.packListCards(kind, visible.rows, visible.buyLinkIds);
   }
 
   async listPublicPreviews(kind: BusinessKind, businessIds: number[], perBusiness = 3) {
@@ -157,7 +167,8 @@ export class SupplierListingService {
       .from(listings)
       .where(and(inArray(listings.businessId, businessIds), publishableFeedWhere(listings)))
       .orderBy(desc(listings.publishedAt), desc(listings.id));
-    const packed = await this.packListCards(kind, rows);
+    const visible = await this.publicListingRows(kind, rows);
+    const packed = await this.packListCards(kind, visible.rows, visible.buyLinkIds);
     const grouped = new Map<number, typeof packed>();
     for (const item of packed) {
       const list = grouped.get(item.businessId) ?? [];
@@ -207,6 +218,10 @@ export class SupplierListingService {
       childCityId != null ? [childCityId] : [],
     );
     const location = childCityId != null ? labels.get(childCityId) : undefined;
+    const buyUrl = await publicBuyUrl(this.db.instance, kind, row.id, parent.listingMode);
+    if (parent.listingMode === "BUY_LINK" && !buyUrl) {
+      throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    }
     const [packed] = await this.packList(kind, [row]);
     const listing = this.serializePublicListing(packed);
     const [ratingByListingId, vodVideo] = await Promise.all([
@@ -216,6 +231,7 @@ export class SupplierListingService {
 
     return {
       ...listing,
+      hasBuyLink: Boolean(buyUrl),
       video: vodVideo ?? listing.video,
       averageScore: ratingByListingId.get(row.id) ?? null,
       business: {
@@ -227,9 +243,35 @@ export class SupplierListingService {
         provinceName: location?.provinceName ?? null,
         ownerUserId: parent.ownerUserId,
         trustLevel: parent.trustLevel ?? 1,
+        listingMode: parent.listingMode,
       },
       stackKind: kind,
     };
+  }
+
+  async buyRedirectTarget(kind: BusinessKind, id: number) {
+    const { listings } = stack(kind);
+    const [row] = await this.db.instance
+      .select({ id: listings.id, businessId: listings.businessId })
+      .from(listings)
+      .where(and(eq(listings.id, id), publishableFeedWhere(listings)))
+      .limit(1);
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    const [parent] = await this.db.instance
+      .select({ listingMode: businessProfiles.listingMode })
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.id, row.businessId),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+        ),
+      )
+      .limit(1);
+    const url = parent ? await publicBuyUrl(this.db.instance, kind, row.id, parent.listingMode) : null;
+    if (!url) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    return url;
   }
 
   async listPublicReviews(kind: BusinessKind, listingId: number) {
@@ -416,6 +458,12 @@ export class SupplierListingService {
     const parent = await this.requireOwnedBusiness(userId);
     await businessServiceInstance.requireActiveChild(kind, parent.id);
     if (mediaPaths.length < 1) throw new AppError("حداقل یک تصویر الزامی است.", 400);
+    const buyUrl = await planListingBuyLink(this.db.instance, {
+      businessId: parent.id,
+      kind,
+      buyUrl: data.buyUrl,
+      phase: "create",
+    });
 
     const commerce = commerceColumns(data);
     const insertedId =
@@ -426,6 +474,7 @@ export class SupplierListingService {
           : await this.insertEquipment(parent.id, data as CreateEquipmentListingSchemaType, commerce);
 
     await this.replaceMedia(kind, insertedId, mediaPaths);
+    if (buyUrl) await saveListingBuyLink(this.db.instance, kind, insertedId, buyUrl);
     await videoServiceInstance.linkToEntity(
       this.db.instance,
       userId,
@@ -446,6 +495,12 @@ export class SupplierListingService {
     const businessId = data.businessId;
     await businessServiceInstance.requireActiveChild(kind, businessId);
     if (mediaPaths.length < 1) throw new AppError("حداقل یک تصویر الزامی است.", 400);
+    const buyUrl = await planListingBuyLink(this.db.instance, {
+      businessId,
+      kind,
+      buyUrl: data.buyUrl,
+      phase: "create",
+    });
 
     const commerce = commerceColumns(data);
     const insertedId =
@@ -456,6 +511,7 @@ export class SupplierListingService {
           : await this.insertEquipment(businessId, data as CreateEquipmentListingSchemaType, commerce);
 
     await this.replaceMedia(kind, insertedId, mediaPaths);
+    if (buyUrl) await saveListingBuyLink(this.db.instance, kind, insertedId, buyUrl);
     await videoServiceInstance.linkToEntity(
       this.db.instance,
       adminUserId,
@@ -516,7 +572,7 @@ export class SupplierListingService {
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
     const packed = await this.packList(kind, [row]);
     const video = await videoServiceInstance.getForEntity(videoEntityType(kind), id);
-    return { ...packed[0], video };
+    return this.withOwnerBuyLink(kind, row.businessId, { ...packed[0], video });
   }
 
   /** Admin edits listing content. Approval stays as it is; the supplier is not sent back to review. */
@@ -527,7 +583,22 @@ export class SupplierListingService {
     data: UpdateSupplierListingSchemaType,
     mediaPaths?: string[],
   ) {
-    const existing = await this.adminGet(kind, id);
+    const { listings } = stack(kind);
+    const [current] = await this.db.instance
+      .select()
+      .from(listings)
+      .where(and(eq(listings.id, id), isNull(listings.deletedAt)))
+      .limit(1);
+    if (!current) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    const buyUrl = await planListingBuyLink(this.db.instance, {
+      businessId: current.businessId,
+      kind,
+      listingId: id,
+      buyUrl: data.buyUrl,
+      phase: "update",
+    });
+    const activityCategory =
+      "activityCategory" in current ? current.activityCategory : undefined;
     const contentPatch =
       kind === "PRODUCT"
         ? patchPayload({
@@ -539,7 +610,7 @@ export class SupplierListingService {
               ...commerceColumns(data, true),
               ...this.inputsExtra(
                 data as UpdateInputsListingSchemaType,
-                (existing as typeof inputsSupplierListings.$inferSelect).activityCategory,
+                activityCategory as InputsActivityCategory,
                 true,
               ),
             })
@@ -547,7 +618,7 @@ export class SupplierListingService {
               ...commerceColumns(data, true),
               ...this.equipmentExtra(
                 data as UpdateEquipmentListingSchemaType,
-                (existing as typeof equipmentSupplierListings.$inferSelect).activityCategory,
+                activityCategory as EquipmentActivityCategory,
                 true,
               ),
             });
@@ -556,7 +627,6 @@ export class SupplierListingService {
       ...contentPatch,
       status: data.status,
     });
-    const { listings } = stack(kind);
     if (Object.keys(payload).length > 0) {
       await this.db.instance.update(listings).set(payload).where(eq(listings.id, id));
     }
@@ -576,6 +646,7 @@ export class SupplierListingService {
         id,
       );
     }
+    if (buyUrl) await saveListingBuyLink(this.db.instance, kind, id, buyUrl);
 
     return this.adminGet(kind, id);
   }
@@ -623,11 +694,18 @@ export class SupplierListingService {
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
     const packed = await this.packList(kind, [row]);
     const video = await videoServiceInstance.getForEntity(videoEntityType(kind), id);
-    return { ...packed[0], video };
+    return this.withOwnerBuyLink(kind, businessId, { ...packed[0], video });
   }
 
   async update(userId: number, kind: BusinessKind, id: number, data: UpdateSupplierListingSchemaType, mediaPaths?: string[]) {
     const existing = await this.requireOwnedListing(userId, kind, id);
+    const buyUrl = await planListingBuyLink(this.db.instance, {
+      businessId: existing.businessId,
+      kind,
+      listingId: existing.id,
+      buyUrl: data.buyUrl,
+      phase: "update",
+    });
     const existingApproval = (existing as { approvalStatus?: ApprovalStatus }).approvalStatus ?? "PENDING";
 
     const contentPatch =
@@ -706,6 +784,7 @@ export class SupplierListingService {
         existing.id,
       );
     }
+    if (buyUrl) await saveListingBuyLink(this.db.instance, kind, existing.id, buyUrl);
     return this.getMine(userId, kind, id);
   }
 
@@ -713,6 +792,7 @@ export class SupplierListingService {
     const existing = await this.requireOwnedListing(userId, kind, id);
     const { listings } = stack(kind);
     await this.purgeListingMedia(kind, existing.id);
+    await softDeleteListingBuyLink(this.db.instance, kind, existing.id);
     await this.db.instance.update(listings).set({ deletedAt: new Date(), status: "INACTIVE" }).where(eq(listings.id, existing.id));
     void videoServiceInstance.deleteByEntity(videoEntityType(kind), existing.id);
     return { id, deleted: true };
@@ -722,7 +802,12 @@ export class SupplierListingService {
     const row = await this.requireOwnedListing(userId, kind, id);
     const packed = await this.packList(kind, [row]);
     const video = await videoServiceInstance.getForEntity(videoEntityType(kind), id);
-    return { ...packed[0], video };
+    return this.withOwnerBuyLink(kind, row.businessId, { ...packed[0], video });
+  }
+
+  private async withOwnerBuyLink<T extends object>(kind: BusinessKind, businessId: number, row: T & { id: number }) {
+    const fields = await ownerBuyLinkFields(this.db.instance, kind, businessId, row.id);
+    return { ...row, ...fields };
   }
 
   private async insertProduct(
@@ -967,6 +1052,10 @@ export class SupplierListingService {
       ...base,
       brand: catalog.brand,
       packSize: catalog.packSize,
+      activityCategory: catalog.activityCategory,
+      itemCondition: catalog.itemCondition,
+      originType: catalog.originType,
+      specs: catalog.specs,
     };
   }
 
@@ -1010,7 +1099,12 @@ export class SupplierListingService {
       availabilityStatus?: string | null;
       brand?: string | null;
       packSize?: string | null;
+      activityCategory?: string | null;
+      itemCondition?: string | null;
+      originType?: string | null;
+      specs?: Record<string, string> | null;
     }>,
+    buyLinkIds?: Set<number>,
   ) {
     const coverByListingId = await this.loadCoverPaths(
       kind,
@@ -1036,11 +1130,41 @@ export class SupplierListingService {
       availabilityStatus: row.availabilityStatus ?? "READY",
       brand: row.brand?.trim() || null,
       packSize: row.packSize?.trim() || null,
+      activityCategory: row.activityCategory ?? null,
+      itemCondition: row.itemCondition ?? null,
+      originType: row.originType ?? null,
+      specs: row.specs ?? null,
       coverImage: toPublicUrl(coverByListingId.get(row.id) ?? null),
       averageScore: ratingByListingId.get(row.id) ?? null,
       kind: "SUPPLIER_CATALOG" as const,
       priceOnRequest: row.basePrice == null,
+      hasBuyLink: buyLinkIds?.has(row.id) ?? false,
     }));
+  }
+
+  private async publicListingRows<T extends { id: number; businessId: number }>(kind: BusinessKind, rows: T[]) {
+    if (rows.length === 0) return { rows, buyLinkIds: new Set<number>() };
+    const businessIds = [...new Set(rows.map((row) => row.businessId))];
+    const [modes, linkIds] = await Promise.all([
+      listingModesForBusinesses(this.db.instance, businessIds),
+      activeBuyLinkIdSet(
+        this.db.instance,
+        kind,
+        rows.map((row) => row.id),
+      ),
+    ]);
+    const visible = rows.filter((row) => {
+      const mode = modes.get(row.businessId) ?? "INQUIRY";
+      if (mode !== "BUY_LINK") return true;
+      return linkIds.has(row.id);
+    });
+    const buyLinkIds = new Set<number>();
+    for (const row of visible) {
+      if ((modes.get(row.businessId) ?? "INQUIRY") === "BUY_LINK" && linkIds.has(row.id)) {
+        buyLinkIds.add(row.id);
+      }
+    }
+    return { rows: visible, buyLinkIds };
   }
 
   private serializePublicListing(row: PackedListingRow) {

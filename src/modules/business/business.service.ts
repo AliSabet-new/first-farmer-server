@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, like, or, sql } from "drizzle-orm";
 
 import {
   auditLogs,
@@ -32,6 +32,7 @@ import type {
   AdminReviewApplicationSchemaType,
   AdminRevokeBusinessKindSchemaType,
   AdminSoftDeleteBusinessSchemaType,
+  AdminSetListingModeSchemaType,
   AdminSuspendBusinessSchemaType,
   BusinessMineQuerySchemaType,
   CreateBusinessApplicationSchemaType,
@@ -217,6 +218,7 @@ async function serializeBusinessShell(row: ParentRow, db: DbOrTx) {
     locationLabel: location?.label ?? null,
     trustLevel: row.trustLevel,
     trustScore: row.trustScore,
+    listingMode: row.listingMode,
     publishedAt: row.publishedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -552,17 +554,18 @@ export class BusinessService {
 
     // Silent ranking: higher trust (featured/paid gold = 3, verified = 2) floats first.
     // No separate "paid" UI — order only. Secondary keys keep the chosen sort meaningful.
+    const inquiryFirst = asc(businessProfiles.listingMode);
     const trustFirst = desc(businessProfiles.trustLevel);
     const orderBy =
       sort === "rating"
-        ? [trustFirst, desc(businessProfiles.trustScore), desc(businessProfiles.id)]
+        ? [inquiryFirst, trustFirst, desc(businessProfiles.trustScore), desc(businessProfiles.id)]
         : sort === "products"
-          ? [trustFirst, desc(listingCountExpr), desc(businessProfiles.id)]
+          ? [inquiryFirst, trustFirst, desc(listingCountExpr), desc(businessProfiles.id)]
           : sort === "experience"
-            ? [trustFirst, desc(child.yearsOfExperience), desc(businessProfiles.id)]
+            ? [inquiryFirst, trustFirst, desc(child.yearsOfExperience), desc(businessProfiles.id)]
             : sort === "newest"
-              ? [trustFirst, desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
-              : [trustFirst, desc(businessProfiles.publishedAt), desc(businessProfiles.id)];
+              ? [inquiryFirst, trustFirst, desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
+              : [inquiryFirst, trustFirst, desc(businessProfiles.publishedAt), desc(businessProfiles.id)];
 
     const base = this.db.instance
       .select({
@@ -576,6 +579,7 @@ export class BusinessService {
         publishedAt: businessProfiles.publishedAt,
         trustLevel: businessProfiles.trustLevel,
         trustScore: businessProfiles.trustScore,
+        listingMode: businessProfiles.listingMode,
         roles: child.roles,
         activityCategories: child.activityCategories,
         yearsOfExperience: child.yearsOfExperience,
@@ -621,6 +625,7 @@ export class BusinessService {
           publishedAt: row.publishedAt,
           trustLevel: row.trustLevel,
           trustScore: row.trustScore,
+          listingMode: row.listingMode,
           activityCategories: parseStringArray(row.activityCategories),
           yearsOfExperience: row.yearsOfExperience,
           interestTags: parseStringArray(row.interestTags),
@@ -1197,6 +1202,22 @@ export class BusinessService {
       }),
       pagination: buildPagePagination(page, limit, total),
     };
+  }
+
+  async setListingMode(businessId: number, data: AdminSetListingModeSchemaType) {
+    const [row] = await this.db.instance
+      .select({ id: businessProfiles.id })
+      .from(businessProfiles)
+      .where(and(eq(businessProfiles.id, businessId), isNull(businessProfiles.deletedAt)))
+      .limit(1);
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+
+    await this.db.instance
+      .update(businessProfiles)
+      .set({ listingMode: data.listingMode })
+      .where(eq(businessProfiles.id, businessId));
+
+    return this.adminGetBusiness(businessId);
   }
 
   async adminGetBusiness(businessId: number) {

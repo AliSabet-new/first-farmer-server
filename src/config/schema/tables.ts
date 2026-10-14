@@ -81,6 +81,7 @@ import {
   OWNER_PRODUCT_PROCESS_STATUSES,
   OWNER_PRODUCT_WEIGHT_UNITS,
   BUSINESS_KINDS,
+  LISTING_MODES,
   BUSINESS_APPLICATION_STATUSES,
   BUSINESS_PROFILE_STATUSES,
   BUSINESS_CHILD_STATUSES,
@@ -1678,6 +1679,7 @@ export const businessProfiles = mysqlTable(
     strikeCount: int("strike_count", { unsigned: true }).notNull().default(0),
     escrowBannedAt: timestamp("escrow_banned_at", { fsp: 3, mode: "date" }),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
+    listingMode: mysqlEnum("listing_mode", LISTING_MODES).notNull().default("INQUIRY"),
     ...timestamps(),
   },
   (t) => [
@@ -1688,7 +1690,20 @@ export const businessProfiles = mysqlTable(
     index("ix_business_profiles_city").on(t.cityId),
     index("ix_business_profiles_trust").on(t.trustLevel, t.status),
     index("ix_business_profiles_escrow").on(t.escrowEligible, t.escrowBannedAt),
+    index("ix_business_profiles_listing_mode").on(t.listingMode),
   ],
+);
+
+export const listingBuyLinks = mysqlTable(
+  "listing_buy_links",
+  {
+    id: bigPk(),
+    kind: mysqlEnum("kind", BUSINESS_KINDS).notNull(),
+    listingId: bigint("listing_id", { mode: "number", unsigned: true }).notNull(),
+    url: varchar("url", { length: 512 }).notNull(),
+    ...timestamps(),
+  },
+  (t) => [uniqueIndex("uk_listing_buy_links_kind_listing").on(t.kind, t.listingId)],
 );
 
 export const businessCoworkers = mysqlTable(

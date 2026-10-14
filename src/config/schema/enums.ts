@@ -263,6 +263,9 @@ export const VIDEO_ENTITY_TYPES = [
 
 export const BUSINESS_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT"] as const;
 export type BusinessKind = (typeof BUSINESS_KINDS)[number];
+/** Inquiry is the supplier default. BUY_LINK publishes a store link instead of an inquiry. */
+export const LISTING_MODES = ["INQUIRY", "BUY_LINK"] as const;
+export type ListingMode = (typeof LISTING_MODES)[number];
 /**
  * Goods suppliers (catalog / listings / price inquiries / RFP).
  * Service providers use standalone service_profiles / service_applications.

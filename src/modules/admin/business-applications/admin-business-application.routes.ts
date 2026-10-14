@@ -11,6 +11,7 @@ import {
   AdminReviewApplicationSchema,
   AdminRevokeBusinessKindSchema,
   AdminSoftDeleteBusinessSchema,
+  AdminSetListingModeSchema,
   AdminSuspendBusinessSchema,
   BusinessApplicationIdParamSchema,
   UpdateBusinessApplicationSchema,
@@ -58,6 +59,11 @@ businessAdminRouter.get(
   "/:id",
   validate({ params: AdminIntIdParamSchema }),
   businessControllerInstance.adminGetBusiness,
+);
+businessAdminRouter.patch(
+  "/:id/listing-mode",
+  validate({ params: AdminIntIdParamSchema, body: AdminSetListingModeSchema }),
+  businessControllerInstance.adminSetListingMode,
 );
 businessAdminRouter.post(
   "/:id/suspend",
