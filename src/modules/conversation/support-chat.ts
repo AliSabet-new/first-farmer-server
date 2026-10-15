@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 
 import { conversationMembers, conversations, users, wallets } from "@/config";
 import type { DbOrTx } from "@/common/types/db.types";

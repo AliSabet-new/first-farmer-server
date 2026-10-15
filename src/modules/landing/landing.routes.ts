@@ -27,6 +27,7 @@ router.get(
   landingControllerInstance.getMapMarkers,
 );
 router.get("/services", landingControllerInstance.getServices);
+router.get("/stories", landingControllerInstance.getStories);
 router.get("/media", landingControllerInstance.getMedia);
 router.get("/news", validate({ query: LandingQuerySchema.pick({ articleLimit: true }) }), landingControllerInstance.getNews);
 router.get("/events", validate({ query: LandingQuerySchema.pick({ eventLimit: true }) }), landingControllerInstance.getEvents);

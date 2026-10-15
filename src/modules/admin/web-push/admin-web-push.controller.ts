@@ -1,6 +1,9 @@
 import { ApiResponse, catchAsync } from "@/core";
 
-import type { AdminSendWebPushSchemaType } from "@/modules/admin/web-push/admin-web-push.dto";
+import type {
+  AdminSendWebPushSchemaType,
+  AdminWebPushSubscribersQueryType,
+} from "@/modules/admin/web-push/admin-web-push.dto";
 import { adminWebPushServiceInstance, AdminWebPushService } from "@/modules/admin/web-push/admin-web-push.service";
 
 export class AdminWebPushController {
@@ -8,6 +11,11 @@ export class AdminWebPushController {
 
   stats = catchAsync(async (_req, res) => {
     res.json(ApiResponse.success(await this.service.stats()));
+  });
+
+  subscribers = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as AdminWebPushSubscribersQueryType;
+    res.json(ApiResponse.success(await this.service.listSubscribers(query)));
   });
 
   send = catchAsync<AdminSendWebPushSchemaType>(async (req, res) => {

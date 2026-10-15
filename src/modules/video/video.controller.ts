@@ -33,7 +33,9 @@ export class VideoController {
   });
 
   adminGetStatus = catchAsync(async (req, res) => {
-    const data = await this.service.getStatus(req.userId!, req.params.publicId);
+    const data = await this.service.getStatus(req.userId!, req.params.publicId, {
+      isAdmin: isAdminRole(req.role),
+    });
     res.json(ApiResponse.success(data));
   });
 

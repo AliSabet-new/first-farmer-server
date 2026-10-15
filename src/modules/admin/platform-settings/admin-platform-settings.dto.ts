@@ -147,3 +147,16 @@ export const AdminSearchSuggestionBlockTermBodySchema = z.object({
 });
 
 export type AdminSearchSuggestionBlockTermBodyType = z.infer<typeof AdminSearchSuggestionBlockTermBodySchema>;
+
+export const AdminLandingStoryBodySchema = z.object({
+  title: z.string().trim().min(1, "عنوان استوری الزامی است.").max(40),
+  videoPublicIds: z.array(z.string().uuid()).min(1, "حداقل یک ویدیو لازم است.").max(10),
+  sortOrder: z.coerce.number().int().min(0).optional(),
+  isActive: z.coerce.boolean().optional(),
+});
+
+export type AdminLandingStoryBodyType = z.infer<typeof AdminLandingStoryBodySchema>;
+
+export const AdminLandingStoryUpdateSchema = AdminLandingStoryBodySchema.partial();
+
+export type AdminLandingStoryUpdateType = z.infer<typeof AdminLandingStoryUpdateSchema>;

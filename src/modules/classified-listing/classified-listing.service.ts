@@ -38,7 +38,7 @@ import { videoServiceInstance } from "@modules/video";
 import {
   isListingVisibilityExpired,
   listingCategoryWhere,
-  listingSearchWhere,
+  listingWordSearchWhere,
   listingVisibilityMeta,
   listingVisibilityWhere,
   mergeWhere,
@@ -73,7 +73,7 @@ export class ClassifiedListingService {
       publishableFeedWhere(classifiedListings),
       ids ? inArray(classifiedListings.id, ids) : undefined,
       userId ? eq(classifiedListings.userId, userId) : undefined,
-      listingSearchWhere(classifiedListings.title, search),
+      listingWordSearchWhere(classifiedListings.title, search),
       listingCategoryWhere(classifiedListings.categoryId, categoryIds),
       provinceId ? eq(classifiedListings.provinceId, provinceId) : undefined,
       cityId ? eq(classifiedListings.cityId, cityId) : undefined,

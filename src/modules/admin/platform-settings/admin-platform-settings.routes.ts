@@ -23,6 +23,7 @@ import {
   adminLandingAboutController,
   adminLandingAboutImageUpload,
 } from "@modules/admin/platform-settings/admin-landing-about.controller";
+import { adminLandingStoryController } from "@modules/admin/platform-settings/admin-landing-story.controller";
 import { adminMediaController, adminMediaImageUpload } from "@modules/admin/platform-settings/admin-media.controller";
 import { adminPromotionFeesController } from "@modules/admin/platform-settings/admin-promotion-fees.controller";
 import { adminSearchSuggestionController } from "@modules/admin/platform-settings/admin-search-suggestion.controller";
@@ -31,6 +32,8 @@ import {
   AdminLandingBannerItemIdParamSchema,
   AdminLandingPopupBodySchema,
   AdminLandingAboutBodySchema,
+  AdminLandingStoryBodySchema,
+  AdminLandingStoryUpdateSchema,
   AdminLandingMapPromoBodySchema,
   AdminLandingPromoBannerBodySchema,
   AdminPlatformSettingKeyParamSchema,
@@ -67,6 +70,23 @@ bannerRouter.delete(
 );
 
 router.use("/landing-banners", bannerRouter);
+
+const storyRouter = Router();
+
+storyRouter.get("/", adminLandingStoryController.list);
+storyRouter.post("/", validate({ body: AdminLandingStoryBodySchema }), adminLandingStoryController.create);
+storyRouter.patch(
+  "/:itemId",
+  validate({ params: AdminLandingBannerItemIdParamSchema, body: AdminLandingStoryUpdateSchema }),
+  adminLandingStoryController.update,
+);
+storyRouter.delete(
+  "/:itemId",
+  validate({ params: AdminLandingBannerItemIdParamSchema }),
+  adminLandingStoryController.remove,
+);
+
+router.use("/landing-stories", storyRouter);
 
 const popupRouter = Router();
 

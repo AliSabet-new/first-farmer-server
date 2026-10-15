@@ -40,6 +40,23 @@ export function listingSearchWhere(titleCol: MySqlColumn, search?: string) {
   return like(titleCol, `%${term}%`);
 }
 
+function escapeMysqlRegexp(value: string) {
+  return value.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+}
+
+/**
+ * Match the term as its own word. «جو» hits «فروش جو» and «جو دیم», and skips «بزرجو».
+ * Letters and digits (including Persian) stay inside the word; spaces, punctuation, and ZWNJ split words.
+ */
+export function listingWordSearchWhere(titleCol: MySqlColumn, search?: string) {
+  const term = search?.trim();
+  if (!term) return undefined;
+  const escaped = escapeMysqlRegexp(term);
+  const boundary = "[^\\p{L}\\p{N}_]";
+  const pattern = `(^|${boundary})${escaped}(${boundary}|$)`;
+  return sql`${titleCol} REGEXP ${pattern}`;
+}
+
 /** Match listings in any of the resolved category ids (parent + descendants). */
 export function listingCategoryWhere(categoryCol: MySqlColumn, categoryIds?: number[]) {
   if (categoryIds == null) return undefined;

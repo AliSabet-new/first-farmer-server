@@ -173,8 +173,10 @@ export class VideoService {
 
   // ─── Status (self-healing, restart-safe) ────────────────────────────────────
 
-  async getStatus(userId: number, publicId: string): Promise<PublicVideo> {
-    const row = await this.requireOwned(userId, publicId);
+  async getStatus(userId: number, publicId: string, access?: { isAdmin?: boolean }): Promise<PublicVideo> {
+    const row = access?.isAdmin
+      ? await this.requireOwnedOrAdmin(publicId, { userId, isAdmin: true })
+      : await this.requireOwned(userId, publicId);
     const reconciled = await this.ensurePlaybackUrls(await this.reconcile(row));
     const tagMap = await tagServiceInstance.getTagsForVideos([reconciled.id]);
     return toPublicVideo(reconciled, tagMap.get(reconciled.id) ?? []);
@@ -561,8 +563,8 @@ export class VideoService {
     return toPublicVideo(reconciled, tagMap.get(reconciled.id) ?? []);
   }
 
-  async getEmbedByPublicIds(publicIds: string[]) {
-    const unique = [...new Set(publicIds)].slice(0, 20);
+  async getEmbedByPublicIds(publicIds: string[], max = 20) {
+    const unique = [...new Set(publicIds)].slice(0, max);
     if (unique.length === 0) return [] as PublicVideo[];
 
     const generalChannelId = resolveArvanVodChannelId("general");
@@ -589,6 +591,19 @@ export class VideoService {
 
     // Preserve request order; skip missing ids quietly (caller hydrates per-marker).
     return unique.map((id) => byPublicId.get(id)).filter((item): item is PublicVideo => Boolean(item));
+  }
+
+  /** Any non-deleted library video, including ones still converting. */
+  async listByPublicIds(publicIds: string[], max = 12): Promise<PublicVideo[]> {
+    const unique = [...new Set(publicIds)].filter(Boolean).slice(0, max);
+    if (unique.length === 0) return [];
+
+    const rows = await this.db.instance
+      .select()
+      .from(videos)
+      .where(and(inArray(videos.publicId, unique), isNull(videos.deletedAt)));
+
+    return rows.map((row) => toPublicVideo(row));
   }
 
   async updateMetadata(publicId: string, data: UpdateVideoMetadataSchemaType, opts: { userId: number; isAdmin: boolean }) {

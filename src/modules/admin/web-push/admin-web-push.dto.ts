@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { PaginationQuerySchema } from "@/common";
+
 export const AdminSendWebPushSchema = z
   .object({
     audience: z.enum(["public", "user"]),
@@ -14,3 +16,9 @@ export const AdminSendWebPushSchema = z
   });
 
 export type AdminSendWebPushSchemaType = z.infer<typeof AdminSendWebPushSchema>;
+
+export const AdminWebPushSubscribersQuery = PaginationQuerySchema.extend({
+  search: z.string().trim().max(80).optional(),
+});
+
+export type AdminWebPushSubscribersQueryType = z.infer<typeof AdminWebPushSubscribersQuery>;

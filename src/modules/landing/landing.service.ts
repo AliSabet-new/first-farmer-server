@@ -1,4 +1,4 @@
-import { and, eq, isNull, like } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import { categories } from "@/config";
 import { dbServiceInstance } from "@/core";
@@ -12,6 +12,7 @@ import {
   type LandingShortcutItem,
 } from "@modules/platform-settings/platform-settings.registry";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import { videoServiceInstance } from "@modules/video/video.service";
 import { classifiedListingServiceInstance } from "@modules/classified-listing/classified-listing.service";
 import { ownerProductServiceInstance } from "@modules/owner-product/owner-product.service";
 import { articleServiceInstance } from "@modules/article/article.service";
@@ -260,6 +261,43 @@ export class LandingService {
     };
   }
 
+  async getStories() {
+    const setting = await platformSettingsServiceInstance.get("landing_stories");
+    const active = [...setting.items]
+      .filter((item) => item.isActive)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+    if (active.length === 0) return { items: [] };
+
+    const ready = await videoServiceInstance.getEmbedByPublicIds(
+      active.flatMap((item) => item.videoPublicIds),
+      80,
+    );
+    const byId = new Map(ready.map((video) => [video.publicId, video]));
+
+    return {
+      items: active.flatMap((item) => {
+        const videos = item.videoPublicIds.flatMap((id) => {
+          const video = byId.get(id);
+          if (!video) return [];
+          return [
+            {
+              publicId: video.publicId,
+              title: video.title,
+              status: video.status,
+              playerUrl: video.playerUrl,
+              hlsUrl: video.hlsUrl,
+              mp4Url: video.mp4Url,
+              thumbnailUrl: video.thumbnailUrl,
+              durationSec: video.durationSec,
+            },
+          ];
+        });
+        if (videos.length === 0) return [];
+        return [{ id: item.id, title: item.title, videos }];
+      }),
+    };
+  }
+
   async getMedia() {
     const setting = await platformSettingsServiceInstance.get("landing_media");
 
@@ -426,7 +464,7 @@ export class LandingService {
           eq(categories.domain, domain),
           eq(categories.status, "ACTIVE"),
           isNull(categories.deletedAt),
-          like(categories.name, `%${needle}%`),
+          eq(categories.name, needle),
         ),
       )
       .limit(1);

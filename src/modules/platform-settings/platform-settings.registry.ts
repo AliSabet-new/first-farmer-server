@@ -13,6 +13,7 @@ export const PLATFORM_SETTING_KEYS = [
   "landing_about",
   "landing_services",
   "landing_media",
+  "landing_stories",
   "search_suggestions",
   "user_video_upload",
   "supply_marketplace",
@@ -463,6 +464,51 @@ export const LandingMediaSettingsSchema = z.object({
 
 export type LandingMediaSettings = z.infer<typeof LandingMediaSettingsSchema>;
 
+const MAX_CLIPS_PER_STORY = 10;
+
+/** Accepts the older single-video shape and the clip list. */
+function normalizeLandingStoryItem(value: unknown) {
+  if (!value || typeof value !== "object") return value;
+  const row = value as Record<string, unknown>;
+  const listed = Array.isArray(row.videoPublicIds)
+    ? row.videoPublicIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+    : [];
+  const legacy = typeof row.videoPublicId === "string" && row.videoPublicId ? [row.videoPublicId] : [];
+  const videoPublicIds = [...listed];
+  for (const id of legacy) {
+    if (!videoPublicIds.includes(id)) videoPublicIds.push(id);
+  }
+  return {
+    id: row.id,
+    title: row.title,
+    videoPublicIds,
+    linkUrl: row.linkUrl ?? null,
+    sortOrder: row.sortOrder ?? 0,
+    isActive: row.isActive ?? true,
+  };
+}
+
+/** One home-page ring. A ring plays its clips in order, like an Instagram story. */
+export const LandingStoryItemSchema = z.preprocess(
+  normalizeLandingStoryItem,
+  z.object({
+    id: z.string().trim().min(1).max(64),
+    title: z.string().trim().min(1).max(40),
+    videoPublicIds: z.array(z.string().uuid()).min(1).max(MAX_CLIPS_PER_STORY),
+    linkUrl: z.string().trim().max(500).optional().nullable(),
+    sortOrder: z.coerce.number().int().min(0).default(0),
+    isActive: z.coerce.boolean().default(true),
+  }),
+);
+
+export type LandingStoryItem = z.infer<typeof LandingStoryItemSchema>;
+
+export const LandingStoriesSettingsSchema = z.object({
+  items: z.array(LandingStoryItemSchema).default([]),
+});
+
+export type LandingStoriesSettings = z.infer<typeof LandingStoriesSettingsSchema>;
+
 export const SearchSuggestionItemSchema = z.object({
   id: z.string().trim().min(1).max(64),
   term: z.string().trim().min(1).max(100),
@@ -665,6 +711,7 @@ export const PLATFORM_SETTING_SCHEMAS = {
   landing_about: LandingAboutSettingsSchema,
   landing_services: LandingServicesSettingsSchema,
   landing_media: LandingMediaSettingsSchema,
+  landing_stories: LandingStoriesSettingsSchema,
   search_suggestions: SearchSuggestionsSettingsSchema,
   user_video_upload: UserVideoUploadSettingsSchema,
   supply_marketplace: SupplyMarketplaceSettingsSchema,
@@ -683,6 +730,7 @@ export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
   landing_about: LandingAboutSettingsSchema.parse({}),
   landing_services: LandingServicesSettingsSchema.parse({}),
   landing_media: LandingMediaSettingsSchema.parse({}),
+  landing_stories: LandingStoriesSettingsSchema.parse({ items: [] }),
   search_suggestions: SearchSuggestionsSettingsSchema.parse({
     maxDisplay: 6,
     items: DEFAULT_SEARCH_SUGGESTION_ITEMS,
@@ -704,6 +752,7 @@ export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
   landing_about: "معرفی پلتفرم صفحه اصلی",
   landing_services: "میانبرهای خدمات صفحه اصلی",
   landing_media: "میانبرهای رسانه صفحه اصلی",
+  landing_stories: "استوری‌های صفحه اصلی",
   search_suggestions: "پیشنهادهای جستجو",
   user_video_upload: "بارگذاری ویدیو توسط کاربر",
   supply_marketplace: "بازار تأمین (درخواست، موج‌ها، سهمیه)",
