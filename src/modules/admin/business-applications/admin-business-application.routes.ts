@@ -7,11 +7,15 @@ import {
   AdminApplicationListQuerySchema,
   AdminBusinessByPhoneQuerySchema,
   AdminBusinessListQuerySchema,
+  AdminClaimOwnerPhoneSchema,
   AdminProvisionBusinessSchema,
+  AdminProvisionPlatformBusinessSchema,
   AdminReviewApplicationSchema,
+  AdminVerifyOwnerClaimSchema,
   AdminRevokeBusinessKindSchema,
   AdminSoftDeleteBusinessSchema,
   AdminSetListingModeSchema,
+  AdminUpdatePlatformBusinessSchema,
   AdminSuspendBusinessSchema,
   BusinessApplicationIdParamSchema,
   UpdateBusinessApplicationSchema,
@@ -19,7 +23,9 @@ import {
 import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
 import {
   businessApplicationMediaUpload,
+  businessProfileMediaUpload,
   hydrateBusinessApplicationBody,
+  hydrateBusinessProfileBody,
 } from "@modules/business/business-application-upload";
 
 const router = Router();
@@ -32,6 +38,13 @@ router.post(
   hydrateBusinessApplicationBody,
   validate({ body: AdminProvisionBusinessSchema }),
   businessControllerInstance.adminProvision,
+);
+router.post(
+  "/provision-platform",
+  businessApplicationMediaUpload,
+  hydrateBusinessApplicationBody,
+  validate({ body: AdminProvisionPlatformBusinessSchema }),
+  businessControllerInstance.adminProvisionPlatform,
 );
 router.get("/:id", validate({ params: BusinessApplicationIdParamSchema }), businessControllerInstance.adminGet);
 router.patch(
@@ -61,9 +74,26 @@ businessAdminRouter.get(
   businessControllerInstance.adminGetBusiness,
 );
 businessAdminRouter.patch(
+  "/:id/profile",
+  businessProfileMediaUpload,
+  hydrateBusinessProfileBody,
+  validate({ params: AdminIntIdParamSchema, body: AdminUpdatePlatformBusinessSchema }),
+  businessControllerInstance.adminUpdatePlatform,
+);
+businessAdminRouter.patch(
   "/:id/listing-mode",
   validate({ params: AdminIntIdParamSchema, body: AdminSetListingModeSchema }),
   businessControllerInstance.adminSetListingMode,
+);
+businessAdminRouter.post(
+  "/:id/owner-claim",
+  validate({ params: AdminIntIdParamSchema, body: AdminClaimOwnerPhoneSchema }),
+  businessControllerInstance.adminSendOwnerClaim,
+);
+businessAdminRouter.post(
+  "/:id/owner-claim/verify",
+  validate({ params: AdminIntIdParamSchema, body: AdminVerifyOwnerClaimSchema }),
+  businessControllerInstance.adminVerifyOwnerClaim,
 );
 businessAdminRouter.post(
   "/:id/suspend",

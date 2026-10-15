@@ -30,17 +30,30 @@ export const businessProfileMediaUpload = uploadMiddleware.fields(
   { format: "webp", quality: 82, resize: IMAGE_SIZES.LARGE },
 );
 
-const JSON_KEYS = ["kindPayload", "galleryPaths", "coverageProvinceIds"] as const;
+const JSON_KEYS = [
+  "kindPayload",
+  "galleryPaths",
+  "coverageProvinceIds",
+  "roles",
+  "activityCategories",
+  "transactionTypes",
+  "cooperationTypes",
+  "paymentTerms",
+  "interestTags",
+] as const;
 const EMPTY_TO_NULL_KEYS = [
   "whatsappPhone",
+  "supportPhone",
   "websiteUrl",
   "instagramUrl",
   "telegramUrl",
   "description",
   "address",
+  "coverageNotes",
   "logoPath",
   "coverPath",
   "cityId",
+  "yearsOfExperience",
 ] as const;
 
 function hydrateJsonAndEmptyFields(body: Record<string, unknown>) {

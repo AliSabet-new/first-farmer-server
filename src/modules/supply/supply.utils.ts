@@ -94,7 +94,8 @@ export function isRequestDeadlinePassed(
   return endsAt.getTime() <= now.getTime();
 }
 
-export function assertNotSelfDeal(requesterUserId: number, ownerUserId: number) {
+export function assertNotSelfDeal(requesterUserId: number, ownerUserId: number | null) {
+  if (ownerUserId == null) return;
   if (requesterUserId === ownerUserId) {
     throw new AppError("امکان ارسال درخواست به کسب‌وکار خودتان وجود ندارد.", 403);
   }

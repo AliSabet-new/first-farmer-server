@@ -18,12 +18,17 @@ import type {
   AdminApplicationListQuerySchemaType,
   AdminBusinessByPhoneQuerySchemaType,
   AdminBusinessListQuerySchemaType,
+  AdminClaimOwnerPhoneSchemaType,
   AdminProvisionBusinessSchemaType,
+  AdminProvisionPlatformBusinessSchemaType,
   AdminReviewApplicationSchemaType,
+  AdminVerifyOwnerClaimSchemaType,
   AdminRevokeBusinessKindSchemaType,
   AdminSetListingModeSchemaType,
+  AdminUpdatePlatformBusinessSchemaType,
   AdminSoftDeleteBusinessSchemaType,
   AdminSuspendBusinessSchemaType,
+  BusinessHubQuerySchemaType,
   BusinessMineQuerySchemaType,
   CreateBusinessApplicationSchemaType,
   PatchBusinessChildSchemaType,
@@ -68,7 +73,8 @@ export class BusinessController {
   });
 
   getMine = catchAsync(async (req, res) => {
-    const data = await this.service.getMine(req.userId!);
+    const query = req.validatedQuery as BusinessHubQuerySchemaType;
+    const data = await this.service.getMine(req.userId!, query.businessId);
     res.json(ApiResponse.success(data));
   });
 
@@ -255,6 +261,11 @@ export class BusinessController {
     res.status(201).json(ApiResponse.success(data, "تأمین‌کننده تأیید و فعال شد"));
   });
 
+  adminProvisionPlatform = catchAsync<AdminProvisionPlatformBusinessSchemaType>(async (req, res) => {
+    const data = await this.service.adminProvisionPlatform(req.userId!, req.body);
+    res.status(201).json(ApiResponse.success(data, "تأمین‌کننده تحت مدیریت پلتفرم فعال شد"));
+  });
+
   adminGet = catchAsync(async (req, res) => {
     const data = await this.service.adminGetApplication(Number(req.params.id));
     res.json(ApiResponse.success(data));
@@ -294,6 +305,21 @@ export class BusinessController {
   adminGetBusiness = catchAsync(async (req, res) => {
     const data = await this.service.adminGetBusiness(Number(req.params.id));
     res.json(ApiResponse.success(data));
+  });
+
+  adminSendOwnerClaim = catchAsync<AdminClaimOwnerPhoneSchemaType>(async (req, res) => {
+    const data = await this.service.sendOwnerClaim(req.userId!, Number(req.params.id), req.body);
+    res.json(ApiResponse.success(data, "کد در گفتگوی پشتیبانی ارسال شد"));
+  });
+
+  adminVerifyOwnerClaim = catchAsync<AdminVerifyOwnerClaimSchemaType>(async (req, res) => {
+    const data = await this.service.verifyOwnerClaim(req.userId!, Number(req.params.id), req.body);
+    res.json(ApiResponse.success(data, "شماره به این تأمین‌کننده وصل شد"));
+  });
+
+  adminUpdatePlatform = catchAsync<AdminUpdatePlatformBusinessSchemaType>(async (req, res) => {
+    const data = await this.service.adminUpdatePlatform(req.userId!, Number(req.params.id), req.body);
+    res.json(ApiResponse.success(data, "اطلاعات تأمین‌کننده ذخیره شد"));
   });
 
   adminSetListingMode = catchAsync<AdminSetListingModeSchemaType>(async (req, res) => {

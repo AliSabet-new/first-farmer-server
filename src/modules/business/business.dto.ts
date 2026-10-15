@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-import { BUSINESS_APPLICATION_STATUSES, BUSINESS_CHILD_STATUSES, BUSINESS_KINDS, LISTING_MODES } from "@/config/schema/enums";
+import {
+  BUSINESS_APPLICATION_STATUSES,
+  BUSINESS_CHILD_STATUSES,
+  BUSINESS_KINDS,
+  GOODS_BUSINESS_KINDS,
+  LISTING_MODES,
+} from "@/config/schema/enums";
 import { PaginationQuerySchema } from "@/common/dto/pagination-query.dto";
 import { formBoolean } from "@/common/utils/form-boolean";
 import { iranPhoneSchema } from "@/common/utils/phone";
@@ -194,6 +200,11 @@ export const BusinessApplicationIdParamSchema = z.object({
   id: z.coerce.number().int().positive(),
 });
 
+export const BusinessHubQuerySchema = z.object({
+  businessId: z.coerce.number().int().positive().optional(),
+});
+export type BusinessHubQuerySchemaType = z.infer<typeof BusinessHubQuerySchema>;
+
 export const BusinessMineQuerySchema = PaginationQuerySchema.extend({
   kind: z.enum(BUSINESS_KINDS).optional(),
   status: z.enum(BUSINESS_APPLICATION_STATUSES).optional(),
@@ -226,6 +237,7 @@ export const PatchMyBusinessSchema = z.object({
   longitude: z.coerce.number().min(-180).max(180).optional(),
   address: z.string().trim().max(500).optional().nullable(),
   status: z.enum(["ACTIVE", "INACTIVE"] as const).optional(),
+  businessId: z.coerce.number().int().positive().optional(),
 });
 export type PatchMyBusinessSchemaType = z.infer<typeof PatchMyBusinessSchema>;
 
@@ -268,6 +280,7 @@ export const PatchBusinessChildSchema = z.object({
     .nullable()
     .or(emptyToNull)
     .refine((value) => !value || z.string().uuid().safeParse(value).success, "شناسه ویدیو نامعتبر است"),
+  businessId: z.coerce.number().int().positive().optional(),
 });
 export type PatchBusinessChildSchemaType = z.infer<typeof PatchBusinessChildSchema>;
 
@@ -326,6 +339,130 @@ export const AdminProvisionBusinessSchema = BusinessApplicationIntroSchema.exten
   assertHomeCityRequired(data, ctx);
 });
 export type AdminProvisionBusinessSchemaType = z.infer<typeof AdminProvisionBusinessSchema>;
+
+/** Platform-owned supplier: no login phone and no public phone. */
+export const AdminProvisionPlatformBusinessSchema = BusinessApplicationIntroSchema.omit({
+  contactPhone: true,
+}).extend({
+  kind: z.enum(GOODS_BUSINESS_KINDS),
+  kindPayload: kindPayloadField,
+  listingMode: z.enum(LISTING_MODES).default("INQUIRY"),
+  supportPhone: iranPhoneSchema.optional().nullable().or(emptyToNull),
+  latitude: z.coerce.number().min(-90).max(90).optional(),
+  longitude: z.coerce.number().min(-180).max(180).optional(),
+}).superRefine((data, ctx) => {
+  const parsed = validateKindPayload(data.kind, data.kindPayload);
+  if (!parsed.success) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["kindPayload"],
+      message: parsed.error.issues[0]?.message ?? "اطلاعات فعالیت نامعتبر است.",
+    });
+  }
+  assertHomeCityRequired(data, ctx);
+});
+export type AdminProvisionPlatformBusinessSchemaType = z.infer<typeof AdminProvisionPlatformBusinessSchema>;
+
+export const AdminClaimOwnerPhoneSchema = z.object({
+  phone: iranPhoneSchema,
+});
+export type AdminClaimOwnerPhoneSchemaType = z.infer<typeof AdminClaimOwnerPhoneSchema>;
+
+export const AdminVerifyOwnerClaimSchema = z.object({
+  phone: iranPhoneSchema,
+  otpCode: z.string().trim().min(1, "کد ارسال شده اجباری است"),
+});
+export type AdminVerifyOwnerClaimSchemaType = z.infer<typeof AdminVerifyOwnerClaimSchema>;
+
+const optionalIranPhone = iranPhoneSchema.optional().nullable().or(emptyToNull);
+
+const optionalStringList = (max: number) =>
+  z.preprocess((value) => {
+    if (value === undefined || value === null || value === "") return undefined;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) return undefined;
+      try {
+        return JSON.parse(trimmed) as unknown;
+      } catch {
+        return value;
+      }
+    }
+    return value;
+  }, z.array(z.string().trim().min(1).max(80)).max(max).optional());
+
+const optionalCoord = (min: number, max: number) =>
+  z.preprocess((value) => {
+    if (value === undefined) return undefined;
+    if (value === "" || value === null) return null;
+    const parsed = typeof value === "number" ? value : Number(value);
+    return Number.isFinite(parsed) ? parsed : value;
+  }, z.number().min(min).max(max).nullable().optional());
+
+/** Edit a platform-owned supplier. There is no owner account to open the normal manage page. */
+export const AdminUpdatePlatformBusinessSchema = z.object({
+  name: z.string().trim().min(3, "نام کسب‌وکار باید حداقل ۳ کاراکتر باشد").max(200).optional(),
+  description: z.string().trim().max(4000).optional().nullable().or(emptyToNull),
+  supportPhone: optionalIranPhone,
+  whatsappPhone: optionalIranPhone,
+  websiteUrl: optionalWebsiteLink,
+  instagramUrl: optionalSocialLink,
+  telegramUrl: optionalSocialLink,
+  cityId: optionalCityId,
+  address: z.string().trim().max(500).optional().nullable().or(emptyToNull),
+  latitude: optionalCoord(-90, 90),
+  longitude: optionalCoord(-180, 180),
+  logoPath: z.string().trim().max(512).optional().nullable().or(emptyToNull),
+  coverPath: z.string().trim().max(512).optional().nullable().or(emptyToNull),
+  galleryPaths: z.preprocess((value) => {
+    if (value === undefined || value === null || value === "") return undefined;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) return [];
+      try {
+        return JSON.parse(trimmed) as unknown;
+      } catch {
+        return value;
+      }
+    }
+    return value;
+  }, z.array(z.string().trim().min(1).max(512)).max(12, "حداکثر ۱۲ تصویر مجاز است").optional()),
+  videoPublicId: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .or(emptyToNull)
+    .refine((value) => !value || z.string().uuid().safeParse(value).success, "شناسه ویدیو نامعتبر است"),
+  coverageProvinceIds: z.preprocess((value) => {
+    if (value === undefined || value === null || value === "") return undefined;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) return [];
+      try {
+        return JSON.parse(trimmed) as unknown;
+      } catch {
+        return value;
+      }
+    }
+    return value;
+  }, z.array(z.coerce.number().int().positive()).max(40).optional()),
+  coverageNationwide: formBoolean.optional(),
+  coverageExport: formBoolean.optional(),
+  coverageNotes: z.string().trim().max(2000).optional().nullable().or(emptyToNull),
+  yearsOfExperience: z.preprocess((value) => {
+    if (value === undefined) return undefined;
+    if (value === "" || value === null) return null;
+    return value;
+  }, z.coerce.number().int().min(0).max(80).nullable().optional()),
+  roles: optionalStringList(8),
+  activityCategories: optionalStringList(30),
+  transactionTypes: optionalStringList(12),
+  cooperationTypes: optionalStringList(12),
+  paymentTerms: optionalStringList(12),
+  interestTags: optionalStringList(30),
+});
+export type AdminUpdatePlatformBusinessSchemaType = z.infer<typeof AdminUpdatePlatformBusinessSchema>;
 
 export const AdminBusinessByPhoneQuerySchema = z.object({
   phone: iranPhoneSchema,

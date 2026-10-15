@@ -505,7 +505,7 @@ export class SupplyContractService {
       .from(businessProfiles)
       .where(eq(businessProfiles.id, businessId))
       .limit(1);
-    if (!parent[0]) return 0;
+    if (!parent[0]?.ownerUserId) return 0;
 
     const [row] = await this.db.instance
       .select({ total: sql<string>`COALESCE(SUM(${walletHolds.amount}), 0)` })

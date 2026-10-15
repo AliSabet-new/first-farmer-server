@@ -68,18 +68,21 @@ const formatUserName = (firstName?: string | null, lastName?: string | null) => 
 };
 
 const person = (
-  userId: number,
+  userId: number | null,
   firstName: string | null | undefined,
   lastName: string | null | undefined,
   phone: string | null | undefined,
   role: string,
-): AdminReportPersonSummary => ({
-  userId,
-  name: formatUserName(firstName, lastName),
-  phone: phone?.trim() || null,
-  role,
-  href: `/users/${userId}`,
-});
+): AdminReportPersonSummary | null => {
+  if (userId == null) return null;
+  return {
+    userId,
+    name: formatUserName(firstName, lastName),
+    phone: phone?.trim() || null,
+    role,
+    href: `/users/${userId}`,
+  };
+};
 
 const emptyEntity = (overrides?: Partial<AdminReportEntitySummary>): AdminReportEntitySummary => ({
   title: null,

@@ -383,7 +383,10 @@ export class ConversationService {
     // inbox shows the counterpart's name/avatar — otherwise all chats about one listing
     // render identically with the listing's title/avatar.
     const peerConversationIds = rows
-      .filter((row) => (row.kind === "DIRECT" || row.kind === "LISTING") && row.memberCount === 2)
+      .filter(
+        (row) =>
+          (row.kind === "DIRECT" || row.kind === "LISTING" || row.kind === "SUPPORT") && row.memberCount === 2,
+      )
       .map((row) => row.conversationId);
 
     const [peerMap, contextMap] = await Promise.all([
@@ -393,7 +396,9 @@ export class ConversationService {
 
     const data = rows.map((row) => {
       const peer =
-        row.kind === "DIRECT" || row.kind === "LISTING" ? (peerMap.get(row.conversationId) ?? null) : null;
+        row.kind === "DIRECT" || row.kind === "LISTING" || row.kind === "SUPPORT"
+          ? (peerMap.get(row.conversationId) ?? null)
+          : null;
       const context =
         row.contextType !== "NONE" && row.contextId != null
           ? (contextMap.get(`${row.contextType}:${row.contextId}`) ?? { id: row.contextId, title: row.title })

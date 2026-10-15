@@ -469,7 +469,7 @@ export class SupplierTrustService {
         await this.resolveGoodsChild(businessId);
       const businessName = brandChild?.name?.trim() || "کسب‌وکار";
       const upgraded = data.trustLevel > previousLevel;
-      void notificationServiceInstance.createForUser(business.ownerUserId, {
+      if (business.ownerUserId != null) void notificationServiceInstance.createForUser(business.ownerUserId, {
         type: "BUSINESS_APPLICATION",
         title: upgraded ? "سطح اعتبار ارتقا یافت" : "سطح اعتبار به‌روزرسانی شد",
         message:

@@ -1070,7 +1070,7 @@ export class SupplyRequestService {
       .where(eq(businessProfiles.id, result.bid.businessId))
       .limit(1);
 
-    if (owner) {
+    if (owner?.ownerUserId != null) {
       await notificationServiceInstance.createForUser(owner.ownerUserId, {
         type: t.notifyOrder,
         title: "سفارش جدید",
@@ -1115,7 +1115,9 @@ export class SupplyRequestService {
       .from(businessProfiles)
       .where(eq(businessProfiles.id, order.businessId))
       .limit(1);
-    if (!owner) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    if (!owner?.ownerUserId) {
+      throw new AppError("این فروشگاه هنوز به شماره‌ای وصل نشده و گفتگو ندارد.", 400);
+    }
 
     const [requestRow] = await this.db.instance
       .select({ title: t.requests.title })
@@ -2059,7 +2061,7 @@ export class SupplyRequestService {
       .from(businessProfiles)
       .where(eq(businessProfiles.id, businessId))
       .limit(1);
-    if (!biz) return;
+    if (!biz?.ownerUserId) return;
     await notificationServiceInstance.createForUser(biz.ownerUserId, {
       type,
       title,
@@ -2155,7 +2157,10 @@ export class SupplyRequestService {
         cityId: row.cityId,
         provinceId: row.provinceId,
       });
-      if (isSupplierInboxMatch(request, supplier, cityProvinceById, now, waveOptions)) {
+      if (
+        row.ownerUserId != null &&
+        isSupplierInboxMatch(request, supplier, cityProvinceById, now, waveOptions)
+      ) {
         ownerIds.add(row.ownerUserId);
       }
     }

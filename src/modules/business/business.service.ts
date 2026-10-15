@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, gte, inArray, isNull, like, or, sql } from "
 import {
   auditLogs,
   businessApplications,
+  businessOwnerClaims,
   businessProfiles,
   cities,
   equipmentBusinessProfiles,
@@ -10,7 +11,15 @@ import {
   productBusinessProfiles,
   users,
 } from "@/config";
-import { ErrorDefinitions, patchPayload, parseStringArray, toDecimalString } from "@/common";
+import {
+  ErrorDefinitions,
+  MAX_OTP_TRY,
+  OTP_EXPIRY_MS,
+  generateRandomCode,
+  patchPayload,
+  parseStringArray,
+  toDecimalString,
+} from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { slugify } from "@/common/utils/slug";
@@ -28,8 +37,12 @@ import type {
   AdminApplicationListQuerySchemaType,
   AdminBusinessByPhoneQuerySchemaType,
   AdminBusinessListQuerySchemaType,
+  AdminClaimOwnerPhoneSchemaType,
   AdminProvisionBusinessSchemaType,
+  AdminProvisionPlatformBusinessSchemaType,
   AdminReviewApplicationSchemaType,
+  AdminUpdatePlatformBusinessSchemaType,
+  AdminVerifyOwnerClaimSchemaType,
   AdminRevokeBusinessKindSchemaType,
   AdminSoftDeleteBusinessSchemaType,
   AdminSetListingModeSchemaType,
@@ -58,8 +71,10 @@ import {
   supplierListingsTableName,
 } from "@modules/supply/supply-kind.utils";
 import { normalizeIranPhone } from "@/common/utils/phone";
+import { assertPhoneNotBlocked } from "@modules/blocked-phone/blocked-phone.service";
 import { normalizeGalleryPaths } from "@modules/business/business-child-media.utils";
 import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
+import { sendSupportChatMessage } from "@modules/conversation/support-chat";
 
 function mysqlAffectedRows(result: unknown): number {
   const header = Array.isArray(result) ? result[0] : result;
@@ -203,6 +218,7 @@ async function serializeBusinessShell(row: ParentRow, db: DbOrTx) {
     status: row.status,
     statusReason: row.statusReason ?? null,
     contactPhone: row.contactPhone ?? null,
+    supportPhone: row.supportPhone ?? null,
     whatsappPhone: row.whatsappPhone ?? null,
     websiteUrl: row.websiteUrl ?? null,
     instagramUrl: row.instagramUrl ?? null,
@@ -369,10 +385,11 @@ export class BusinessService {
     return serializeApplication(await this.requireOwnedApplication(userId, id));
   }
 
-  async getMine(userId: number) {
-    const [parent, serviceProfile] = await Promise.all([
-      this.findParentByOwner(userId),
+  async getMine(userId: number, businessId?: number) {
+    const [parent, serviceProfile, businesses] = await Promise.all([
+      businessId != null ? this.requireOwnedParent(userId, businessId) : this.findParentByOwner(userId),
       serviceProfileServiceInstance.findByOwner(userId),
+      this.listOwnedBusinessCards(userId),
     ]);
 
     const service = serviceProfile
@@ -380,7 +397,7 @@ export class BusinessService {
       : null;
 
     if (!parent) {
-      return { business: null, product: null, inputs: null, equipment: null, service };
+      return { business: null, product: null, inputs: null, equipment: null, service, businesses };
     }
 
     const [product, inputs, equipment] = await Promise.all([
@@ -395,11 +412,12 @@ export class BusinessService {
       inputs: await serializeChild(inputs, this.db.instance),
       equipment: await serializeChild(equipment, this.db.instance),
       service,
+      businesses,
     };
   }
 
   async patchMine(userId: number, data: PatchMyBusinessSchemaType) {
-    const parent = await this.requireParentByOwner(userId);
+    const parent = await this.requireOwnedParent(userId, data.businessId);
     if (parent.status === "SUSPENDED") {
       throw new AppError(
         "این کسب‌وکار توسط مدیریت غیرفعال شده است. برای ویرایش با پشتیبانی تماس بگیرید.",
@@ -437,11 +455,11 @@ export class BusinessService {
       await this.db.instance.update(businessProfiles).set(payload).where(eq(businessProfiles.id, parent.id));
     }
 
-    return this.getMine(userId);
+    return this.getMine(userId, data.businessId);
   }
 
   async patchChild(userId: number, kind: BusinessKind, data: PatchBusinessChildSchemaType) {
-    const parent = await this.requireParentByOwner(userId);
+    const parent = await this.requireOwnedParent(userId, data.businessId);
     if (parent.status === "SUSPENDED") {
       throw new AppError(
         "این کسب‌وکار توسط مدیریت غیرفعال شده است. برای ویرایش با پشتیبانی تماس بگیرید.",
@@ -509,7 +527,7 @@ export class BusinessService {
       await this.db.instance.update(table).set(payload).where(eq(table.businessId, parent.id));
     }
 
-    return this.getMine(userId);
+    return this.getMine(userId, data.businessId);
   }
 
   async listPublic(kind: BusinessKind, query: PublicSupplierQuerySchemaType) {
@@ -1029,6 +1047,62 @@ export class BusinessService {
     return this.approveApplication(adminUserId, inserted.id);
   }
 
+  async adminProvisionPlatform(adminUserId: number, data: AdminProvisionPlatformBusinessSchemaType) {
+    const city = data.cityId != null ? await this.requireCity(data.cityId) : null;
+    const kindPayload = parseKindPayload(data.kind, data.kindPayload ?? defaultAdminKindPayload(data.kind));
+    this.assertHomeCityForApplication(data.kind, city?.cityId ?? null, kindPayload);
+    if (!toStoredPublicPath(data.logoPath)) {
+      throw new AppError("لوگو الزامی است.", 400);
+    }
+    const supportPhone = data.supportPhone ? normalizeIranPhone(data.supportPhone) : null;
+    if (supportPhone) await assertPhoneNotBlocked(this.db.instance, supportPhone);
+
+    const businessId = await this.db.instance.transaction(async (tx) => {
+      const slug = await this.allocateSlug(tx, data.displayName.trim());
+      const [inserted] = await tx
+        .insert(businessProfiles)
+        .values({
+          ownerUserId: null,
+          slug,
+          contactPhone: null,
+          supportPhone,
+          whatsappPhone: data.whatsappPhone ?? null,
+          websiteUrl: data.websiteUrl ?? null,
+          instagramUrl: data.instagramUrl ?? null,
+          telegramUrl: data.telegramUrl ?? null,
+          provinceId: city?.provinceId ?? null,
+          cityId: city?.cityId ?? null,
+          latitude: toDecimalString(data.latitude) ?? null,
+          longitude: toDecimalString(data.longitude) ?? null,
+          address: data.address ?? null,
+          status: "ACTIVE",
+          listingMode: data.listingMode,
+          publishedAt: new Date(),
+        })
+        .$returningId();
+
+      await this.insertChild(tx, data.kind, inserted.id, kindPayload, {
+        name: data.displayName.trim(),
+        description: data.description?.trim() || null,
+        provinceId: city?.provinceId ?? null,
+        cityId: city?.cityId ?? null,
+        latitude: toDecimalString(data.latitude) ?? null,
+        longitude: toDecimalString(data.longitude) ?? null,
+        address: data.address ?? null,
+        ...childMediaColumnsFromApplication(data),
+      });
+
+      return inserted.id;
+    });
+
+    await this.writeAudit(adminUserId, "BUSINESS_PLATFORM_PROVISION", "BUSINESS", businessId, {
+      kind: data.kind,
+      listingMode: data.listingMode,
+    });
+
+    return this.adminGetBusiness(businessId);
+  }
+
   async adminReviewApplication(adminUserId: number, id: number, data: AdminReviewApplicationSchemaType) {
     if (data.action === "APPROVE") {
       return this.approveApplication(adminUserId, id);
@@ -1086,7 +1160,7 @@ export class BusinessService {
       reason,
     });
 
-    await notificationServiceInstance.createForUser(row.ownerUserId, {
+    if (row.ownerUserId != null) await notificationServiceInstance.createForUser(row.ownerUserId, {
       type: "BUSINESS_APPLICATION",
       title:
         data.status === "SUSPENDED"
@@ -1117,6 +1191,7 @@ export class BusinessService {
             like(businessProfiles.slug, `%${needle}%`),
             like(users.phone, `%${needle}%`),
             like(businessProfiles.contactPhone, `%${needle}%`),
+            like(businessProfiles.supportPhone, `%${needle}%`),
           )
         : undefined,
     );
@@ -1220,6 +1295,178 @@ export class BusinessService {
     return this.adminGetBusiness(businessId);
   }
 
+  async sendOwnerClaim(adminUserId: number, businessId: number, data: AdminClaimOwnerPhoneSchemaType) {
+    await this.requireUnownedBusiness(businessId);
+    const phone = normalizeIranPhone(data.phone);
+    await assertPhoneNotBlocked(this.db.instance, phone);
+    const userId = await resolveOrCreateListingOwner(this.db.instance, { ownerPhone: phone });
+
+    const otpCode = generateRandomCode(6, "number");
+    const otpExpiry = new Date(Date.now() + OTP_EXPIRY_MS);
+    await this.db.instance
+      .insert(businessOwnerClaims)
+      .values({
+        businessId,
+        phone,
+        otpCode,
+        otpExpiry,
+        otpTryCount: 0,
+        createdBy: adminUserId,
+      })
+      .onDuplicateKeyUpdate({
+        set: { phone, otpCode, otpExpiry, otpTryCount: 0, createdBy: adminUserId },
+      });
+
+    await sendSupportChatMessage(
+      this.db.instance,
+      userId,
+      `کد اتصال فروشگاه: ${otpCode}\nاین کد را به پشتیبانی بدهید. تا ۲ دقیقه معتبر است.`,
+    );
+    return { businessId, phone, sent: true as const, channel: "chat" as const };
+  }
+
+  async verifyOwnerClaim(adminUserId: number, businessId: number, data: AdminVerifyOwnerClaimSchemaType) {
+    await this.requireUnownedBusiness(businessId);
+    const phone = normalizeIranPhone(data.phone);
+    const [claim] = await this.db.instance
+      .select()
+      .from(businessOwnerClaims)
+      .where(eq(businessOwnerClaims.businessId, businessId))
+      .limit(1);
+    if (!claim || claim.phone !== phone) {
+      throw new AppError("برای این شماره کدی ارسال نشده است.", 400);
+    }
+    if (claim.otpTryCount >= MAX_OTP_TRY) {
+      throw new AppError(...ErrorDefinitions.Auth.TooManyOtpAttempts);
+    }
+    if (claim.otpExpiry.getTime() <= Date.now() || !claim.otpCode) {
+      throw new AppError(...ErrorDefinitions.Validation.WrongCode);
+    }
+    if (claim.otpCode !== data.otpCode.trim()) {
+      const nextTryCount = claim.otpTryCount + 1;
+      const lockedOut = nextTryCount >= MAX_OTP_TRY;
+      await this.db.instance
+        .update(businessOwnerClaims)
+        .set(
+          lockedOut
+            ? { otpTryCount: nextTryCount, otpCode: "", otpExpiry: new Date(0) }
+            : { otpTryCount: nextTryCount },
+        )
+        .where(eq(businessOwnerClaims.businessId, businessId));
+      if (lockedOut) throw new AppError(...ErrorDefinitions.Auth.TooManyOtpAttempts);
+      throw new AppError(...ErrorDefinitions.Validation.WrongCode);
+    }
+
+    await this.db.instance.transaction(async (tx) => {
+      const userId = await resolveOrCreateListingOwner(tx, { ownerPhone: phone });
+      const updated = await tx
+        .update(businessProfiles)
+        .set({ ownerUserId: userId, contactPhone: phone })
+        .where(
+          and(
+            eq(businessProfiles.id, businessId),
+            isNull(businessProfiles.ownerUserId),
+            isNull(businessProfiles.deletedAt),
+          ),
+        );
+      if (mysqlAffectedRows(updated) === 0) {
+        throw new AppError("این فروشگاه از قبل مالک دارد.", 409);
+      }
+      await tx.delete(businessOwnerClaims).where(eq(businessOwnerClaims.businessId, businessId));
+    });
+
+    await this.writeAudit(adminUserId, "BUSINESS_OWNER_CLAIM", "BUSINESS", businessId, { phone });
+    return this.adminGetBusiness(businessId);
+  }
+
+  async adminUpdatePlatform(
+    adminUserId: number,
+    businessId: number,
+    data: AdminUpdatePlatformBusinessSchemaType,
+  ) {
+    await this.requireUnownedBusiness(businessId);
+
+    const supportPhone =
+      data.supportPhone === undefined ? undefined : data.supportPhone ? normalizeIranPhone(data.supportPhone) : null;
+    const whatsappPhone =
+      data.whatsappPhone === undefined ? undefined : data.whatsappPhone ? normalizeIranPhone(data.whatsappPhone) : null;
+    if (supportPhone) await assertPhoneNotBlocked(this.db.instance, supportPhone);
+    if (whatsappPhone) await assertPhoneNotBlocked(this.db.instance, whatsappPhone);
+    if (data.logoPath !== undefined && !toStoredPublicPath(data.logoPath)) {
+      throw new AppError("لوگو الزامی است.", 400);
+    }
+
+    let cityId: number | undefined;
+    let provinceId: number | undefined;
+    if (data.cityId != null) {
+      const city = await this.requireCity(data.cityId);
+      cityId = city.cityId;
+      provinceId = city.provinceId;
+    }
+
+    const parentPatch = patchPayload({
+      supportPhone,
+      whatsappPhone,
+      websiteUrl: data.websiteUrl,
+      instagramUrl: data.instagramUrl,
+      telegramUrl: data.telegramUrl,
+      cityId,
+      provinceId,
+      latitude: data.latitude !== undefined ? toDecimalString(data.latitude) : undefined,
+      longitude: data.longitude !== undefined ? toDecimalString(data.longitude) : undefined,
+      address: data.address === undefined ? undefined : data.address?.trim() || null,
+    });
+
+    const childPatch: Record<string, unknown> = {};
+    if (data.name !== undefined) childPatch.name = data.name.trim();
+    if (data.description !== undefined) childPatch.description = data.description?.trim() || null;
+    if (cityId != null && provinceId != null) {
+      childPatch.cityId = cityId;
+      childPatch.provinceId = provinceId;
+    }
+    if (data.address !== undefined) childPatch.address = data.address?.trim() || null;
+    if (data.latitude !== undefined) childPatch.latitude = toDecimalString(data.latitude);
+    if (data.longitude !== undefined) childPatch.longitude = toDecimalString(data.longitude);
+    if (data.logoPath !== undefined) childPatch.logoPath = toStoredPublicPath(data.logoPath);
+    if (data.coverPath !== undefined) childPatch.coverPath = toStoredPublicPath(data.coverPath);
+    if (data.galleryPaths !== undefined) {
+      childPatch.galleryPaths = normalizeGalleryPaths(data.galleryPaths);
+    }
+    if (data.videoPublicId !== undefined) childPatch.videoPublicId = data.videoPublicId || null;
+    if (data.coverageProvinceIds !== undefined) childPatch.coverageProvinceIds = data.coverageProvinceIds;
+    if (data.coverageNationwide !== undefined) childPatch.coverageNationwide = data.coverageNationwide;
+    if (data.coverageExport !== undefined) childPatch.coverageExport = data.coverageExport;
+    if (data.coverageNotes !== undefined) childPatch.coverageNotes = data.coverageNotes?.trim() || null;
+
+    const kinds = ["PRODUCT", "INPUTS", "EQUIPMENT"] as const;
+    const children = await Promise.all(kinds.map((kind) => this.findGoodsChild(kind, businessId)));
+    const primaryIndex = children.findIndex((child) => child != null);
+    if (primaryIndex < 0) throw new AppError("این فروشگاه فعالیتی برای ویرایش ندارد.", 404);
+    const primaryKind = kinds[primaryIndex]!;
+    const primaryChild = children[primaryIndex]!;
+    const specialty = this.specialtyColumnsForKind(primaryKind, primaryChild, data);
+
+    await this.db.instance.transaction(async (tx) => {
+      if (Object.keys(parentPatch).length > 0) {
+        await tx.update(businessProfiles).set(parentPatch).where(eq(businessProfiles.id, businessId));
+      }
+      for (const kind of kinds) {
+        const child = await this.findGoodsChild(kind, businessId, tx);
+        if (!child) continue;
+        const patch = kind === primaryKind ? { ...childPatch, ...specialty } : childPatch;
+        if (Object.keys(patch).length === 0) continue;
+        const table = childBusinessProfileTable(kind);
+        await tx.update(table).set(patch).where(eq(table.businessId, businessId));
+      }
+    });
+
+    await this.writeAudit(adminUserId, "BUSINESS_PLATFORM_UPDATE", "BUSINESS", businessId, {
+      name: data.name,
+      supportPhone: supportPhone ?? null,
+    });
+    return this.adminGetBusiness(businessId);
+  }
+
   async adminGetBusiness(businessId: number) {
     const [row] = await this.db.instance
       .select()
@@ -1228,16 +1475,28 @@ export class BusinessService {
       .limit(1);
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
-    const [owner] = await this.db.instance
-      .select({
-        id: users.id,
-        phone: users.phone,
-        firstName: users.firstName,
-        lastName: users.lastName,
-      })
-      .from(users)
-      .where(eq(users.id, row.ownerUserId))
-      .limit(1);
+    const owner = row.ownerUserId == null
+      ? undefined
+      : (
+          await this.db.instance
+            .select({
+              id: users.id,
+              phone: users.phone,
+              firstName: users.firstName,
+              lastName: users.lastName,
+            })
+            .from(users)
+            .where(eq(users.id, row.ownerUserId))
+            .limit(1)
+        )[0];
+
+    const [claim] = row.ownerUserId == null
+      ? await this.db.instance
+          .select({ phone: businessOwnerClaims.phone })
+          .from(businessOwnerClaims)
+          .where(eq(businessOwnerClaims.businessId, businessId))
+          .limit(1)
+      : [];
 
     const [product, inputs, equipment] = await Promise.all([
       this.findGoodsChild("PRODUCT", businessId),
@@ -1246,8 +1505,10 @@ export class BusinessService {
     ]);
 
     const shell = await serializeBusinessShell(row, this.db.instance);
-    const name =
-      product?.name || inputs?.name || equipment?.name || row.slug;
+    const primary = product ?? inputs ?? equipment;
+    const primaryKind = product ? "PRODUCT" : inputs ? "INPUTS" : equipment ? "EQUIPMENT" : null;
+    const primaryMedia = primary ? await serializeChildMedia(primary) : null;
+    const name = primary?.name || row.slug;
 
     const stacks = [
       product
@@ -1282,7 +1543,28 @@ export class BusinessService {
     return {
       ...shell,
       name,
+      kind: primaryKind,
+      description: primary?.description ?? null,
+      latitude: primary?.latitude ?? shell.latitude,
+      longitude: primary?.longitude ?? shell.longitude,
+      coverageProvinceIds: parseStringArray(primary?.coverageProvinceIds).map(Number).filter((id) => id > 0),
+      coverageNationwide: Boolean(primary?.coverageNationwide),
+      coverageExport: Boolean(primary?.coverageExport),
+      coverageNotes: primary?.coverageNotes ?? null,
+      yearsOfExperience: primary?.yearsOfExperience ?? null,
+      roles: parseStringArray(primary?.roles),
+      activityCategories: parseStringArray(primary?.activityCategories),
+      transactionTypes: parseStringArray(primary?.transactionTypes),
+      cooperationTypes: parseStringArray(primary?.cooperationTypes),
+      paymentTerms: parseStringArray(primary?.paymentTerms),
+      interestTags: parseStringArray(primary?.interestTags),
+      logoPath: primaryMedia?.logoPath ?? null,
+      coverPath: primaryMedia?.coverPath ?? null,
+      gallery: primaryMedia?.media.gallery ?? [],
+      videoPublicId: primaryMedia?.videoPublicId ?? null,
+      video: primaryMedia?.media.video ?? null,
       ownerPhone: owner?.phone ?? null,
+      claimPhone: claim?.phone ?? null,
       ownerName: [owner?.firstName, owner?.lastName].filter(Boolean).join(" ") || null,
       kinds: stacks.map((stack) => stack.kind),
       stacks,
@@ -1310,17 +1592,13 @@ export class BusinessService {
             coverPath: equipment.coverPath,
           }
         : null,
-      media: {
-        logoUrl: toPublicUrl(
-          toStoredPublicPath(
-            product?.logoPath ?? inputs?.logoPath ?? equipment?.logoPath ?? null,
-          ),
-        ),
-        coverUrl: toPublicUrl(
-          toStoredPublicPath(
-            product?.coverPath ?? inputs?.coverPath ?? equipment?.coverPath ?? null,
-          ),
-        ),
+      media: primaryMedia?.media ?? {
+        logoUrl: null,
+        coverUrl: null,
+        gallery: [],
+        galleryUrls: [],
+        videoPublicId: null,
+        video: null,
       },
     };
   }
@@ -1362,6 +1640,8 @@ export class BusinessService {
       const table = childBusinessProfileTable(goodsKind);
       await tx.delete(table).where(eq(table.businessId, businessId));
 
+      if (parent.ownerUserId == null) return { rejectedCount: 0 };
+
       const rejectedApps = await tx
         .update(businessApplications)
         .set({
@@ -1390,7 +1670,7 @@ export class BusinessService {
       rejectedApplications: result.rejectedCount,
     });
 
-    await notificationServiceInstance.createForUser(parent.ownerUserId, {
+    if (parent.ownerUserId != null) await notificationServiceInstance.createForUser(parent.ownerUserId, {
       type: "BUSINESS_APPLICATION",
       title: `تأیید ${kindLabel} لغو شد`,
       message: reason,
@@ -1433,25 +1713,29 @@ export class BusinessService {
         await tx.delete(table).where(eq(table.businessId, businessId));
       }
 
-      await tx
-        .update(businessApplications)
-        .set({
-          status: "REJECTED",
-          rejectReason: reason,
-          reviewedBy: adminUserId,
-          reviewedAt: new Date(),
-          deletedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(businessApplications.userId, parent.ownerUserId),
-            isNull(businessApplications.deletedAt),
-            or(
-              eq(businessApplications.businessId, businessId),
-              inArray(businessApplications.status, [...OPEN_APPLICATION_STATUSES]),
+      if (parent.ownerUserId != null) {
+        await tx
+          .update(businessApplications)
+          .set({
+            status: "REJECTED",
+            rejectReason: reason,
+            reviewedBy: adminUserId,
+            reviewedAt: new Date(),
+            deletedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(businessApplications.userId, parent.ownerUserId),
+              isNull(businessApplications.deletedAt),
+              or(
+                eq(businessApplications.businessId, businessId),
+                inArray(businessApplications.status, [...OPEN_APPLICATION_STATUSES]),
+              ),
             ),
-          ),
-        );
+          );
+      }
+
+      await tx.delete(businessOwnerClaims).where(eq(businessOwnerClaims.businessId, businessId));
 
       await tx
         .update(businessProfiles)
@@ -1468,7 +1752,7 @@ export class BusinessService {
       ownerUserId: parent.ownerUserId,
     });
 
-    await notificationServiceInstance.createForUser(parent.ownerUserId, {
+    if (parent.ownerUserId != null) await notificationServiceInstance.createForUser(parent.ownerUserId, {
       type: "BUSINESS_APPLICATION",
       title: "پروفایل تأمین‌کننده حذف شد",
       message: `${reason}\n\nدر صورت تمایل می‌توانید دوباره درخواست عضویت ثبت کنید.`,
@@ -1646,6 +1930,52 @@ export class BusinessService {
     await tx.insert(childBusinessProfileTable("EQUIPMENT")).values(values);
   }
 
+  private specialtyColumnsForKind(
+    kind: GoodsBusinessKind,
+    child: ChildRow,
+    data: AdminUpdatePlatformBusinessSchemaType,
+  ) {
+    const touched =
+      data.roles !== undefined ||
+      data.activityCategories !== undefined ||
+      data.transactionTypes !== undefined ||
+      data.cooperationTypes !== undefined ||
+      data.paymentTerms !== undefined ||
+      data.interestTags !== undefined ||
+      data.yearsOfExperience !== undefined;
+    if (!touched) return {};
+
+    const payload = {
+      schemaVersion: 1 as const,
+      roles: data.roles ?? parseStringArray(child.roles),
+      activityCategories: data.activityCategories ?? parseStringArray(child.activityCategories),
+      transactionTypes: data.transactionTypes ?? parseStringArray(child.transactionTypes),
+      cooperationTypes: data.cooperationTypes ?? parseStringArray(child.cooperationTypes),
+      paymentTerms: data.paymentTerms ?? parseStringArray(child.paymentTerms),
+      coverageProvinceIds:
+        data.coverageProvinceIds ??
+        parseStringArray(child.coverageProvinceIds).map(Number).filter((id) => id > 0),
+      coverageNationwide: data.coverageNationwide ?? Boolean(child.coverageNationwide),
+      coverageExport: data.coverageExport ?? Boolean(child.coverageExport),
+      coverageNotes: data.coverageNotes === undefined ? child.coverageNotes : data.coverageNotes,
+      yearsOfExperience:
+        data.yearsOfExperience === undefined ? child.yearsOfExperience : data.yearsOfExperience,
+      interestTags: data.interestTags ?? parseStringArray(child.interestTags),
+    };
+
+    let parsed: GoodsKindPayload;
+    try {
+      parsed = parseKindPayload(kind, payload);
+    } catch (error) {
+      const message =
+        error && typeof error === "object" && "issues" in error
+          ? (error as { issues: Array<{ message?: string }> }).issues[0]?.message
+          : null;
+      throw new AppError(message || "اطلاعات فعالیت نامعتبر است.", 400);
+    }
+    return this.goodsChildColumnsFromPayload(parsed);
+  }
+
   private goodsChildColumnsFromPayload(payload: GoodsKindPayload) {
     return {
       roles: parseSupplierRoles(payload.roles),
@@ -1735,13 +2065,87 @@ export class BusinessService {
     return row;
   }
 
+  private async requireUnownedBusiness(businessId: number) {
+    const [row] = await this.db.instance
+      .select({ id: businessProfiles.id, ownerUserId: businessProfiles.ownerUserId })
+      .from(businessProfiles)
+      .where(and(eq(businessProfiles.id, businessId), isNull(businessProfiles.deletedAt)))
+      .limit(1);
+    if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
+    if (row.ownerUserId != null) throw new AppError("این فروشگاه از قبل مالک دارد.", 409);
+    return row;
+  }
+
   async findParentByOwner(ownerUserId: number, tx: DbOrTx = this.db.instance) {
     const [row] = await tx
       .select()
       .from(businessProfiles)
       .where(and(eq(businessProfiles.ownerUserId, ownerUserId), isNull(businessProfiles.deletedAt)))
+      .orderBy(asc(businessProfiles.id))
       .limit(1);
     return row ?? null;
+  }
+
+  /** The owned store that already has this kind. Falls back to the oldest store. */
+  async findOwnedBusinessForKind(ownerUserId: number, kind: BusinessKind, tx: DbOrTx = this.db.instance) {
+    const goodsKind = assertGoodsBusinessKind(kind);
+    const parents = await tx
+      .select()
+      .from(businessProfiles)
+      .where(and(eq(businessProfiles.ownerUserId, ownerUserId), isNull(businessProfiles.deletedAt)))
+      .orderBy(asc(businessProfiles.id));
+    for (const parent of parents) {
+      const child = await this.findGoodsChild(goodsKind, parent.id, tx);
+      if (child) return parent;
+    }
+    return parents[0] ?? null;
+  }
+
+  private async listOwnedBusinessCards(ownerUserId: number) {
+    const parents = await this.db.instance
+      .select()
+      .from(businessProfiles)
+      .where(and(eq(businessProfiles.ownerUserId, ownerUserId), isNull(businessProfiles.deletedAt)))
+      .orderBy(asc(businessProfiles.id));
+
+    return Promise.all(
+      parents.map(async (parent) => {
+        const [product, inputs, equipment, shell] = await Promise.all([
+          this.findGoodsChild("PRODUCT", parent.id),
+          this.findGoodsChild("INPUTS", parent.id),
+          this.findGoodsChild("EQUIPMENT", parent.id),
+          serializeBusinessShell(parent, this.db.instance),
+        ]);
+        const card = (child: ChildRow | null) =>
+          child
+            ? { name: child.name, status: child.status, logoPath: child.logoPath }
+            : null;
+        return {
+          ...shell,
+          name: product?.name || inputs?.name || equipment?.name || parent.slug,
+          product: card(product),
+          inputs: card(inputs),
+          equipment: card(equipment),
+        };
+      }),
+    );
+  }
+
+  private async requireOwnedParent(ownerUserId: number, businessId?: number) {
+    if (businessId == null) return this.requireParentByOwner(ownerUserId);
+    const [row] = await this.db.instance
+      .select()
+      .from(businessProfiles)
+      .where(
+        and(
+          eq(businessProfiles.id, businessId),
+          eq(businessProfiles.ownerUserId, ownerUserId),
+          isNull(businessProfiles.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!row) throw new AppError("کسب‌وکاری ثبت نشده است.", 404);
+    return row;
   }
 
   private async requireParentByOwner(ownerUserId: number) {

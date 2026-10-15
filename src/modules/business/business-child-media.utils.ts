@@ -26,7 +26,12 @@ export function normalizeGalleryPaths(raw: unknown): string[] {
     .filter((path): path is string => Boolean(path));
 }
 
-export async function serializeChildMedia(child: ChildRow) {
+export async function serializeChildMedia(child: {
+  logoPath?: string | null;
+  coverPath?: string | null;
+  galleryPaths?: unknown;
+  videoPublicId?: string | null;
+}) {
   const galleryPaths = normalizeGalleryPaths(child.galleryPaths);
   const logoPath = toStoredPublicPath(child.logoPath);
   const coverPath = toStoredPublicPath(child.coverPath);

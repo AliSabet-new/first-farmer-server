@@ -116,6 +116,7 @@ export async function fetchSellerBusinessByUserIds(
     );
 
   for (const row of rows) {
+    if (row.ownerUserId == null) continue;
     const preview = toPreview(row);
     if (!preview) continue;
     map.set(row.ownerUserId, preview);

@@ -1666,11 +1666,14 @@ export const businessProfiles = mysqlTable(
   "business_profiles",
   {
     id: bigPk(),
-    ownerUserId: bigint("owner_user_id", { mode: "number", unsigned: true })
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    ownerUserId: bigint("owner_user_id", { mode: "number", unsigned: true }).references(() => users.id, {
+      onDelete: "cascade",
+      onUpdate: "cascade",
+    }),
     slug: varchar("slug", { length: 220 }).notNull(),
     contactPhone: varchar("contact_phone", { length: 20 }),
+    /** Public support line for a platform-owned store. Not a login. */
+    supportPhone: varchar("support_phone", { length: 20 }),
     whatsappPhone: varchar("whatsapp_phone", { length: 20 }),
     websiteUrl: varchar("website_url", { length: 512 }),
     instagramUrl: varchar("instagram_url", { length: 512 }),
@@ -1706,7 +1709,6 @@ export const businessProfiles = mysqlTable(
   },
   (t) => [
     uniqueIndex("uk_business_profiles_slug").on(t.slug),
-    uniqueIndex("uk_business_profiles_active_owner").on(t.ownerUserId),
     index("ix_business_profiles_owner").on(t.ownerUserId, t.deletedAt),
     index("ix_business_profiles_status").on(t.status, t.deletedAt),
     index("ix_business_profiles_city").on(t.cityId),
@@ -1714,6 +1716,28 @@ export const businessProfiles = mysqlTable(
     index("ix_business_profiles_escrow").on(t.escrowEligible, t.escrowBannedAt),
     index("ix_business_profiles_listing_mode").on(t.listingMode),
   ],
+);
+
+/** Pending phone confirmation before a platform-owned store gets an owner. */
+export const businessOwnerClaims = mysqlTable(
+  "business_owner_claims",
+  {
+    id: bigPk(),
+    businessId: bigint("business_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => businessProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    phone: varchar("phone", { length: 20 }).notNull(),
+    otpCode: varchar("otp_code", { length: 10 }).notNull(),
+    otpExpiry: timestamp("otp_expiry", { fsp: 3, mode: "date" }).notNull(),
+    otpTryCount: int("otp_try_count").notNull().default(0),
+    createdBy: bigint("created_by", { mode: "number", unsigned: true }).references(() => users.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [uniqueIndex("uk_business_owner_claims_business").on(t.businessId)],
 );
 
 export const listingBuyLinks = mysqlTable(

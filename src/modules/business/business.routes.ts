@@ -5,6 +5,7 @@ import { authMiddlewareInstance, validate } from "@/core";
 import { businessControllerInstance, supplierTrustUpload } from "@modules/business/business.controller";
 import {
   BusinessApplicationIdParamSchema,
+  BusinessHubQuerySchema,
   BusinessMineQuerySchema,
   BusinessSlugParamSchema,
   CreateBusinessApplicationSchema,
@@ -68,7 +69,7 @@ meRouter.post(
   validate({ body: LockCollateralBodySchema }),
   businessControllerInstance.lockProductCollateral,
 );
-meRouter.get("/", businessControllerInstance.getMine);
+meRouter.get("/", validate({ query: BusinessHubQuerySchema }), businessControllerInstance.getMine);
 meRouter.patch("/", validate({ body: PatchMyBusinessSchema }), businessControllerInstance.patchMine);
 meRouter.patch(
   "/product",

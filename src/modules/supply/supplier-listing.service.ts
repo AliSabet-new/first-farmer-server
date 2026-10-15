@@ -110,7 +110,7 @@ export class SupplierListingService {
   constructor(private readonly db: DBService) {}
 
   async listMine(userId: number, kind: BusinessKind, query: SupplierListingMineQuerySchemaType) {
-    const parent = await this.requireOwnedBusiness(userId);
+    const parent = await this.requireOwnedBusiness(userId, kind);
     await businessServiceInstance.requireActiveChild(kind, parent.id);
     const { listings } = stack(kind);
     const { page, limit, status, approvalStatus } = query;
@@ -435,7 +435,7 @@ export class SupplierListingService {
   }
 
   async create(userId: number, kind: BusinessKind, data: CreateSupplierListingSchemaType, mediaPaths: string[]) {
-    const parent = await this.requireOwnedBusiness(userId);
+    const parent = await this.requireOwnedBusiness(userId, kind);
     await businessServiceInstance.requireActiveChild(kind, parent.id);
     if (mediaPaths.length < 1) throw new AppError("حداقل یک تصویر الزامی است.", 400);
     const buyUrl = await planListingBuyLink(this.db.instance, {
@@ -1173,15 +1173,15 @@ export class SupplierListingService {
     }));
   }
 
-  private async requireOwnedBusiness(userId: number) {
-    const parent = await businessServiceInstance.findParentByOwner(userId);
+  private async requireOwnedBusiness(userId: number, kind: BusinessKind) {
+    const parent = await businessServiceInstance.findOwnedBusinessForKind(userId, kind);
     if (!parent) throw new AppError("کسب‌وکاری ثبت نشده است.", 404);
     if (parent.status === "SUSPENDED") throw new AppError("این کسب‌وکار مسدود است.", 403);
     return parent;
   }
 
   private async requireOwnedListing(userId: number, kind: BusinessKind, id: number) {
-    const parent = await this.requireOwnedBusiness(userId);
+    const parent = await this.requireOwnedBusiness(userId, kind);
     const { listings } = stack(kind);
     const [row] = await this.db.instance
       .select()
