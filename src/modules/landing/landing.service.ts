@@ -1,6 +1,6 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
-import { categories } from "@/config";
+import { businessProfiles, categories, cities } from "@/config";
 import { dbServiceInstance } from "@/core";
 import {
   filterActiveLandingBanners,
@@ -24,6 +24,13 @@ import { searchAnalyticsServiceInstance } from "@modules/search/search-analytics
 import type { SearchAnalyticsResource } from "@modules/search/search-analytics.service";
 import { normalizeSearchTermKey } from "@modules/search/search-suggestions.utils";
 import { resolveStoryAttachments, storyLinkKey, type StoryLinkCard } from "@modules/landing/landing-story-link";
+import { toPublicUrl } from "@modules/business/business-child-media.utils";
+import {
+  childBusinessProfileTable,
+  supplierListingsTableName,
+  supplierListingStack,
+} from "@modules/supply/supply-kind.utils";
+import type { GoodsBusinessKind } from "@/config/schema/enums";
 
 import type { LandingMapMarkersQueryType, LandingQuerySchemaType } from "@modules/landing/landing.dto";
 import {
@@ -127,6 +134,79 @@ function scoreHotCandidate(item: PackedHotCandidate, term: string, source: HotMa
   if (item.coverImage) score += COVER_BONUS;
 
   return score;
+}
+
+const NEWEST_SUPPLIER_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT"] as const satisfies readonly GoodsBusinessKind[];
+const NEWEST_SUPPLIERS_PER_KIND = 4;
+const NEWEST_SUPPLIERS_LIMIT = 9;
+
+const NEWEST_SUPPLIER_META: Record<GoodsBusinessKind, { label: string; href: string }> = {
+  PRODUCT: { label: "محصول", href: "/product-suppliers" },
+  INPUTS: { label: "نهاده", href: "/inputs-suppliers" },
+  EQUIPMENT: { label: "تجهیزات", href: "/equipment-suppliers" },
+};
+
+const SUPPLIER_UNIT_LABEL: Record<string, string> = {
+  KG: "کیلو",
+  TON: "تن",
+  LITER: "لیتر",
+  UNIT: "عدد",
+  BOX: "جعبه",
+  BUNCH: "دسته",
+  BASKET: "سبد",
+  CARTON: "کارتن",
+  METER: "متر",
+};
+
+type NewestSupplierCard = {
+  id: number;
+  kind: GoodsBusinessKind;
+  kindLabel: string;
+  name: string;
+  href: string;
+  logoUrl: string | null;
+  cityName: string | null;
+  createdAt: number;
+  listings: Array<{
+    id: number;
+    title: string;
+    imageUrl: string | null;
+    priceLabel: string;
+    qtyLabel: string | null;
+  }>;
+};
+
+function supplierPriceLabel(raw: string | null) {
+  const amount = Number(raw);
+  if (!Number.isFinite(amount) || amount <= 0) return "توافقی";
+  return `${new Intl.NumberFormat("fa-IR").format(Math.round(amount))} تومان`;
+}
+
+function supplierQtyLabel(raw: string | null, unit: string | null) {
+  const amount = Number(raw);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const label = unit ? SUPPLIER_UNIT_LABEL[unit] : "";
+  return `${new Intl.NumberFormat("fa-IR").format(amount)} ${label ?? ""}`.trim();
+}
+
+/** Newest stall of each kind, then the next, so one kind cannot fill the row. */
+function zipNewestSuppliers(queues: NewestSupplierCard[][]) {
+  const pending = queues.map((queue) => [...queue]);
+  const picked: NewestSupplierCard[] = [];
+  while (picked.length < NEWEST_SUPPLIERS_LIMIT) {
+    let progressed = false;
+    for (const queue of pending) {
+      const index = queue.findIndex((card) => card.id !== picked.at(-1)?.id);
+      if (index < 0) continue;
+      const [card] = queue.splice(index, 1);
+      if (!card) continue;
+      picked.push(card);
+      progressed = true;
+      if (picked.length >= NEWEST_SUPPLIERS_LIMIT) break;
+    }
+    if (!progressed) break;
+  }
+  return picked;
 }
 
 export class LandingService {
@@ -261,6 +341,121 @@ export class LandingService {
       title: setting.title,
       items,
     };
+  }
+
+  async getNewestSuppliers() {
+    const queues = await Promise.all(NEWEST_SUPPLIER_KINDS.map((kind) => this.loadNewestSupplierKind(kind)));
+    const stalls = zipNewestSuppliers(queues);
+    return {
+      items: stalls.map(({ createdAt: _createdAt, ...card }) => card),
+    };
+  }
+
+  private async loadNewestSupplierKind(kind: GoodsBusinessKind) {
+    const child = childBusinessProfileTable(kind);
+    const { listings, media } = supplierListingStack(kind);
+    const listingsTable = supplierListingsTableName(kind);
+    const hasListing = sql`EXISTS (
+      SELECT 1 FROM ${sql.raw(listingsTable)} AS listing
+      WHERE listing.business_id = ${businessProfiles.id}
+        AND listing.status = 'ACTIVE'
+        AND listing.approval_status = 'APPROVED'
+        AND listing.deleted_at IS NULL
+        AND (listing.published_at IS NULL OR listing.published_at <= CURRENT_TIMESTAMP(3))
+    )`;
+
+    const stalls = await dbServiceInstance.instance
+      .select({
+        businessId: businessProfiles.id,
+        name: child.name,
+        slug: businessProfiles.slug,
+        logoPath: child.logoPath,
+        cityName: cities.name,
+        createdAt: child.createdAt,
+      })
+      .from(businessProfiles)
+      .innerJoin(child, eq(child.businessId, businessProfiles.id))
+      .leftJoin(cities, eq(child.cityId, cities.id))
+      .where(
+        and(
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          eq(child.status, "ACTIVE"),
+          hasListing,
+        ),
+      )
+      .orderBy(desc(child.createdAt))
+      .limit(NEWEST_SUPPLIERS_PER_KIND);
+
+    if (stalls.length === 0) return [];
+    const businessIds = stalls.map((stall) => stall.businessId);
+    const listingRows = await dbServiceInstance.instance
+      .select({
+        id: listings.id,
+        businessId: listings.businessId,
+        title: listings.title,
+        basePrice: listings.basePrice,
+        capacityAmount: listings.capacityAmount,
+        capacityUnit: listings.capacityUnit,
+        createdAt: listings.createdAt,
+      })
+      .from(listings)
+      .where(
+        and(
+          inArray(listings.businessId, businessIds),
+          eq(listings.status, "ACTIVE"),
+          eq(listings.approvalStatus, "APPROVED"),
+          isNull(listings.deletedAt),
+          or(isNull(listings.publishedAt), sql`${listings.publishedAt} <= CURRENT_TIMESTAMP(3)`),
+        ),
+      )
+      .orderBy(desc(listings.createdAt));
+
+    const topListings = new Map<number, typeof listingRows>();
+    for (const row of listingRows) {
+      const bucket = topListings.get(row.businessId) ?? [];
+      if (bucket.length >= 3) continue;
+      bucket.push(row);
+      topListings.set(row.businessId, bucket);
+    }
+
+    const listingIds = [...topListings.values()].flatMap((rows) => rows.map((row) => row.id));
+    const covers = new Map<number, string>();
+    if (listingIds.length > 0) {
+      const mediaRows = await dbServiceInstance.instance
+        .select({ listingId: media.listingId, filePath: media.filePath, sortOrder: media.sortOrder })
+        .from(media)
+        .where(and(inArray(media.listingId, listingIds), eq(media.mediaKind, "IMAGE"), isNull(media.deletedAt)))
+        .orderBy(media.sortOrder);
+      for (const row of mediaRows) {
+        if (!covers.has(row.listingId)) covers.set(row.listingId, row.filePath);
+      }
+    }
+
+    const meta = NEWEST_SUPPLIER_META[kind];
+    const cards: NewestSupplierCard[] = [];
+    for (const stall of stalls) {
+      const items = topListings.get(stall.businessId) ?? [];
+      if (items.length === 0) continue;
+      cards.push({
+        id: stall.businessId,
+        kind,
+        kindLabel: meta.label,
+        name: stall.name,
+        href: `${meta.href}/${stall.slug}`,
+        logoUrl: toPublicUrl(stall.logoPath),
+        cityName: stall.cityName,
+        createdAt: stall.createdAt?.getTime() ?? 0,
+        listings: items.map((item) => ({
+          id: item.id,
+          title: item.title,
+          imageUrl: toPublicUrl(covers.get(item.id)),
+          priceLabel: supplierPriceLabel(item.basePrice),
+          qtyLabel: supplierQtyLabel(item.capacityAmount, item.capacityUnit),
+        })),
+      });
+    }
+    return cards;
   }
 
   async getStories() {

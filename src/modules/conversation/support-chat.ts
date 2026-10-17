@@ -11,6 +11,7 @@ export const SUPPORT_CHAT_USER = {
   username: "support",
   firstName: "پشتیبانی",
   lastName: "اول‌کشاورز",
+  avatar: "public/support/support.png",
 } as const;
 
 export async function ensureSupportUser(db: DbOrTx): Promise<number> {
@@ -24,7 +25,13 @@ export async function ensureSupportUser(db: DbOrTx): Promise<number> {
       ),
     )
     .limit(1);
-  if (existing) return existing.id;
+  if (existing) {
+    await db
+      .update(users)
+      .set({ avatar: SUPPORT_CHAT_USER.avatar, updatedAt: sql`NOW(3)` })
+      .where(eq(users.id, existing.id));
+    return existing.id;
+  }
 
   const [created] = await db
     .insert(users)
@@ -33,6 +40,7 @@ export async function ensureSupportUser(db: DbOrTx): Promise<number> {
       username: SUPPORT_CHAT_USER.username,
       firstName: SUPPORT_CHAT_USER.firstName,
       lastName: SUPPORT_CHAT_USER.lastName,
+      avatar: SUPPORT_CHAT_USER.avatar,
       role: "CUSTOMER",
       status: "ACTIVE",
       isBanned: true,

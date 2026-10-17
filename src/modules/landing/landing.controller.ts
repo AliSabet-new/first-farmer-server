@@ -70,6 +70,11 @@ export class LandingController {
     res.json(ApiResponse.success(data));
   });
 
+  getNewestSuppliers = catchAsync(async (_req, res) => {
+    const data = await this.service.getNewestSuppliers();
+    res.json(ApiResponse.success(data));
+  });
+
   getStories = catchAsync(async (_req, res) => {
     const data = await this.service.getStories();
     res.json(ApiResponse.success(data));
