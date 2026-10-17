@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-import { PLATFORM_SETTING_KEYS } from "@modules/platform-settings/platform-settings.registry";
+import {
+  MAX_STORY_CAPTION_LENGTH,
+  MAX_STORY_CLIP_LINKS,
+  PLATFORM_SETTING_KEYS,
+  STORY_ATTACHMENT_KINDS,
+} from "@modules/platform-settings/platform-settings.registry";
 
 export const AdminPlatformSettingKeyParamSchema = z.object({
   key: z.enum(PLATFORM_SETTING_KEYS),
@@ -148,15 +153,63 @@ export const AdminSearchSuggestionBlockTermBodySchema = z.object({
 
 export type AdminSearchSuggestionBlockTermBodyType = z.infer<typeof AdminSearchSuggestionBlockTermBodySchema>;
 
-export const AdminLandingStoryBodySchema = z.object({
+const AdminLandingStoryClipExtras = {
+  caption: z.string().trim().max(MAX_STORY_CAPTION_LENGTH, "توضیح حداکثر ۵۰۰ نویسه است.").optional().nullable(),
+  links: z
+    .array(
+      z.object({
+        kind: z.enum(STORY_ATTACHMENT_KINDS),
+        id: z.coerce.number().int().positive(),
+      }),
+    )
+    .max(MAX_STORY_CLIP_LINKS, "حداکثر ۶ مورد به هر بخش وصل کنید.")
+    .optional(),
+};
+
+export const AdminLandingStoryClipSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("video"),
+    videoPublicId: z.string().uuid(),
+    ...AdminLandingStoryClipExtras,
+  }),
+  z.object({
+    kind: z.literal("image"),
+    imageUrl: z.string().trim().min(1).max(1000),
+    ...AdminLandingStoryClipExtras,
+  }),
+]);
+
+export type AdminLandingStoryClipType = z.infer<typeof AdminLandingStoryClipSchema>;
+
+const AdminLandingStoryFieldsSchema = z.object({
   title: z.string().trim().min(1, "عنوان استوری الزامی است.").max(40),
-  videoPublicIds: z.array(z.string().uuid()).min(1, "حداقل یک ویدیو لازم است.").max(10),
+  clips: z.array(AdminLandingStoryClipSchema).max(10).optional(),
+  videoPublicIds: z.array(z.string().uuid()).max(10).optional(),
+  linkUrl: z.string().trim().max(500).optional().nullable(),
   sortOrder: z.coerce.number().int().min(0).optional(),
   isActive: z.coerce.boolean().optional(),
 });
 
+export const AdminLandingStoryBodySchema = AdminLandingStoryFieldsSchema.superRefine((value, ctx) => {
+  const count = value.clips?.length ?? value.videoPublicIds?.length ?? 0;
+  if (count < 1) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["clips"],
+      message: "حداقل یک ویدیو یا تصویر لازم است.",
+    });
+  }
+});
+
 export type AdminLandingStoryBodyType = z.infer<typeof AdminLandingStoryBodySchema>;
 
-export const AdminLandingStoryUpdateSchema = AdminLandingStoryBodySchema.partial();
+export const AdminLandingStoryUpdateSchema = AdminLandingStoryFieldsSchema.partial();
+
+export const AdminLandingStoryTargetQuerySchema = z.object({
+  kind: z.enum(STORY_ATTACHMENT_KINDS),
+  q: z.string().trim().max(80).optional(),
+});
+
+export type AdminLandingStoryTargetQueryType = z.infer<typeof AdminLandingStoryTargetQuerySchema>;
 
 export type AdminLandingStoryUpdateType = z.infer<typeof AdminLandingStoryUpdateSchema>;

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import { LINK_TARGET_TYPES } from "@/config/schema/enums";
 
 export const PLATFORM_SETTING_KEYS = [
@@ -466,22 +467,139 @@ export type LandingMediaSettings = z.infer<typeof LandingMediaSettingsSchema>;
 
 const MAX_CLIPS_PER_STORY = 10;
 
-/** Accepts the older single-video shape and the clip list. */
-function normalizeLandingStoryItem(value: unknown) {
-  if (!value || typeof value !== "object") return value;
-  const row = value as Record<string, unknown>;
+/** A still frame stays on screen this long. */
+export const LANDING_STORY_IMAGE_SECONDS = 7;
+
+export const STORY_ATTACHMENT_KINDS = ["SUPPLIER", "PROFILE", "SERVICE", "PRODUCT", "AD"] as const;
+export const MAX_STORY_CLIP_LINKS = 6;
+export const MAX_STORY_CAPTION_LENGTH = 500;
+
+type StoryAttachmentKindValue = (typeof STORY_ATTACHMENT_KINDS)[number];
+
+export const LandingStoryClipLinkSchema = z.object({
+  kind: z.enum(STORY_ATTACHMENT_KINDS),
+  id: z.coerce.number().int().positive(),
+});
+
+const storyClipExtras = {
+  caption: z.string().trim().max(MAX_STORY_CAPTION_LENGTH).nullable().optional().default(null),
+  links: z.array(LandingStoryClipLinkSchema).max(MAX_STORY_CLIP_LINKS).optional().default([]),
+};
+
+const LandingStoryClipSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("video"),
+    videoPublicId: z.string().uuid(),
+    ...storyClipExtras,
+  }),
+  z.object({
+    kind: z.literal("image"),
+    imageUrl: z.string().trim().min(1).max(1000),
+    ...storyClipExtras,
+  }),
+]);
+
+type StoredClipLink = { kind: StoryAttachmentKindValue; id: number };
+type StoredClip = (
+  | { kind: "image"; imageUrl: string }
+  | { kind: "video"; videoPublicId: string }
+) & { caption: string | null; links: StoredClipLink[] };
+
+function parseClipLinks(raw: unknown): StoredClipLink[] {
+  if (!Array.isArray(raw)) return [];
+  const links: StoredClipLink[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const row = entry as Record<string, unknown>;
+    const kind = STORY_ATTACHMENT_KINDS.find((value) => value === row.kind);
+    const id = Number(row.id);
+    if (!kind || !Number.isInteger(id) || id <= 0) continue;
+    if (links.some((link) => link.kind === kind && link.id === id)) continue;
+    links.push({ kind, id });
+  }
+  return links.slice(0, MAX_STORY_CLIP_LINKS);
+}
+
+function parseCaption(raw: unknown) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed ? trimmed.slice(0, MAX_STORY_CAPTION_LENGTH) : null;
+}
+
+/** Keep uploaded story photos on `/public/...` so they load from the site the visitor is using. */
+function storyImageUrl(raw: string) {
+  const trimmed = raw.trim();
+  let path = trimmed;
+  try {
+    path = new URL(trimmed).pathname;
+  } catch {
+    path = trimmed;
+  }
+  if (path.startsWith("/public/") || path.startsWith("public/")) {
+    return toPublicStoragePath(path) ?? trimmed;
+  }
+  return trimmed;
+}
+
+function legacyStoryVideoIds(row: Record<string, unknown>) {
   const listed = Array.isArray(row.videoPublicIds)
     ? row.videoPublicIds.filter((id): id is string => typeof id === "string" && id.length > 0)
     : [];
-  const legacy = typeof row.videoPublicId === "string" && row.videoPublicId ? [row.videoPublicId] : [];
+  const single = typeof row.videoPublicId === "string" && row.videoPublicId ? [row.videoPublicId] : [];
   const videoPublicIds = [...listed];
-  for (const id of legacy) {
+  for (const id of single) {
     if (!videoPublicIds.includes(id)) videoPublicIds.push(id);
   }
+  return videoPublicIds;
+}
+
+function storyClipsFromRow(row: Record<string, unknown>) {
+  if (!Array.isArray(row.clips)) return [];
+  const clips: StoredClip[] = [];
+  for (const clip of row.clips) {
+    if (!clip || typeof clip !== "object") continue;
+    const entry = clip as Record<string, unknown>;
+    const extras = { caption: parseCaption(entry.caption), links: parseClipLinks(entry.links) };
+    if (entry.kind === "image" && typeof entry.imageUrl === "string" && entry.imageUrl.trim()) {
+      clips.push({ kind: "image", imageUrl: storyImageUrl(entry.imageUrl), ...extras });
+      continue;
+    }
+    if (typeof entry.videoPublicId === "string" && entry.videoPublicId) {
+      clips.push({ kind: "video", videoPublicId: entry.videoPublicId, ...extras });
+    }
+  }
+  return clips;
+}
+
+/**
+ * Accepts the older single-video shape, the video list, and mixed clips.
+ * A story-level description or attachment from earlier rows moves onto the first clip.
+ */
+function normalizeLandingStoryItem(value: unknown) {
+  if (!value || typeof value !== "object") return value;
+  const row = value as Record<string, unknown>;
+  const storedClips = storyClipsFromRow(row);
+  const clips: StoredClip[] = storedClips.length
+    ? storedClips
+    : legacyStoryVideoIds(row).map((videoPublicId) => ({
+        kind: "video" as const,
+        videoPublicId,
+        caption: null,
+        links: [],
+      }));
+
+  const first = clips[0];
+  if (first) {
+    const legacyCaption = parseCaption(row.description);
+    if (legacyCaption && !first.caption) first.caption = legacyCaption;
+    const legacyLinks = parseClipLinks([{ kind: row.attachmentKind, id: row.attachmentId }]);
+    if (legacyLinks.length && first.links.length === 0) first.links = legacyLinks;
+  }
+
   return {
     id: row.id,
     title: row.title,
-    videoPublicIds,
+    clips,
     linkUrl: row.linkUrl ?? null,
     sortOrder: row.sortOrder ?? 0,
     isActive: row.isActive ?? true,
@@ -494,7 +612,7 @@ export const LandingStoryItemSchema = z.preprocess(
   z.object({
     id: z.string().trim().min(1).max(64),
     title: z.string().trim().min(1).max(40),
-    videoPublicIds: z.array(z.string().uuid()).min(1).max(MAX_CLIPS_PER_STORY),
+    clips: z.array(LandingStoryClipSchema).min(1).max(MAX_CLIPS_PER_STORY),
     linkUrl: z.string().trim().max(500).optional().nullable(),
     sortOrder: z.coerce.number().int().min(0).default(0),
     isActive: z.coerce.boolean().default(true),

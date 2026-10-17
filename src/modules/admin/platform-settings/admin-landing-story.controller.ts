@@ -6,6 +6,7 @@ import {
 } from "@modules/admin/platform-settings/admin-landing-story.service";
 import type {
   AdminLandingStoryBodyType,
+  AdminLandingStoryTargetQueryType,
   AdminLandingStoryUpdateType,
 } from "@modules/admin/platform-settings/admin-platform-settings.dto";
 
@@ -14,6 +15,12 @@ export class AdminLandingStoryController {
 
   list = catchAsync(async (_req, res) => {
     const data = await this.service.list();
+    res.json(ApiResponse.success(data));
+  });
+
+  targets = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as AdminLandingStoryTargetQueryType;
+    const data = await this.service.searchTargets(query.kind, query.q);
     res.json(ApiResponse.success(data));
   });
 

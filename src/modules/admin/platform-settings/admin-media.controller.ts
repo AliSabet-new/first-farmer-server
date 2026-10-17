@@ -3,22 +3,10 @@ import { fileHelpers, FileHelpers } from "@/common";
 import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import uploadMiddleware from "@/core/middlewares/upload/upload.middleware";
 
-const isPrivateHost = (hostname: string) =>
-  hostname === "localhost" ||
-  hostname === "127.0.0.1" ||
-  hostname.startsWith("10.") ||
-  hostname.startsWith("192.168.") ||
-  /^172\.(1[6-9]|2\d|3[0-1])\./.test(hostname);
-
 const toHostedImageUrl = (storedPath: string) => {
   const webPath = toPublicStoragePath(storedPath);
   if (!webPath) throw new AppError("آپلود تصویر انجام نشد.", 500);
-
-  const raw = (process.env.CLIENT_URL || "http://localhost:3000").trim().replace(/\/$/, "");
-  const withProtocol = /^https?:\/\//i.test(raw) ? raw : `http://${raw}`;
-  const absolute = new URL(webPath, `${withProtocol}/`);
-  if (!isPrivateHost(absolute.hostname)) absolute.protocol = "https:";
-  return absolute.toString();
+  return webPath;
 };
 
 export class AdminMediaController {

@@ -6,6 +6,7 @@ import {
   filterActiveLandingBanners,
   filterActiveLandingPopups,
   filterActiveLandingPromoBanners,
+  LANDING_STORY_IMAGE_SECONDS,
   filterActiveLandingShortcuts,
   resolveActiveLandingAbout,
   resolveActiveLandingMapPromo,
@@ -22,6 +23,7 @@ import { userServiceInstance } from "@modules/user/user.service";
 import { searchAnalyticsServiceInstance } from "@modules/search/search-analytics.service";
 import type { SearchAnalyticsResource } from "@modules/search/search-analytics.service";
 import { normalizeSearchTermKey } from "@modules/search/search-suggestions.utils";
+import { resolveStoryAttachments, storyLinkKey, type StoryLinkCard } from "@modules/landing/landing-story-link";
 
 import type { LandingMapMarkersQueryType, LandingQuerySchemaType } from "@modules/landing/landing.dto";
 import {
@@ -269,31 +271,72 @@ export class LandingService {
     if (active.length === 0) return { items: [] };
 
     const ready = await videoServiceInstance.getEmbedByPublicIds(
-      active.flatMap((item) => item.videoPublicIds),
+      active.flatMap((item) =>
+        item.clips.flatMap((clip) => (clip.kind === "video" ? [clip.videoPublicId] : [])),
+      ),
       80,
     );
     const byId = new Map(ready.map((video) => [video.publicId, video]));
+    const cards = await resolveStoryAttachments(
+      active.flatMap((item) => item.clips.flatMap((clip) => clip.links)),
+    );
 
     return {
       items: active.flatMap((item) => {
-        const videos = item.videoPublicIds.flatMap((id) => {
-          const video = byId.get(id);
-          if (!video) return [];
-          return [
-            {
-              publicId: video.publicId,
-              title: video.title,
-              status: video.status,
-              playerUrl: video.playerUrl,
-              hlsUrl: video.hlsUrl,
-              mp4Url: video.mp4Url,
-              thumbnailUrl: video.thumbnailUrl,
-              durationSec: video.durationSec,
-            },
-          ];
-        });
-        if (videos.length === 0) return [];
-        return [{ id: item.id, title: item.title, videos }];
+        type ClipExtras = { caption: string | null; links: StoryLinkCard[] };
+        const clips: Array<
+          | ({ kind: "image"; imageUrl: string; durationSec: number } & ClipExtras)
+          | ({
+              kind: "video";
+              publicId: string;
+              title: string | null;
+              status: string;
+              playerUrl: string | null;
+              hlsUrl: string | null;
+              mp4Url: string | null;
+              thumbnailUrl: string | null;
+              durationSec: number | null;
+            } & ClipExtras)
+        > = [];
+        for (const clip of item.clips) {
+          const extras: ClipExtras = {
+            caption: clip.caption?.trim() || null,
+            links: clip.links.flatMap((link) => {
+              const card = cards.get(storyLinkKey(link));
+              return card ? [card] : [];
+            }),
+          };
+          if (clip.kind === "image") {
+            clips.push({
+              kind: "image",
+              imageUrl: clip.imageUrl,
+              durationSec: LANDING_STORY_IMAGE_SECONDS,
+              ...extras,
+            });
+            continue;
+          }
+          const video = byId.get(clip.videoPublicId);
+          if (!video) continue;
+          clips.push({
+            ...extras,
+            kind: "video",
+            publicId: video.publicId,
+            title: video.title,
+            status: video.status,
+            playerUrl: video.playerUrl,
+            hlsUrl: video.hlsUrl,
+            mp4Url: video.mp4Url,
+            thumbnailUrl: video.thumbnailUrl,
+            durationSec: video.durationSec,
+          });
+        }
+        if (clips.length === 0) return [];
+        return [{
+          id: item.id,
+          title: item.title,
+          linkUrl: item.linkUrl ?? null,
+          clips,
+        }];
       }),
     };
   }

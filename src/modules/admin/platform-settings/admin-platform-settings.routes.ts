@@ -33,6 +33,7 @@ import {
   AdminLandingPopupBodySchema,
   AdminLandingAboutBodySchema,
   AdminLandingStoryBodySchema,
+  AdminLandingStoryTargetQuerySchema,
   AdminLandingStoryUpdateSchema,
   AdminLandingMapPromoBodySchema,
   AdminLandingPromoBannerBodySchema,
@@ -74,6 +75,11 @@ router.use("/landing-banners", bannerRouter);
 const storyRouter = Router();
 
 storyRouter.get("/", adminLandingStoryController.list);
+storyRouter.get(
+  "/targets",
+  validate({ query: AdminLandingStoryTargetQuerySchema }),
+  adminLandingStoryController.targets,
+);
 storyRouter.post("/", validate({ body: AdminLandingStoryBodySchema }), adminLandingStoryController.create);
 storyRouter.patch(
   "/:itemId",
