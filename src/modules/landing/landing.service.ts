@@ -31,6 +31,7 @@ import {
   supplierListingStack,
   supplyStack,
 } from "@modules/supply/supply-kind.utils";
+import { supplierDiscoveryScore } from "@modules/supply/supplier-discovery-rank";
 import type { GoodsBusinessKind } from "@/config/schema/enums";
 
 import type { LandingMapMarkersQueryType, LandingQuerySchemaType } from "@modules/landing/landing.dto";
@@ -389,7 +390,7 @@ export class LandingService {
           hasListing,
         ),
       )
-      .orderBy(desc(child.createdAt))
+      .orderBy(desc(supplierDiscoveryScore(kind)), desc(businessProfiles.id))
       .limit(NEWEST_SUPPLIERS_PER_KIND);
 
     if (stalls.length === 0) return [];

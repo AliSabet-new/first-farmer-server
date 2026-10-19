@@ -70,6 +70,7 @@ import {
   supplierListingStack,
   supplierListingsTableName,
 } from "@modules/supply/supply-kind.utils";
+import { supplierDiscoveryScore } from "@modules/supply/supplier-discovery-rank";
 import { normalizeIranPhone } from "@/common/utils/phone";
 import { assertPhoneNotBlocked } from "@modules/blocked-phone/blocked-phone.service";
 import { normalizeGalleryPaths } from "@modules/business/business-child-media.utils";
@@ -570,8 +571,8 @@ export class BusinessService {
       needle ? like(child.name, `%${needle}%`) : undefined,
     );
 
-    // Silent ranking: higher trust (featured/paid gold = 3, verified = 2) floats first.
-    // No separate "paid" UI — order only. Secondary keys keep the chosen sort meaningful.
+    // Trust stays the promotion lane. The default browse under it is a 14-day
+    // activity score that is stable for the day. Explicit sorts stay exact.
     const inquiryFirst = asc(businessProfiles.listingMode);
     const trustFirst = desc(businessProfiles.trustLevel);
     const orderBy =
@@ -583,7 +584,7 @@ export class BusinessService {
             ? [inquiryFirst, trustFirst, desc(child.yearsOfExperience), desc(businessProfiles.id)]
             : sort === "newest"
               ? [inquiryFirst, trustFirst, desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
-              : [inquiryFirst, trustFirst, desc(businessProfiles.publishedAt), desc(businessProfiles.id)];
+              : [inquiryFirst, trustFirst, desc(supplierDiscoveryScore(goodsKind)), desc(businessProfiles.id)];
 
     const base = this.db.instance
       .select({
