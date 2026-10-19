@@ -23,6 +23,7 @@ import type {
   AdminMarketPriceSnapshotListQueryType,
   AdminMarketPriceSnapshotUpdateType,
   AdminMarketPriceTrackedItemBodyType,
+  AdminMarketPriceTrackedItemOrderType,
   AdminMarketPriceTrackedItemUpdateType,
   AdminMarketPriceVariantBodyType,
   AdminMarketPriceVariantUpdateType,
@@ -121,6 +122,11 @@ export class AdminMarketPriceController {
   createTrackedItem = catchAsync<AdminMarketPriceTrackedItemBodyType>(async (req, res) => {
     const data = await this.service.createTrackedItem(Number(req.params.hubId), req.body);
     res.status(201).json(ApiResponse.success(data, "محصول به میدان اضافه شد"));
+  });
+
+  reorderTrackedItems = catchAsync<AdminMarketPriceTrackedItemOrderType>(async (req, res) => {
+    const data = await this.service.reorderTrackedItems(Number(req.params.hubId), req.body);
+    res.json(ApiResponse.success(data, "ترتیب صفحه قیمت ذخیره شد"));
   });
 
   updateTrackedItem = catchAsync<AdminMarketPriceTrackedItemUpdateType>(async (req, res) => {

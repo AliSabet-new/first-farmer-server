@@ -22,6 +22,7 @@ import {
   AdminMarketPriceSnapshotListQuerySchema,
   AdminMarketPriceSnapshotUpdateSchema,
   AdminMarketPriceTrackedItemBodySchema,
+  AdminMarketPriceTrackedItemOrderSchema,
   AdminMarketPriceTrackedItemUpdateSchema,
   AdminMarketPriceVariantBodySchema,
   AdminMarketPriceVariantUpdateSchema,
@@ -111,6 +112,11 @@ router.post(
   "/hubs/:hubId/tracked-items",
   validate({ params: AdminMarketPriceHubIdParamSchema, body: AdminMarketPriceTrackedItemBodySchema }),
   adminMarketPriceController.createTrackedItem,
+);
+router.post(
+  "/hubs/:hubId/tracked-items/order",
+  validate({ params: AdminMarketPriceHubIdParamSchema, body: AdminMarketPriceTrackedItemOrderSchema }),
+  adminMarketPriceController.reorderTrackedItems,
 );
 router.patch(
   "/tracked-items/:id",

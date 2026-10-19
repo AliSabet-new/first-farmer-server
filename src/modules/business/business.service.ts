@@ -671,6 +671,20 @@ export class BusinessService {
     if (!child || child.status !== "ACTIVE") throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
     const shell = await serializeBusinessShell(parent, this.db.instance);
+    const owner = parent.ownerUserId == null
+      ? null
+      : (
+          await this.db.instance
+            .select({
+              id: users.id,
+              phone: users.phone,
+              firstName: users.firstName,
+              lastName: users.lastName,
+            })
+            .from(users)
+            .where(and(eq(users.id, parent.ownerUserId), isNull(users.deletedAt)))
+            .limit(1)
+        )[0] ?? null;
     const childMedia = await serializeChildMedia(child);
     const childLabels = await locationServiceInstance.getLabelsByCityIds(
       this.db.instance,
@@ -692,6 +706,14 @@ export class BusinessService {
       provinceName: childLocation?.provinceName ?? null,
       locationLabel: childLocation?.label ?? null,
       kind: goodsKind,
+      owner: owner
+        ? {
+            id: owner.id,
+            phone: owner.phone ?? null,
+            firstName: owner.firstName ?? null,
+            lastName: owner.lastName ?? null,
+          }
+        : null,
       name: child.name,
       displayName: child.name,
       description: child.description ?? null,
@@ -1054,7 +1076,7 @@ export class BusinessService {
     if (!toStoredPublicPath(data.logoPath)) {
       throw new AppError("لوگو الزامی است.", 400);
     }
-    const supportPhone = data.supportPhone ? normalizeIranPhone(data.supportPhone) : null;
+    const supportPhone = data.supportPhone?.trim() || null;
     if (supportPhone) await assertPhoneNotBlocked(this.db.instance, supportPhone);
 
     const businessId = await this.db.instance.transaction(async (tx) => {
@@ -1387,7 +1409,7 @@ export class BusinessService {
     await this.requireUnownedBusiness(businessId);
 
     const supportPhone =
-      data.supportPhone === undefined ? undefined : data.supportPhone ? normalizeIranPhone(data.supportPhone) : null;
+      data.supportPhone === undefined ? undefined : data.supportPhone?.trim() || null;
     const whatsappPhone =
       data.whatsappPhone === undefined ? undefined : data.whatsappPhone ? normalizeIranPhone(data.whatsappPhone) : null;
     if (supportPhone) await assertPhoneNotBlocked(this.db.instance, supportPhone);

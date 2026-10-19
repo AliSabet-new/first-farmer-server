@@ -332,12 +332,7 @@ export class MarketPriceService {
       .innerJoin(priceCommodities, eq(priceCommodities.id, marketHubTrackedItems.commodityId))
       .leftJoin(priceCommodityVariants, eq(priceCommodityVariants.id, marketHubTrackedItems.variantId))
       .where(and(eq(marketHubTrackedItems.hubId, hubId), publicTrackedItemFilters()))
-      .orderBy(
-        asc(priceCommodities.sortOrder),
-        asc(priceCommodities.name),
-        asc(priceCommodityVariants.name),
-        asc(marketHubTrackedItems.id),
-      );
+      .orderBy(asc(marketHubTrackedItems.displayOrder), asc(marketHubTrackedItems.id));
 
     const snapshots = await this.db.instance
       .select({

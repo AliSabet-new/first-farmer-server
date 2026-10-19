@@ -340,6 +340,13 @@ export const AdminProvisionBusinessSchema = BusinessApplicationIntroSchema.exten
 });
 export type AdminProvisionBusinessSchemaType = z.infer<typeof AdminProvisionBusinessSchema>;
 
+/** Admin support line: any phone text, capped by the column length. */
+const optionalSupportPhone = z.preprocess((value) => {
+  if (value == null) return null;
+  const trimmed = String(value).trim();
+  return trimmed.length ? trimmed : null;
+}, z.string().max(20, "شماره پشتیبانی نباید بیشتر از ۲۰ نویسه باشد").nullable().optional());
+
 /** Platform-owned supplier: no login phone and no public phone. */
 export const AdminProvisionPlatformBusinessSchema = BusinessApplicationIntroSchema.omit({
   contactPhone: true,
@@ -347,7 +354,7 @@ export const AdminProvisionPlatformBusinessSchema = BusinessApplicationIntroSche
   kind: z.enum(GOODS_BUSINESS_KINDS),
   kindPayload: kindPayloadField,
   listingMode: z.enum(LISTING_MODES).default("INQUIRY"),
-  supportPhone: iranPhoneSchema.optional().nullable().or(emptyToNull),
+  supportPhone: optionalSupportPhone,
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
 }).superRefine((data, ctx) => {
@@ -403,7 +410,7 @@ const optionalCoord = (min: number, max: number) =>
 export const AdminUpdatePlatformBusinessSchema = z.object({
   name: z.string().trim().min(3, "نام کسب‌وکار باید حداقل ۳ کاراکتر باشد").max(200).optional(),
   description: z.string().trim().max(4000).optional().nullable().or(emptyToNull),
-  supportPhone: optionalIranPhone,
+  supportPhone: optionalSupportPhone,
   whatsappPhone: optionalIranPhone,
   websiteUrl: optionalWebsiteLink,
   instagramUrl: optionalSocialLink,

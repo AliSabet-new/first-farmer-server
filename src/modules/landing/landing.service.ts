@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
-import { businessProfiles, categories, cities } from "@/config";
+import { businessProfiles, categories, cities, listingReviews } from "@/config";
 import { dbServiceInstance } from "@/core";
 import {
   filterActiveLandingBanners,
@@ -29,6 +29,7 @@ import {
   childBusinessProfileTable,
   supplierListingsTableName,
   supplierListingStack,
+  supplyStack,
 } from "@modules/supply/supply-kind.utils";
 import type { GoodsBusinessKind } from "@/config/schema/enums";
 
@@ -167,6 +168,9 @@ type NewestSupplierCard = {
   logoUrl: string | null;
   cityName: string | null;
   createdAt: number;
+  listingCount: number;
+  reviewCount: number;
+  averageScore: number | null;
   listings: Array<{
     id: number;
     title: string;
@@ -186,7 +190,8 @@ function supplierQtyLabel(raw: string | null, unit: string | null) {
   const amount = Number(raw);
   if (!Number.isFinite(amount) || amount <= 0) return null;
   const label = unit ? SUPPLIER_UNIT_LABEL[unit] : "";
-  return `${new Intl.NumberFormat("fa-IR").format(amount)} ${label ?? ""}`.trim();
+  const amountLabel = `${new Intl.NumberFormat("fa-IR").format(amount)} ${label ?? ""}`.trim();
+  return `حداقل سفارش: ${amountLabel}`;
 }
 
 /** Newest stall of each kind, then the next, so one kind cannot fill the row. */
@@ -395,8 +400,8 @@ export class LandingService {
         businessId: listings.businessId,
         title: listings.title,
         basePrice: listings.basePrice,
-        capacityAmount: listings.capacityAmount,
-        capacityUnit: listings.capacityUnit,
+        minOrderQty: listings.minOrderQty,
+        minOrderUnit: listings.minOrderUnit,
         createdAt: listings.createdAt,
       })
       .from(listings)
@@ -412,7 +417,9 @@ export class LandingService {
       .orderBy(desc(listings.createdAt));
 
     const topListings = new Map<number, typeof listingRows>();
+    const listingCounts = new Map<number, number>();
     for (const row of listingRows) {
+      listingCounts.set(row.businessId, (listingCounts.get(row.businessId) ?? 0) + 1);
       const bucket = topListings.get(row.businessId) ?? [];
       if (bucket.length >= 3) continue;
       bucket.push(row);
@@ -433,10 +440,12 @@ export class LandingService {
     }
 
     const meta = NEWEST_SUPPLIER_META[kind];
+    const reviewStats = await this.loadNewestSupplierReviews(kind, listingRows);
     const cards: NewestSupplierCard[] = [];
     for (const stall of stalls) {
       const items = topListings.get(stall.businessId) ?? [];
       if (items.length === 0) continue;
+      const reviews = reviewStats.get(stall.businessId);
       cards.push({
         id: stall.businessId,
         kind,
@@ -446,16 +455,67 @@ export class LandingService {
         logoUrl: toPublicUrl(stall.logoPath),
         cityName: stall.cityName,
         createdAt: stall.createdAt?.getTime() ?? 0,
+        listingCount: listingCounts.get(stall.businessId) ?? items.length,
+        reviewCount: reviews?.count ?? 0,
+        averageScore: reviews?.averageScore ?? null,
         listings: items.map((item) => ({
           id: item.id,
           title: item.title,
           imageUrl: toPublicUrl(covers.get(item.id)),
           priceLabel: supplierPriceLabel(item.basePrice),
-          qtyLabel: supplierQtyLabel(item.capacityAmount, item.capacityUnit),
+          qtyLabel: supplierQtyLabel(item.minOrderQty, item.minOrderUnit),
         })),
       });
     }
     return cards;
+  }
+
+  private async loadNewestSupplierReviews(
+    kind: GoodsBusinessKind,
+    listingRows: Array<{ id: number; businessId: number }>,
+  ) {
+    const stats = new Map<number, { count: number; averageScore: number | null }>();
+    if (listingRows.length === 0) return stats;
+
+    const listingBusiness = new Map(listingRows.map((row) => [row.id, row.businessId]));
+    const rows = await dbServiceInstance.instance
+      .select({
+        entityId: listingReviews.entityId,
+        score: listingReviews.score,
+      })
+      .from(listingReviews)
+      .where(
+        and(
+          eq(listingReviews.entityType, supplyStack(kind).reviewEntityType),
+          inArray(listingReviews.entityId, [...listingBusiness.keys()]),
+          eq(listingReviews.approvalStatus, "APPROVED"),
+          isNull(listingReviews.deletedAt),
+          isNull(listingReviews.replyToId),
+        ),
+      );
+
+    const buckets = new Map<number, { count: number; scoreSum: number; scoreCount: number }>();
+    for (const row of rows) {
+      const businessId = listingBusiness.get(row.entityId);
+      if (businessId == null) continue;
+      const bucket = buckets.get(businessId) ?? { count: 0, scoreSum: 0, scoreCount: 0 };
+      bucket.count += 1;
+      if (row.score != null && row.score > 0) {
+        bucket.scoreSum += row.score;
+        bucket.scoreCount += 1;
+      }
+      buckets.set(businessId, bucket);
+    }
+
+    for (const [businessId, bucket] of buckets) {
+      stats.set(businessId, {
+        count: bucket.count,
+        averageScore:
+          bucket.scoreCount > 0 ? Math.round((bucket.scoreSum / bucket.scoreCount) * 10) / 10 : null,
+      });
+    }
+
+    return stats;
   }
 
   async getStories() {

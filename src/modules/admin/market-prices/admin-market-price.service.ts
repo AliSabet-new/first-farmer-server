@@ -18,6 +18,7 @@ import type {
   AdminMarketPriceSnapshotListQueryType,
   AdminMarketPriceSnapshotUpdateType,
   AdminMarketPriceTrackedItemBodyType,
+  AdminMarketPriceTrackedItemOrderType,
   AdminMarketPriceTrackedItemUpdateType,
   AdminMarketPriceVariantBodyType,
   AdminMarketPriceVariantUpdateType,
@@ -488,6 +489,16 @@ export class AdminMarketPriceService {
       if (!variant) throw createErrorWithMessage(Errors.BadRequest, "واریانت انتخاب‌شده معتبر نیست.");
     }
 
+    const [last] = await this.db.instance
+      .select({ displayOrder: marketHubTrackedItems.displayOrder })
+      .from(marketHubTrackedItems)
+      .where(eq(marketHubTrackedItems.hubId, hubId))
+      .orderBy(desc(marketHubTrackedItems.displayOrder))
+      .limit(1);
+
+    const displayOrder =
+      data.displayOrder != null && data.displayOrder > 0 ? data.displayOrder : (last?.displayOrder ?? -1) + 1;
+
     try {
       const [inserted] = await this.db.instance
         .insert(marketHubTrackedItems)
@@ -495,7 +506,7 @@ export class AdminMarketPriceService {
           hubId,
           commodityId: data.commodityId,
           variantId: data.variantId ?? null,
-          displayOrder: data.displayOrder ?? 0,
+          displayOrder,
           isFeatured: data.isFeatured ?? false,
           isActive: data.isActive ?? true,
         })
@@ -530,6 +541,36 @@ export class AdminMarketPriceService {
 
     const rows = await this.listTrackedItems(current.hubId);
     return rows.find((row) => row.id === id)!;
+  }
+
+  async reorderTrackedItems(hubId: number, data: AdminMarketPriceTrackedItemOrderType) {
+    await this.getHub(hubId);
+    const rows = await this.db.instance
+      .select({ id: marketHubTrackedItems.id })
+      .from(marketHubTrackedItems)
+      .where(eq(marketHubTrackedItems.hubId, hubId));
+
+    const existingIds = rows.map((row) => row.id);
+    const uniqueIds = new Set(data.orderedIds);
+    const coversHub =
+      uniqueIds.size === data.orderedIds.length &&
+      uniqueIds.size === existingIds.length &&
+      existingIds.every((id) => uniqueIds.has(id));
+
+    if (!coversHub) {
+      throw createErrorWithMessage(Errors.BadRequest, "ترتیب محصولات این میدان کامل نیست.");
+    }
+
+    await this.db.instance.transaction(async (tx) => {
+      for (const [index, id] of data.orderedIds.entries()) {
+        await tx
+          .update(marketHubTrackedItems)
+          .set({ displayOrder: index })
+          .where(and(eq(marketHubTrackedItems.id, id), eq(marketHubTrackedItems.hubId, hubId)));
+      }
+    });
+
+    return this.listTrackedItems(hubId);
   }
 
   async deleteTrackedItem(id: number) {
