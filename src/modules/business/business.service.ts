@@ -571,20 +571,21 @@ export class BusinessService {
       needle ? like(child.name, `%${needle}%`) : undefined,
     );
 
-    // Trust stays the promotion lane. The default browse under it is a 14-day
-    // activity score that is stable for the day. Explicit sorts stay exact.
-    const inquiryFirst = asc(businessProfiles.listingMode);
-    const trustFirst = desc(businessProfiles.trustLevel);
+    // Default browse is one blended discovery score (trust + debut spotlight +
+    // activity + soft BUY_LINK + daily/slot shuffle). No hard INQUIRY-first lane —
+    // that buried verified online stores under every inquiry stall.
+    // Explicit sorts stay exact; trust is only a soft tie-break there.
+    const trustTie = desc(businessProfiles.trustLevel);
     const orderBy =
       sort === "rating"
-        ? [inquiryFirst, trustFirst, desc(businessProfiles.trustScore), desc(businessProfiles.id)]
+        ? [trustTie, desc(businessProfiles.trustScore), desc(businessProfiles.id)]
         : sort === "products"
-          ? [inquiryFirst, trustFirst, desc(listingCountExpr), desc(businessProfiles.id)]
+          ? [trustTie, desc(listingCountExpr), desc(businessProfiles.id)]
           : sort === "experience"
-            ? [inquiryFirst, trustFirst, desc(child.yearsOfExperience), desc(businessProfiles.id)]
+            ? [trustTie, desc(child.yearsOfExperience), desc(businessProfiles.id)]
             : sort === "newest"
-              ? [inquiryFirst, trustFirst, desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
-              : [inquiryFirst, trustFirst, desc(supplierDiscoveryScore(goodsKind)), desc(businessProfiles.id)];
+              ? [desc(businessProfiles.publishedAt), trustTie, desc(businessProfiles.id)]
+              : [desc(supplierDiscoveryScore(goodsKind)), trustTie, desc(businessProfiles.id)];
 
     const base = this.db.instance
       .select({

@@ -6,16 +6,18 @@ import type { GoodsBusinessKind } from "@/config/schema/enums";
 import { supplierListingsTableName, supplyStack } from "./supply-kind.utils";
 
 /**
- * Organic supplier order, separate from trust and paid promotion.
+ * Organic supplier browse order (directory + home strip).
  *
- * The score is the last 14 days of useful work: a fresh listing, a price,
- * a photo, an answered inquiry, and recent reviews. A store published in
- * the last 7 days gets a short debut. A 0–6 daily nudge, stable for the
- * Tehran calendar day, lets similar stores trade places tomorrow without
- * moving a store that is clearly ahead.
+ * One blended score — no hard INQUIRY / BUY_LINK lanes that bury online stores.
+ * Trust, a strong new-store spotlight, recent catalog work, and a Tehran-day /
+ * time-slot shuffle keep the feed feeling alive while staying stable within
+ * each ~4 hour slot.
  */
 const FRESH_DAYS = 14;
-const DEBUT_DAYS = 7;
+
+/** Tehran wall-clock helpers (UTC+03:30). */
+const TEHRAN_DATE = `DATE_FORMAT(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 210 MINUTE), '%Y-%m-%d')`;
+const TEHRAN_SLOT = `FLOOR(HOUR(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 210 MINUTE)) / 4)`;
 
 function liveListing(alias: string) {
   return `${alias}.status = 'ACTIVE'
@@ -34,7 +36,37 @@ export function supplierDiscoveryScore(kind: GoodsBusinessKind) {
   const live = liveListing("listing");
 
   return sql<number>`(
-    LEAST(24, 8 * (
+    /* Prestige — verified / featured should feel ahead of bare profiles. */
+    CASE
+      WHEN ${businessProfiles.trustLevel} >= 3 THEN 52
+      WHEN ${businessProfiles.trustLevel} >= 2 THEN 36
+      ELSE 0
+    END
+
+    /* New-store spotlight (stronger when verified) so a fresh store isn't buried. */
+    + CASE
+        WHEN ${businessProfiles.publishedAt} IS NULL THEN 0
+        WHEN ${businessProfiles.publishedAt} >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 3 DAY)
+          THEN CASE WHEN ${businessProfiles.trustLevel} >= 2 THEN 72 ELSE 42 END
+        WHEN ${businessProfiles.publishedAt} >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY)
+          THEN CASE WHEN ${businessProfiles.trustLevel} >= 2 THEN 50 ELSE 30 END
+        WHEN ${businessProfiles.publishedAt} >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 14 DAY)
+          THEN CASE WHEN ${businessProfiles.trustLevel} >= 2 THEN 28 ELSE 16 END
+        ELSE 0
+      END
+
+    /* Soft preference for online (BUY_LINK) — never a hard lane. */
+    + CASE WHEN ${businessProfiles.listingMode} = 'BUY_LINK' THEN 10 ELSE 0 END
+
+    /* Live catalog presence — empty stalls shouldn't sit on pure prestige alone forever. */
+    + LEAST(12, 4 * (
+      SELECT COUNT(*) FROM ${sql.raw(listings)} AS listing
+      WHERE listing.business_id = ${businessId}
+        AND ${sql.raw(live)}
+    ))
+
+    /* Fresh listing churn (14d). */
+    + LEAST(24, 8 * (
       SELECT COUNT(*) FROM ${sql.raw(listings)} AS listing
       WHERE listing.business_id = ${businessId}
         AND ${sql.raw(live)}
@@ -43,6 +75,7 @@ export function supplierDiscoveryScore(kind: GoodsBusinessKind) {
           OR listing.updated_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ${sql.raw(String(FRESH_DAYS))} DAY)
         )
     ))
+
     + LEAST(10, 2 * (
       SELECT COUNT(*) FROM ${sql.raw(listings)} AS listing
       WHERE listing.business_id = ${businessId}
@@ -50,6 +83,7 @@ export function supplierDiscoveryScore(kind: GoodsBusinessKind) {
         AND listing.base_price IS NOT NULL
         AND listing.base_price > 0
     ))
+
     + LEAST(10, 4 * (
       SELECT COUNT(DISTINCT listing.id) FROM ${sql.raw(listings)} AS listing
       INNER JOIN ${sql.raw(media)} AS media
@@ -59,19 +93,21 @@ export function supplierDiscoveryScore(kind: GoodsBusinessKind) {
       WHERE listing.business_id = ${businessId}
         AND ${sql.raw(live)}
     ))
+
     + LEAST(18, 6 * (
       SELECT COUNT(*) FROM ${sql.raw(bids)} AS bid
       WHERE bid.business_id = ${businessId}
         AND bid.deleted_at IS NULL
         AND bid.created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ${sql.raw(String(FRESH_DAYS))} DAY)
     ))
+
     + (
-      SELECT LEAST(60, GREATEST(-40, COALESCE(SUM(
+      SELECT LEAST(48, GREATEST(-32, COALESCE(SUM(
         CASE
-          WHEN review.score >= 5 THEN 20
-          WHEN review.score = 4 THEN 10
-          WHEN review.score = 2 THEN -10
-          WHEN review.score IS NOT NULL AND review.score <= 1 THEN -20
+          WHEN review.score >= 5 THEN 16
+          WHEN review.score = 4 THEN 8
+          WHEN review.score = 2 THEN -8
+          WHEN review.score IS NOT NULL AND review.score <= 1 THEN -16
           ELSE 0
         END
       ), 0)))
@@ -84,19 +120,18 @@ export function supplierDiscoveryScore(kind: GoodsBusinessKind) {
         AND review.reply_to_id IS NULL
         AND review.created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ${sql.raw(String(FRESH_DAYS))} DAY)
     )
-    + CASE
-        WHEN ${businessProfiles.publishedAt} >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ${sql.raw(String(DEBUT_DAYS))} DAY)
-        THEN 16
-        ELSE 0
-      END
+
+    /*
+     * Daily base (0–11) + 4-hour Tehran slot (0–4).
+     * Same within a slot / day; shifts across the day so the list feels dynamic.
+     */
     + (
-      6 - (
-        CRC32(CONCAT(
-          ${businessId},
-          ':',
-          DATE_FORMAT(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 210 MINUTE), '%Y-%m-%d')
-        )) % 7
+      11 - (
+        CRC32(CONCAT(${businessId}, ':d:', ${sql.raw(TEHRAN_DATE)})) % 12
       )
+    )
+    + (
+      CRC32(CONCAT(${businessId}, ':s:', ${sql.raw(TEHRAN_DATE)}, ':', ${sql.raw(TEHRAN_SLOT)})) % 5
     )
   )`;
 }
