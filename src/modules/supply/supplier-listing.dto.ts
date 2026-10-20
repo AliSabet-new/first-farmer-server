@@ -19,13 +19,15 @@ import {
 } from "@modules/admin/listings/admin-listing-approval.dto";
 import { keptMediaIdsField } from "@modules/listing/listing-update-media.dto";
 
-const emptyToNull = (value: unknown) => (value === "" || value === undefined ? null : value);
+/** FormData clears send "" / "null"; turn those into null before coerce. */
+const emptyToNull = (value: unknown) =>
+  value === "" || value === undefined || value === "null" || value === null ? null : value;
 
 const optionalText = (max: number) =>
   z.preprocess(emptyToNull, z.string().trim().max(max).nullable().optional());
 
 const optionalPositive = z.preprocess(
-  (value) => (value === "" || value === undefined ? null : value),
+  emptyToNull,
   z.coerce.number().nonnegative().nullable().optional(),
 );
 
@@ -47,7 +49,10 @@ const listingCommerceFields = {
   title: z.string().trim().min(3).max(255),
   description: optionalText(5000),
   categoryId: z.preprocess(
-    (value) => (value === "" || value === "0" || value === 0 ? null : value),
+    (value) =>
+      value === "" || value === "0" || value === 0 || value === "null" || value === null
+        ? null
+        : value,
     z.coerce.number().int().positive().nullable().optional(),
   ),
   unit: z.enum(PRICE_UNITS).optional(),

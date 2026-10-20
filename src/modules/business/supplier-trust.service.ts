@@ -242,6 +242,8 @@ export class SupplierTrustService {
   }
 
   async adminFind(query: AdminSupplierTrustListQueryType) {
+    if (!query.status) return this.adminFindAllBusinesses(query);
+
     const { page, limit, sort, order, status, kind, search } = query;
     const where = and(
       status ? eq(supplierTrustVerifications.status, status) : undefined,
@@ -314,6 +316,117 @@ export class SupplierTrustService {
         userName: [row.userFirstName, row.userLastName].filter(Boolean).join(" ") || null,
         targetLabel: TRUST_LEVEL_LABELS[(row.targetLevel as TrustLevel) ?? 2] ?? null,
       })),
+      pagination: AdminUtils.buildPagination(page, limit, total),
+    };
+  }
+
+  /**
+   * «همه وضعیت‌ها»: every supplier, including unverified stores and platform-owned
+   * ones that never sent a verification request.
+   */
+  private async adminFindAllBusinesses(query: AdminSupplierTrustListQueryType) {
+    const { page, limit, search } = query;
+    const needle = search?.trim();
+    const where = and(
+      isNull(businessProfiles.deletedAt),
+      needle
+        ? or(
+            like(productBusinessProfiles.name, `%${needle}%`),
+            like(inputsBusinessProfiles.name, `%${needle}%`),
+            like(equipmentBusinessProfiles.name, `%${needle}%`),
+            like(users.phone, `%${needle}%`),
+            like(businessProfiles.contactPhone, `%${needle}%`),
+            like(businessProfiles.supportPhone, `%${needle}%`),
+          )
+        : undefined,
+    );
+
+    const businessSelect = {
+      businessId: businessProfiles.id,
+      ownerUserId: businessProfiles.ownerUserId,
+      trustLevel: businessProfiles.trustLevel,
+      createdAt: businessProfiles.createdAt,
+      businessName: coalesceChildBusinessName,
+      userPhone: users.phone,
+      supportPhone: businessProfiles.supportPhone,
+      contactPhone: businessProfiles.contactPhone,
+      userFirstName: users.firstName,
+      userLastName: users.lastName,
+    };
+
+    const base = () =>
+      this.db.instance
+        .select(businessSelect)
+        .from(businessProfiles)
+        .leftJoin(users, eq(users.id, businessProfiles.ownerUserId))
+        .leftJoin(productBusinessProfiles, eq(productBusinessProfiles.businessId, businessProfiles.id))
+        .leftJoin(inputsBusinessProfiles, eq(inputsBusinessProfiles.businessId, businessProfiles.id))
+        .leftJoin(equipmentBusinessProfiles, eq(equipmentBusinessProfiles.businessId, businessProfiles.id));
+
+    const [rows, [{ total }]] = await Promise.all([
+      base().where(where).orderBy(desc(businessProfiles.id)).limit(limit).offset(page * limit),
+      this.db.instance
+        .select({ total: count() })
+        .from(businessProfiles)
+        .leftJoin(users, eq(users.id, businessProfiles.ownerUserId))
+        .leftJoin(productBusinessProfiles, eq(productBusinessProfiles.businessId, businessProfiles.id))
+        .leftJoin(inputsBusinessProfiles, eq(inputsBusinessProfiles.businessId, businessProfiles.id))
+        .leftJoin(equipmentBusinessProfiles, eq(equipmentBusinessProfiles.businessId, businessProfiles.id))
+        .where(where),
+    ]);
+
+    const ids = rows.map((row) => row.businessId);
+    const verifications = ids.length
+      ? await this.db.instance
+          .select({
+            id: supplierTrustVerifications.id,
+            businessId: supplierTrustVerifications.businessId,
+            status: supplierTrustVerifications.status,
+            kind: supplierTrustVerifications.kind,
+            targetLevel: supplierTrustVerifications.targetLevel,
+            rejectReason: supplierTrustVerifications.rejectReason,
+            reviewedAt: supplierTrustVerifications.reviewedAt,
+            createdAt: supplierTrustVerifications.createdAt,
+          })
+          .from(supplierTrustVerifications)
+          .where(inArray(supplierTrustVerifications.businessId, ids))
+          .orderBy(desc(supplierTrustVerifications.createdAt), desc(supplierTrustVerifications.id))
+      : [];
+
+    const latest = new Map<number, (typeof verifications)[number]>();
+    for (const verification of verifications) {
+      if (!latest.has(verification.businessId)) latest.set(verification.businessId, verification);
+    }
+
+    return {
+      data: rows.map((row) => {
+        const verification = latest.get(row.businessId);
+        const platformOwned = row.ownerUserId == null;
+        const userName = platformOwned
+          ? "تحت مدیریت پلتفرم"
+          : [row.userFirstName, row.userLastName].filter(Boolean).join(" ") || null;
+        return {
+          id: verification?.id ?? null,
+          businessId: row.businessId,
+          userId: row.ownerUserId,
+          platformOwned,
+          status: verification?.status ?? null,
+          kind: verification?.kind ?? null,
+          targetLevel: verification?.targetLevel ?? null,
+          targetLabel: verification
+            ? TRUST_LEVEL_LABELS[(verification.targetLevel as TrustLevel) ?? TRUST_LEVEL.VERIFIED] ?? null
+            : null,
+          rejectReason: verification?.rejectReason ?? null,
+          reviewedAt: verification?.reviewedAt ?? null,
+          createdAt: row.createdAt,
+          businessName: row.businessName,
+          trustLevel: row.trustLevel,
+          userPhone: row.userPhone ?? row.supportPhone ?? row.contactPhone ?? null,
+          userFirstName: row.userFirstName,
+          userLastName: row.userLastName,
+          userName,
+        };
+      }),
       pagination: AdminUtils.buildPagination(page, limit, total),
     };
   }
