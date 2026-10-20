@@ -1,8 +1,12 @@
 import { z } from "zod";
 
 import { NOTIFICATION_STATUSES, NOTIFICATION_TYPES } from "@/config/schema";
+import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 
 const SORTABLE_FIELDS = ["createdAt", "id", "type", "status"] as const;
+
+const isNotificationImageUrl = (value: string) =>
+  /^https?:\/\//i.test(value) || /^\/public\//i.test(value);
 
 const optionalImageUrl = z.preprocess(
   (value) => {
@@ -10,14 +14,16 @@ const optionalImageUrl = z.preprocess(
     if (value === null) return null;
     if (typeof value !== "string") return value;
     const trimmed = value.trim();
-    return trimmed ? trimmed : null;
+    if (!trimmed) return null;
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    return toPublicStoragePath(trimmed) ?? trimmed;
   },
   z
     .union([
       z
         .string()
         .max(500)
-        .refine((value) => /^https?:\/\//i.test(value), "آدرس تصویر معتبر نیست."),
+        .refine(isNotificationImageUrl, "آدرس تصویر معتبر نیست."),
       z.null(),
     ])
     .optional(),

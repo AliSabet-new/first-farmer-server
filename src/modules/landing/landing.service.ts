@@ -181,9 +181,11 @@ type NewestSupplierCard = {
   }>;
 };
 
-function supplierPriceLabel(raw: string | null) {
+function supplierPriceLabel(raw: string | null, listingMode?: string | null) {
   const amount = Number(raw);
-  if (!Number.isFinite(amount) || amount <= 0) return "توافقی";
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return listingMode === "BUY_LINK" ? "خرید آنلاین" : "توافقی";
+  }
   return `${new Intl.NumberFormat("fa-IR").format(Math.round(amount))} تومان`;
 }
 
@@ -377,6 +379,7 @@ export class LandingService {
         slug: businessProfiles.slug,
         logoPath: child.logoPath,
         cityName: cities.name,
+        listingMode: businessProfiles.listingMode,
         createdAt: child.createdAt,
       })
       .from(businessProfiles)
@@ -463,7 +466,7 @@ export class LandingService {
           id: item.id,
           title: item.title,
           imageUrl: toPublicUrl(covers.get(item.id)),
-          priceLabel: supplierPriceLabel(item.basePrice),
+          priceLabel: supplierPriceLabel(item.basePrice, stall.listingMode),
           qtyLabel: supplierQtyLabel(item.minOrderQty, item.minOrderUnit),
         })),
       });
