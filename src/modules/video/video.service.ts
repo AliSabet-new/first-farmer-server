@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, like, lt, lte, or, sql } from "drizzle-orm";
 
-import { videos } from "@/config";
+import { users, videos } from "@/config";
 import { AppError } from "@/core";
 import { DBService, dbServiceInstance } from "@/core";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
@@ -609,6 +609,13 @@ export class VideoService {
   async updateMetadata(publicId: string, data: UpdateVideoMetadataSchemaType, opts: { userId: number; isAdmin: boolean }) {
     const row = await this.requireOwnedOrAdmin(publicId, opts);
 
+    // User-uploaded feed videos stay draft until an admin publishes them.
+    const wantsPublishControl =
+      data.published !== undefined || data.publishedAt !== undefined;
+    if (wantsPublishControl && !opts.isAdmin) {
+      throw new AppError("فقط مدیر می‌تواند ویدیو را منتشر یا از انتشار خارج کند.", 403);
+    }
+
     return this.db.instance.transaction(async (tx) => {
       const payload: Partial<VideoRow> = {
         updatedAt: new Date(),
@@ -652,6 +659,7 @@ export class VideoService {
       ...query,
       arvanChannelId: generalChannelId || undefined,
       adminQueueOrder: true,
+      includeUploader: true,
     });
   }
 
@@ -662,10 +670,24 @@ export class VideoService {
       feedOnly?: boolean;
       /** Admin: scheduled → drafts → published. */
       adminQueueOrder?: boolean;
+      /** Admin: attach uploader phone/name for moderation. */
+      includeUploader?: boolean;
     },
   ) {
-    const { page, limit, status, userId, arvanChannelId, feedOnly, tag, tags, search, publishState, adminQueueOrder } =
-      query;
+    const {
+      page,
+      limit,
+      status,
+      userId,
+      arvanChannelId,
+      feedOnly,
+      tag,
+      tags,
+      search,
+      publishState,
+      adminQueueOrder,
+      includeUploader,
+    } = query;
     const tagSlugs = tags ?? (tag ? [tag] : undefined);
     const now = new Date();
     const where = and(
@@ -723,12 +745,38 @@ export class VideoService {
 
     const tagMap = await tagServiceInstance.getTagsForVideos(rows.map((row) => row.id));
 
+    const uploaderMap = new Map<
+      number,
+      { id: number; phone: string; firstName: string | null; lastName: string | null }
+    >();
+    if (includeUploader && rows.length > 0) {
+      const uploaderIds = [...new Set(rows.map((row) => row.userId))];
+      const uploaderRows = await this.db.instance
+        .select({
+          id: users.id,
+          phone: users.phone,
+          firstName: users.firstName,
+          lastName: users.lastName,
+        })
+        .from(users)
+        .where(inArray(users.id, uploaderIds));
+      for (const uploader of uploaderRows) {
+        uploaderMap.set(uploader.id, uploader);
+      }
+    }
+
     return {
       data: rows.map((row) => ({
         ...toPublicVideo(row, tagMap.get(row.id) ?? []),
         entityType: row.entityType,
         entityId: row.entityId,
         createdAt: row.createdAt,
+        ...(includeUploader
+          ? {
+              userId: row.userId,
+              uploader: uploaderMap.get(row.userId) ?? null,
+            }
+          : {}),
       })),
       pagination: buildPagePagination(page, limit, total),
     };

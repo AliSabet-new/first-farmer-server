@@ -853,7 +853,7 @@ export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
     maxDisplay: 6,
     items: DEFAULT_SEARCH_SUGGESTION_ITEMS,
   }),
-  user_video_upload: UserVideoUploadSettingsSchema.parse({ enabled: false }),
+  user_video_upload: UserVideoUploadSettingsSchema.parse({ enabled: true }),
   supply_marketplace: SupplyMarketplaceSettingsSchema.parse({}),
   service_marketplace: ServiceMarketplaceSettingsSchema.parse({}),
   web_push_prompt: WebPushPromptSettingsSchema.parse({}),
