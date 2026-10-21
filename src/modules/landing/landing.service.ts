@@ -184,7 +184,8 @@ type NewestSupplierCard = {
 function supplierPriceLabel(raw: string | null, listingMode?: string | null) {
   const amount = Number(raw);
   if (!Number.isFinite(amount) || amount <= 0) {
-    return listingMode === "BUY_LINK" ? "خرید آنلاین" : "توافقی";
+    // Buy-link stalls: omit a fake price label on cards (CTA covers it).
+    return listingMode === "BUY_LINK" ? "" : "توافقی";
   }
   return `${new Intl.NumberFormat("fa-IR").format(Math.round(amount))} تومان`;
 }
