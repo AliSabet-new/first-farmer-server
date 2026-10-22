@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
-import { businessProfiles, categories, cities, listingReviews } from "@/config";
+import { businessProfiles, categories, cities, listingBuyLinks, listingReviews } from "@/config";
 import { dbServiceInstance } from "@/core";
 import {
   filterActiveLandingBanners,
@@ -138,7 +138,7 @@ function scoreHotCandidate(item: PackedHotCandidate, term: string, source: HotMa
   return score;
 }
 
-const NEWEST_SUPPLIER_KINDS = ["PRODUCT", "INPUTS", "EQUIPMENT"] as const satisfies readonly GoodsBusinessKind[];
+const NEWEST_SUPPLIER_KINDS = ["INPUTS", "EQUIPMENT", "PRODUCT"] as const satisfies readonly GoodsBusinessKind[];
 const NEWEST_SUPPLIERS_PER_KIND = 4;
 const NEWEST_SUPPLIERS_LIMIT = 9;
 
@@ -169,6 +169,9 @@ type NewestSupplierCard = {
   logoUrl: string | null;
   cityName: string | null;
   createdAt: number;
+  listingMode: "INQUIRY" | "BUY_LINK";
+  /** Shop homepage / domain for BUY_LINK stalls (not a product deep-link). */
+  storeUrl: string | null;
   listingCount: number;
   reviewCount: number;
   averageScore: number | null;
@@ -180,6 +183,19 @@ type NewestSupplierCard = {
     qtyLabel: string | null;
   }>;
 };
+
+function shopDomainUrl(websiteUrl: string | null | undefined, buyUrl: string | null | undefined) {
+  for (const raw of [websiteUrl, buyUrl]) {
+    const value = raw?.trim();
+    if (!value) continue;
+    try {
+      return new URL(value).origin;
+    } catch {
+      /* ignore invalid */
+    }
+  }
+  return null;
+}
 
 function supplierPriceLabel(raw: string | null, listingMode?: string | null) {
   const amount = Number(raw);
@@ -198,22 +214,22 @@ function supplierQtyLabel(raw: string | null, unit: string | null) {
   return `حداقل سفارش: ${amountLabel}`;
 }
 
-/** Newest stall of each kind, then the next, so one kind cannot fill the row. */
-function zipNewestSuppliers(queues: NewestSupplierCard[][]) {
-  const pending = queues.map((queue) => [...queue]);
+/** Shuffle candidates so the landing row feels mixed — not a fixed kind order. */
+function shuffleNewestSuppliers(queues: NewestSupplierCard[][]) {
+  const pool = queues.flat();
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const left = pool[i]!;
+    pool[i] = pool[j]!;
+    pool[j] = left;
+  }
+  const seen = new Set<number>();
   const picked: NewestSupplierCard[] = [];
-  while (picked.length < NEWEST_SUPPLIERS_LIMIT) {
-    let progressed = false;
-    for (const queue of pending) {
-      const index = queue.findIndex((card) => card.id !== picked.at(-1)?.id);
-      if (index < 0) continue;
-      const [card] = queue.splice(index, 1);
-      if (!card) continue;
-      picked.push(card);
-      progressed = true;
-      if (picked.length >= NEWEST_SUPPLIERS_LIMIT) break;
-    }
-    if (!progressed) break;
+  for (const card of pool) {
+    if (seen.has(card.id)) continue;
+    seen.add(card.id);
+    picked.push(card);
+    if (picked.length >= NEWEST_SUPPLIERS_LIMIT) break;
   }
   return picked;
 }
@@ -354,7 +370,7 @@ export class LandingService {
 
   async getNewestSuppliers() {
     const queues = await Promise.all(NEWEST_SUPPLIER_KINDS.map((kind) => this.loadNewestSupplierKind(kind)));
-    const stalls = zipNewestSuppliers(queues);
+    const stalls = shuffleNewestSuppliers(queues);
     return {
       items: stalls.map(({ createdAt: _createdAt, ...card }) => card),
     };
@@ -381,6 +397,7 @@ export class LandingService {
         logoPath: child.logoPath,
         cityName: cities.name,
         listingMode: businessProfiles.listingMode,
+        websiteUrl: businessProfiles.websiteUrl,
         createdAt: child.createdAt,
       })
       .from(businessProfiles)
@@ -431,16 +448,40 @@ export class LandingService {
       topListings.set(row.businessId, bucket);
     }
 
-    const listingIds = [...topListings.values()].flatMap((rows) => rows.map((row) => row.id));
+    const coverListingIds = [...topListings.values()].flatMap((rows) => rows.map((row) => row.id));
+    const allListingIds = listingRows.map((row) => row.id);
     const covers = new Map<number, string>();
-    if (listingIds.length > 0) {
+    const storeBuyUrlByBusiness = new Map<number, string>();
+    if (coverListingIds.length > 0) {
       const mediaRows = await dbServiceInstance.instance
         .select({ listingId: media.listingId, filePath: media.filePath, sortOrder: media.sortOrder })
         .from(media)
-        .where(and(inArray(media.listingId, listingIds), eq(media.mediaKind, "IMAGE"), isNull(media.deletedAt)))
+        .where(and(inArray(media.listingId, coverListingIds), eq(media.mediaKind, "IMAGE"), isNull(media.deletedAt)))
         .orderBy(media.sortOrder);
       for (const row of mediaRows) {
         if (!covers.has(row.listingId)) covers.set(row.listingId, row.filePath);
+      }
+    }
+
+    if (allListingIds.length > 0) {
+      const buyRows = await dbServiceInstance.instance
+        .select({
+          listingId: listingBuyLinks.listingId,
+          url: listingBuyLinks.url,
+        })
+        .from(listingBuyLinks)
+        .where(
+          and(
+            eq(listingBuyLinks.kind, kind),
+            inArray(listingBuyLinks.listingId, allListingIds),
+            isNull(listingBuyLinks.deletedAt),
+          ),
+        );
+      const listingBusiness = new Map(listingRows.map((row) => [row.id, row.businessId]));
+      for (const row of buyRows) {
+        const businessId = listingBusiness.get(row.listingId);
+        if (businessId == null || storeBuyUrlByBusiness.has(businessId)) continue;
+        storeBuyUrlByBusiness.set(businessId, row.url);
       }
     }
 
@@ -451,6 +492,7 @@ export class LandingService {
       const items = topListings.get(stall.businessId) ?? [];
       if (items.length === 0) continue;
       const reviews = reviewStats.get(stall.businessId);
+      const isBuyLink = stall.listingMode === "BUY_LINK";
       cards.push({
         id: stall.businessId,
         kind,
@@ -460,6 +502,10 @@ export class LandingService {
         logoUrl: toPublicUrl(stall.logoPath),
         cityName: stall.cityName,
         createdAt: stall.createdAt?.getTime() ?? 0,
+        listingMode: isBuyLink ? "BUY_LINK" : "INQUIRY",
+        storeUrl: isBuyLink
+          ? shopDomainUrl(stall.websiteUrl, storeBuyUrlByBusiness.get(stall.businessId))
+          : null,
         listingCount: listingCounts.get(stall.businessId) ?? items.length,
         reviewCount: reviews?.count ?? 0,
         averageScore: reviews?.averageScore ?? null,
