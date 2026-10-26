@@ -637,7 +637,7 @@ export const SearchSuggestionItemSchema = z.object({
 export type SearchSuggestionItem = z.infer<typeof SearchSuggestionItemSchema>;
 
 export const SearchSuggestionsSettingsSchema = z.object({
-  title: z.string().trim().min(1).max(100).default("جستجوهای پرطرفدار :"),
+  title: z.string().trim().min(1).max(100).default("جستجوهای پرطرفدار"),
   maxDisplay: z.coerce.number().int().min(1).max(20).default(6),
   trendingDays: z.coerce.number().int().min(1).max(90).default(30),
   includeTrending: z.coerce.boolean().default(true),

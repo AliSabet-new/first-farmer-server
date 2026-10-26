@@ -5,11 +5,7 @@ export const JWT_ALGORITHM = process.env.JWT_ALGORITHM || "HS256";
 export const SECRET = new TextEncoder().encode(JWT_SECRET);
 
 /** Optional stronger secret for refresh tokens */
-const JWT_REFRESH_SECRET =
-  process.env.JWT_REFRESH_TOKEN_SECRET ||
-  process.env.JWT_REFRESH_SECRET ||
-  process.env.JWT_SECRET ||
-  "";
+const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_TOKEN_SECRET || process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET || "";
 export const REFRESH_SECRET = new TextEncoder().encode(JWT_REFRESH_SECRET);
 
 /** Optional secret for OTP tokens (e.g. short-lived verify links) */
@@ -83,8 +79,7 @@ function buildDatabaseUrlFromParts(): string {
   return `mysql://${auth}@${DATABASE_HOST || "localhost"}:${DATABASE_PORT}/${DATABASE_NAME}`;
 }
 
-export const DATABASE_URL =
-  (process.env.DATABASE_URL || "").replace(/\?schema=.*$/, "").trim() || buildDatabaseUrlFromParts();
+export const DATABASE_URL = (process.env.DATABASE_URL || "").replace(/\?schema=.*$/, "").trim() || buildDatabaseUrlFromParts();
 
 export const MAX_OTP_TRY = 5 as const;
 
@@ -120,8 +115,6 @@ export const RATE_LIMIT_MESSAGE = process.env.RATE_LIMIT_MESSAGE || "تعداد 
 export const BASE_PRODUCT_LIMIT = 10;
 export const BASE_PRODUCT_ORDER = "";
 
-
-
 export const DEFAULT_CITY_ID = parseInt(process.env.DEFAULT_CITY_ID || "18", 10);
 
 // ─── Arvan Cloud Video Platform (VOD) ────────────────────────────────────────
@@ -130,38 +123,27 @@ export const ARVAN_VOD_GENERAL_CHANNEL_ID = process.env.ARVAN_VOD_GENERAL_CHANNE
 export const ARVAN_VOD_ADVERTISEMENT_CHANNEL_ID = process.env.ARVAN_VOD_ADVERTISEMENT_CHANNEL_ID || "";
 export const ARVAN_VOD_PRODUCTS_CHANNEL_ID = process.env.ARVAN_VOD_PRODUCTS_CHANNEL_ID || "";
 /** @deprecated Use ARVAN_VOD_GENERAL_CHANNEL_ID — kept for backward compatibility. */
-export const ARVAN_VOD_CHANNEL_ID =
-  process.env.ARVAN_VOD_CHANNEL_ID || ARVAN_VOD_GENERAL_CHANNEL_ID;
-export const ARVAN_VOD_BASE_URL = (process.env.ARVAN_VOD_BASE_URL || "https://napi.arvancloud.ir/vod/2.0").replace(
-  /\/$/,
-  "",
-);
+export const ARVAN_VOD_CHANNEL_ID = process.env.ARVAN_VOD_CHANNEL_ID || ARVAN_VOD_GENERAL_CHANNEL_ID;
+export const ARVAN_VOD_BASE_URL = (process.env.ARVAN_VOD_BASE_URL || "https://napi.arvancloud.ir/vod/2.0").replace(/\/$/, "");
 /** Auth header value Arvan expects: `Apikey <key>`. */
 export const ARVAN_VOD_AUTH_HEADER = ARVAN_VOD_API_KEY ? `Apikey ${ARVAN_VOD_API_KEY}` : "";
 
 // ─── Zohal identity / banking inquiry ────────────────────────────────────────
 export const ZOHAL_API_KEY = process.env.ZOHAL_API_KEY || "";
-export const ZOHAL_BASE_URL = (
-  process.env.ZOHAL_BASE_URL || "https://service.zohal.io/api/v0"
-).replace(/\/$/, "");
+export const ZOHAL_BASE_URL = (process.env.ZOHAL_BASE_URL || "https://service.zohal.io/api/v0").replace(/\/$/, "");
 
 // ─── SEP / Shaparak (Saman Electronic Payment) ───────────────────────────────
 export const SEP_TERMINAL_ID = process.env.SEP_TERMINAL_ID || "15032739";
-export const SEP_TOKEN_URL = (process.env.SEP_TOKEN_URL || "https://sep.shaparak.ir/onlinepg/onlinepg").replace(
-  /\/$/,
-  "",
-);
+export const SEP_TOKEN_URL = (process.env.SEP_TOKEN_URL || "https://sep.shaparak.ir/onlinepg/onlinepg").replace(/\/$/, "");
 export const SEP_VERIFY_URL = (
   process.env.SEP_VERIFY_URL || "https://sep.shaparak.ir/verifyTxnRandomSessionkey/ipg/VerifyTransaction"
 ).replace(/\/$/, "");
-export const SEP_SEND_TOKEN_URL = (
-  process.env.SEP_SEND_TOKEN_URL || "https://sep.shaparak.ir/OnlinePG/SendToken"
-).replace(/\/$/, "");
-/** Bank-registered callback. Must stay on the client domain until the terminal panel is updated. */
-export const SEP_CALLBACK_URL = (process.env.SEP_CALLBACK_URL || "https://avalkeshavarz.ir/api/verify").replace(
+export const SEP_SEND_TOKEN_URL = (process.env.SEP_SEND_TOKEN_URL || "https://sep.shaparak.ir/OnlinePG/SendToken").replace(
   /\/$/,
   "",
 );
+/** Bank-registered callback. Must stay on the client domain until the terminal panel is updated. */
+export const SEP_CALLBACK_URL = (process.env.SEP_CALLBACK_URL || "https://avalkeshavarz.ir/api/verify").replace(/\/$/, "");
 /** Shared secret between Next.js `/api/verify` and this API. Empty in production rejects callbacks. */
 export const PAYMENT_PROXY_SECRET = process.env.PAYMENT_PROXY_SECRET || "";
 /** Stored amounts are تومان. SEP Amount must be ریال (×10). */
