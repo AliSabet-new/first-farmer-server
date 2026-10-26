@@ -1,7 +1,8 @@
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { businessProfiles, categories, cities, listingBuyLinks, listingReviews } from "@/config";
 import { dbServiceInstance } from "@/core";
+import { TRUST_LEVEL } from "@modules/business/supplier-trust.constants";
 import {
   filterActiveLandingBanners,
   filterActiveLandingPopups,
@@ -201,7 +202,7 @@ function supplierPriceLabel(raw: string | null, listingMode?: string | null) {
   const amount = Number(raw);
   if (!Number.isFinite(amount) || amount <= 0) {
     // Buy-link stalls: omit a fake price label on cards (CTA covers it).
-    return listingMode === "BUY_LINK" ? "" : "توافقی";
+    return "";
   }
   return `${new Intl.NumberFormat("fa-IR").format(Math.round(amount))} تومان`;
 }
@@ -407,6 +408,8 @@ export class LandingService {
         and(
           eq(businessProfiles.status, "ACTIVE"),
           isNull(businessProfiles.deletedAt),
+          // Landing promotes only verified+ suppliers (admin provision starts at BASE).
+          gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
           eq(child.status, "ACTIVE"),
           hasListing,
         ),

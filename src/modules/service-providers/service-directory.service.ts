@@ -135,12 +135,14 @@ export class ServiceDirectoryService {
   }
 
   async getProviderBySlug(slug: string) {
+    const asId = Number(slug);
+    const byId = Number.isInteger(asId) && asId > 0;
     const [profile] = await this.db.instance
       .select()
       .from(serviceProfiles)
       .where(
         and(
-          eq(serviceProfiles.slug, slug),
+          byId ? eq(serviceProfiles.id, asId) : eq(serviceProfiles.slug, slug),
           eq(serviceProfiles.status, "ACTIVE"),
           isNull(serviceProfiles.deletedAt),
         ),

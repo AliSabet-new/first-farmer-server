@@ -63,6 +63,7 @@ import {
 } from "@modules/business/business-kind.registry";
 import { parseSupplierRoles } from "@modules/business/supplier-specialty-form";
 import { resolveSupplierRoleFilterCandidates, supplierRoleMembershipWhere } from "@modules/business/supplier-role-filter.utils";
+import { TRUST_LEVEL } from "@modules/business/supplier-trust.constants";
 import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
 import {
   assertGoodsBusinessKind,
@@ -1100,6 +1101,8 @@ export class BusinessService {
           longitude: toDecimalString(data.longitude) ?? null,
           address: data.address ?? null,
           status: "ACTIVE",
+          // Must be verified by admin before landing / verified-only surfaces.
+          trustLevel: TRUST_LEVEL.BASE,
           listingMode: data.listingMode,
           publishedAt: new Date(),
         })
@@ -1839,6 +1842,8 @@ export class BusinessService {
             longitude: application.longitude,
             address: application.address,
             status: "ACTIVE",
+            // Green badge / landing require a separate trust verification step.
+            trustLevel: TRUST_LEVEL.BASE,
             publishedAt: new Date(),
           })
           .$returningId();

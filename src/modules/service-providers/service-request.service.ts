@@ -22,6 +22,7 @@ import { serviceProfileServiceInstance } from "@modules/service-providers/servic
 import {
   assertServiceProviderVerifiedForMarketplace,
   isServiceProviderVerified,
+  SERVICE_TARGET_NOT_VERIFIED_MESSAGE,
 } from "@modules/business/trust-access.utils";
 import type {
   AdminReviewServiceRequestSchemaType,
@@ -105,6 +106,9 @@ export class ServiceRequestService {
     if (targetServiceProfileId != null) {
       const targetProfile =
         await serviceProfileServiceInstance.requireActiveById(targetServiceProfileId);
+      if (!isServiceProviderVerified(targetProfile.trustLevel)) {
+        throw new AppError(SERVICE_TARGET_NOT_VERIFIED_MESSAGE, 403);
+      }
       const targetCategories = parseStringArray(targetProfile.categories);
       if (!targetCategories.includes(data.category)) {
         throw new AppError(
@@ -256,6 +260,8 @@ export class ServiceRequestService {
         ) {
           return row.acceptedServiceProfileId === profile.id;
         }
+        // Unverified providers cannot receive open or direct marketplace requests.
+        if (!providerVerified) return false;
         if (isServiceRequestPastDeadline(row) || row.status === "EXPIRED") {
           // Past show window — only keep if this provider still has a pending bid
           // (they can withdraw); otherwise hide from marketplace.
@@ -263,9 +269,6 @@ export class ServiceRequestService {
         }
         if (row.targetServiceProfileId === profile.id) return true;
         if (pendingMineIds.has(row.id)) return true;
-        if (!providerVerified && !isTargetedRequest(row) && ["OPEN", "QUOTED"].includes(row.status)) {
-          return false;
-        }
         if (!isTargetedRequest(row) && ["OPEN", "QUOTED"].includes(row.status)) {
           // Defensive: never surface a job that already has a winner.
           if (row.acceptedServiceProfileId != null) return false;
@@ -481,9 +484,7 @@ export class ServiceRequestService {
     if (isTargetedRequest(request) && request.targetServiceProfileId !== profile.id) {
       throw new AppError("این درخواست متعلق به شما نیست.", 403);
     }
-    if (!isTargetedRequest(request)) {
-      assertServiceProviderVerifiedForMarketplace(profile.trustLevel);
-    }
+    assertServiceProviderVerifiedForMarketplace(profile.trustLevel);
 
     const categories = parseStringArray(profile.categories);
     if (!categories.includes(request.category)) {

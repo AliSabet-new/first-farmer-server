@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, like, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, like, or } from "drizzle-orm";
 
 import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import { toLatinDigits } from "@/common/utils/phone";
@@ -13,6 +13,7 @@ import {
   users,
 } from "@/config";
 import { dbServiceInstance } from "@/core";
+import { TRUST_LEVEL } from "@modules/business/supplier-trust.constants";
 import { fetchClassifiedCoverMap, fetchOwnerProductCoverMap } from "@modules/listing/listing-media.utils";
 
 export const STORY_ATTACHMENT_KINDS = ["SUPPLIER", "PROFILE", "SERVICE", "PRODUCT", "AD"] as const;
@@ -95,6 +96,7 @@ async function loadSuppliers(ids: number[] | null, needle: string, limit: number
         and(
           eq(businessProfiles.status, "ACTIVE"),
           isNull(businessProfiles.deletedAt),
+          gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
           eq(productBusinessProfiles.status, "ACTIVE"),
           ids ? inArray(businessProfiles.id, ids) : undefined,
           nameLike ? like(productBusinessProfiles.name, nameLike) : undefined,
@@ -115,6 +117,7 @@ async function loadSuppliers(ids: number[] | null, needle: string, limit: number
         and(
           eq(businessProfiles.status, "ACTIVE"),
           isNull(businessProfiles.deletedAt),
+          gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
           eq(inputsBusinessProfiles.status, "ACTIVE"),
           ids ? inArray(businessProfiles.id, ids) : undefined,
           nameLike ? like(inputsBusinessProfiles.name, nameLike) : undefined,
@@ -135,6 +138,7 @@ async function loadSuppliers(ids: number[] | null, needle: string, limit: number
         and(
           eq(businessProfiles.status, "ACTIVE"),
           isNull(businessProfiles.deletedAt),
+          gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
           eq(equipmentBusinessProfiles.status, "ACTIVE"),
           ids ? inArray(businessProfiles.id, ids) : undefined,
           nameLike ? like(equipmentBusinessProfiles.name, nameLike) : undefined,

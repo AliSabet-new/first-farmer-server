@@ -4,6 +4,7 @@ import { serviceOfferings, servicePresence, serviceProfiles } from "@/config";
 import { locationServiceInstance } from "@modules/location";
 import { toDecimalString } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
+import { SERVICE_TRUST_LEVEL } from "@modules/business/trust-access.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings/platform-settings.service";
 import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
 import { SERVICE_CATEGORIES, type ServiceCategory, type ServicePresenceStatus } from "@/config/schema/enums";
@@ -281,10 +282,12 @@ export class ServicePresenceService {
     const staleBefore = new Date(Date.now() - settings.presenceTtlSeconds * 1000);
     const categoryNeedle = `%${config.id}%`;
 
-    // Profile HQ pins — approved service providers appear without a separate offering/ad.
+    // Profile HQ pins — only verified (trust ≥ 2) providers appear on the map.
+    // Unverified profiles stay discoverable in the directory list only.
     const profileWhere = and(
       eq(serviceProfiles.status, "ACTIVE"),
       isNull(serviceProfiles.deletedAt),
+      gte(serviceProfiles.trustLevel, SERVICE_TRUST_LEVEL.VERIFIED),
       sql`${serviceProfiles.latitude} IS NOT NULL`,
       sql`${serviceProfiles.longitude} IS NOT NULL`,
       sql`CAST(${serviceProfiles.categories} AS CHAR) LIKE ${categoryNeedle}`,
@@ -441,6 +444,7 @@ export class ServicePresenceService {
         gte(servicePresence.updatedAt, staleBefore),
         eq(serviceProfiles.status, "ACTIVE"),
         isNull(serviceProfiles.deletedAt),
+        gte(serviceProfiles.trustLevel, SERVICE_TRUST_LEVEL.VERIFIED),
         eq(serviceProfiles.presenceSharingEnabled, true),
         minLat != null ? gte(servicePresence.latitude, String(minLat)) : undefined,
         maxLat != null ? sql`${servicePresence.latitude} <= ${String(maxLat)}` : undefined,
