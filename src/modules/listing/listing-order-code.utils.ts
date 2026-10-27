@@ -12,7 +12,7 @@ export type ListingOrderCodeKind = "OWNER_PRODUCT" | "CLASSIFIED";
  *
  * Production already sits near the top of those bands. When a band is full we
  * continue in the next decade (300M…, 3B…, …) so codes stay unique and fit in
- * `varchar(12)`. Do **not** use `LIKE '3%'` / `LIKE '4%'` — crossing into
+ * `varchar(20)`. Do **not** use `LIKE '3%'` / `LIKE '4%'` — crossing into
  * 40M / 50M makes the next MAX miss the last insert and collide forever.
  */
 const ORDER_CODE_BASE: Record<ListingOrderCodeKind, number> = {
@@ -20,7 +20,8 @@ const ORDER_CODE_BASE: Record<ListingOrderCodeKind, number> = {
   CLASSIFIED: 40_000_000,
 };
 
-const ORDER_CODE_MAX_LEN = 12;
+/** Must match DB column `order_code` varchar length. */
+const ORDER_CODE_MAX_LEN = 20;
 
 const tableByKind = {
   OWNER_PRODUCT: ownerProductRegistrations,
@@ -29,7 +30,7 @@ const tableByKind = {
 
 type OrderCodeBand = { min: number; maxExclusive: number };
 
-/** Growing bands: [base, base+10M), [base*10, base*10+100M), … within varchar(12). */
+/** Growing bands: [base, base+10M), [base*10, base*10+100M), … within varchar(20). */
 export function listingOrderCodeBands(base: number): OrderCodeBand[] {
   const bands: OrderCodeBand[] = [];
   let min = base;
