@@ -21,6 +21,7 @@ import {
   toStoredPublicPath,
 } from "@modules/business/business-child-media.utils";
 import { serviceOfferingServiceInstance } from "@modules/service-providers/service-offering.service";
+import { serviceDiscoveryScore } from "@modules/service-providers/service-discovery-rank";
 import { videoServiceInstance } from "@modules/video";
 
 export class ServiceDirectoryService {
@@ -61,14 +62,15 @@ export class ServiceDirectoryService {
         : undefined,
     );
 
-    // Silent ranking: featured/verified profiles first (no paid strip UI).
-    const trustFirst = desc(serviceProfiles.trustLevel);
+    // Hard lanes: paid/featured (3+) → verified (2) → unverified (1), then
+    // activity algorithm (or explicit sort) inside each lane.
+    const trustLane = desc(serviceProfiles.trustLevel);
     const orderBy =
       sort === "experience"
-        ? [trustFirst, desc(serviceProfiles.yearsOfExperience), desc(serviceProfiles.id)]
+        ? [trustLane, desc(serviceProfiles.yearsOfExperience), desc(serviceProfiles.id)]
         : sort === "newest"
-          ? [trustFirst, desc(serviceProfiles.publishedAt), desc(serviceProfiles.id)]
-          : [trustFirst, desc(serviceProfiles.publishedAt), desc(serviceProfiles.id)];
+          ? [trustLane, desc(serviceProfiles.publishedAt), desc(serviceProfiles.id)]
+          : [trustLane, desc(serviceDiscoveryScore()), desc(serviceProfiles.id)];
 
     const base = this.db.instance
       .select({

@@ -175,16 +175,16 @@ export class ServiceOfferingService {
         : undefined,
     );
 
-    // Silent ranking: featured/verified providers first; price sorts stay price-primary.
-    const trustFirst = desc(serviceProfiles.trustLevel);
+    // Hard lanes: paid/featured → verified → unverified; price sorts stay price-primary.
+    const trustLane = desc(serviceProfiles.trustLevel);
     const orderBy =
       sort === "newest"
-        ? [trustFirst, desc(serviceOfferings.publishedAt), desc(serviceOfferings.id)]
+        ? [trustLane, desc(serviceOfferings.publishedAt), desc(serviceOfferings.id)]
         : sort === "price_asc"
-          ? [asc(serviceOfferings.priceRate), trustFirst, desc(serviceOfferings.id)]
+          ? [asc(serviceOfferings.priceRate), trustLane, desc(serviceOfferings.id)]
           : sort === "price_desc"
-            ? [desc(serviceOfferings.priceRate), trustFirst, desc(serviceOfferings.id)]
-            : [trustFirst, desc(serviceOfferings.publishedAt), desc(serviceOfferings.id)];
+            ? [desc(serviceOfferings.priceRate), trustLane, desc(serviceOfferings.id)]
+            : [trustLane, desc(serviceOfferings.publishedAt), desc(serviceOfferings.id)];
 
     const base = this.db.instance
       .select({

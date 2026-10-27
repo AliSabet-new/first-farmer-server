@@ -78,28 +78,35 @@ export function createOwnerListingRoutes(kind: GoodsBusinessKind) {
   assertGoodsBusinessKind(kind);
   const router = Router();
   const controller = listingController(kind);
-  const createSchema =
-    kind === "INPUTS"
-      ? CreateInputsListingSchema
-      : kind === "EQUIPMENT"
-        ? CreateEquipmentListingSchema
-        : CreateProductListingSchema;
-  const updateSchema =
-    kind === "INPUTS"
-      ? UpdateInputsListingSchema
-      : kind === "EQUIPMENT"
-        ? UpdateEquipmentListingSchema
-        : UpdateProductListingSchema;
   router.use(authMiddlewareInstance.authenticate);
   router.get("/", validate({ query: SupplierListingMineQuerySchema }), controller.listMine);
-  router.post("/", supplierListingMediaUpload, validate({ body: createSchema }), controller.create);
+  // Concrete schemas per kind — a ternary union is not assignable to validate({ body }).
+  if (kind === "INPUTS") {
+    router.post("/", supplierListingMediaUpload, validate({ body: CreateInputsListingSchema }), controller.create);
+    router.patch(
+      "/:id",
+      supplierListingMediaUpload,
+      validate({ params: SupplierListingIdParamSchema, body: UpdateInputsListingSchema }),
+      controller.update,
+    );
+  } else if (kind === "EQUIPMENT") {
+    router.post("/", supplierListingMediaUpload, validate({ body: CreateEquipmentListingSchema }), controller.create);
+    router.patch(
+      "/:id",
+      supplierListingMediaUpload,
+      validate({ params: SupplierListingIdParamSchema, body: UpdateEquipmentListingSchema }),
+      controller.update,
+    );
+  } else {
+    router.post("/", supplierListingMediaUpload, validate({ body: CreateProductListingSchema }), controller.create);
+    router.patch(
+      "/:id",
+      supplierListingMediaUpload,
+      validate({ params: SupplierListingIdParamSchema, body: UpdateProductListingSchema }),
+      controller.update,
+    );
+  }
   router.get("/:id", validate({ params: SupplierListingIdParamSchema }), controller.getMine);
-  router.patch(
-    "/:id",
-    supplierListingMediaUpload,
-    validate({ params: SupplierListingIdParamSchema, body: updateSchema }),
-    controller.update,
-  );
   router.delete("/:id", validate({ params: SupplierListingIdParamSchema }), controller.remove);
   return router;
 }
@@ -222,36 +229,53 @@ export function createAdminSupplyRoutes(kind: GoodsBusinessKind) {
   const router = Router();
   const controller = supplyController(kind);
   const listings = listingController(kind);
-  const adminCreateSchema =
-    kind === "INPUTS"
-      ? AdminCreateInputsListingSchema
-      : kind === "EQUIPMENT"
-        ? AdminCreateEquipmentListingSchema
-        : AdminCreateProductListingSchema;
   router.get(
     "/listings",
     validate({ query: AdminSupplierListingListQuerySchema }),
     listings.adminList,
   );
   router.get("/listings/:id", validate({ params: SupplierListingIdParamSchema }), listings.adminGet);
-  router.post(
-    "/listings",
-    supplierListingMediaUpload,
-    validate({ body: adminCreateSchema }),
-    listings.adminCreate,
-  );
-  const adminUpdateSchema =
-    kind === "INPUTS"
-      ? UpdateInputsListingSchema
-      : kind === "EQUIPMENT"
-        ? UpdateEquipmentListingSchema
-        : UpdateProductListingSchema;
-  router.patch(
-    "/listings/:id",
-    supplierListingMediaUpload,
-    validate({ params: SupplierListingIdParamSchema, body: adminUpdateSchema }),
-    listings.adminUpdate,
-  );
+  // Concrete schemas per kind — avoid ZodObject union on validate({ body }).
+  if (kind === "INPUTS") {
+    router.post(
+      "/listings",
+      supplierListingMediaUpload,
+      validate({ body: AdminCreateInputsListingSchema }),
+      listings.adminCreate,
+    );
+    router.patch(
+      "/listings/:id",
+      supplierListingMediaUpload,
+      validate({ params: SupplierListingIdParamSchema, body: UpdateInputsListingSchema }),
+      listings.adminUpdate,
+    );
+  } else if (kind === "EQUIPMENT") {
+    router.post(
+      "/listings",
+      supplierListingMediaUpload,
+      validate({ body: AdminCreateEquipmentListingSchema }),
+      listings.adminCreate,
+    );
+    router.patch(
+      "/listings/:id",
+      supplierListingMediaUpload,
+      validate({ params: SupplierListingIdParamSchema, body: UpdateEquipmentListingSchema }),
+      listings.adminUpdate,
+    );
+  } else {
+    router.post(
+      "/listings",
+      supplierListingMediaUpload,
+      validate({ body: AdminCreateProductListingSchema }),
+      listings.adminCreate,
+    );
+    router.patch(
+      "/listings/:id",
+      supplierListingMediaUpload,
+      validate({ params: SupplierListingIdParamSchema, body: UpdateProductListingSchema }),
+      listings.adminUpdate,
+    );
+  }
   router.patch(
     "/listings/:id/review",
     validate({ params: SupplierListingIdParamSchema, body: AdminSupplierListingReviewSchema }),

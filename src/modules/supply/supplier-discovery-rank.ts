@@ -6,12 +6,12 @@ import type { GoodsBusinessKind } from "@/config/schema/enums";
 import { supplierListingsTableName, supplyStack } from "./supply-kind.utils";
 
 /**
- * Organic supplier browse order (directory + home strip).
+ * Organic supplier browse activity score (directory + home strip).
  *
- * One blended score — no hard INQUIRY / BUY_LINK lanes that bury online stores.
- * Trust, a strong new-store spotlight, recent catalog work, and a Tehran-day /
- * time-slot shuffle keep the feed feeling alive while staying stable within
- * each ~4 hour slot.
+ * Trust / paid ranking is applied as a **hard lane** in ORDER BY
+ * (`trust_level DESC` → featured/paid, then verified, then unverified).
+ * This score only ranks **within** a trust lane: debut spotlight, catalog
+ * activity, reviews, and a Tehran-day / time-slot shuffle.
  */
 const FRESH_DAYS = 14;
 
@@ -36,29 +36,19 @@ export function supplierDiscoveryScore(kind: GoodsBusinessKind) {
   const live = liveListing("listing");
 
   return sql<number>`(
-    /* Prestige — verified / featured should feel ahead of bare profiles. */
+    /* New-store spotlight so a fresh store isn't buried inside its trust lane. */
     CASE
-      WHEN ${businessProfiles.trustLevel} >= 3 THEN 52
-      WHEN ${businessProfiles.trustLevel} >= 2 THEN 36
+      WHEN ${businessProfiles.publishedAt} IS NULL THEN 0
+      WHEN ${businessProfiles.publishedAt} >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 3 DAY) THEN 72
+      WHEN ${businessProfiles.publishedAt} >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY) THEN 50
+      WHEN ${businessProfiles.publishedAt} >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 14 DAY) THEN 28
       ELSE 0
     END
-
-    /* New-store spotlight (stronger when verified) so a fresh store isn't buried. */
-    + CASE
-        WHEN ${businessProfiles.publishedAt} IS NULL THEN 0
-        WHEN ${businessProfiles.publishedAt} >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 3 DAY)
-          THEN CASE WHEN ${businessProfiles.trustLevel} >= 2 THEN 72 ELSE 42 END
-        WHEN ${businessProfiles.publishedAt} >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY)
-          THEN CASE WHEN ${businessProfiles.trustLevel} >= 2 THEN 50 ELSE 30 END
-        WHEN ${businessProfiles.publishedAt} >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 14 DAY)
-          THEN CASE WHEN ${businessProfiles.trustLevel} >= 2 THEN 28 ELSE 16 END
-        ELSE 0
-      END
 
     /* Soft preference for online (BUY_LINK) — never a hard lane. */
     + CASE WHEN ${businessProfiles.listingMode} = 'BUY_LINK' THEN 10 ELSE 0 END
 
-    /* Live catalog presence — empty stalls shouldn't sit on pure prestige alone forever. */
+    /* Live catalog presence — empty stalls shouldn't sit on prestige alone forever. */
     + LEAST(12, 4 * (
       SELECT COUNT(*) FROM ${sql.raw(listings)} AS listing
       WHERE listing.business_id = ${businessId}

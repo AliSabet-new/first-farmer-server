@@ -572,21 +572,19 @@ export class BusinessService {
       needle ? like(child.name, `%${needle}%`) : undefined,
     );
 
-    // Default browse is one blended discovery score (trust + debut spotlight +
-    // activity + soft BUY_LINK + daily/slot shuffle). No hard INQUIRY-first lane —
-    // that buried verified online stores under every inquiry stall.
-    // Explicit sorts stay exact; trust is only a soft tie-break there.
-    const trustTie = desc(businessProfiles.trustLevel);
+    // Hard lanes: paid/featured (3) → verified (2) → unverified (1), then
+    // activity algorithm (or explicit sort) inside each lane.
+    const trustLane = desc(businessProfiles.trustLevel);
     const orderBy =
       sort === "rating"
-        ? [trustTie, desc(businessProfiles.trustScore), desc(businessProfiles.id)]
+        ? [trustLane, desc(businessProfiles.trustScore), desc(businessProfiles.id)]
         : sort === "products"
-          ? [trustTie, desc(listingCountExpr), desc(businessProfiles.id)]
+          ? [trustLane, desc(listingCountExpr), desc(businessProfiles.id)]
           : sort === "experience"
-            ? [trustTie, desc(child.yearsOfExperience), desc(businessProfiles.id)]
+            ? [trustLane, desc(child.yearsOfExperience), desc(businessProfiles.id)]
             : sort === "newest"
-              ? [desc(businessProfiles.publishedAt), trustTie, desc(businessProfiles.id)]
-              : [desc(supplierDiscoveryScore(goodsKind)), trustTie, desc(businessProfiles.id)];
+              ? [trustLane, desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
+              : [trustLane, desc(supplierDiscoveryScore(goodsKind)), desc(businessProfiles.id)];
 
     const base = this.db.instance
       .select({

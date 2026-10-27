@@ -414,7 +414,11 @@ export class LandingService {
           hasListing,
         ),
       )
-      .orderBy(desc(supplierDiscoveryScore(kind)), desc(businessProfiles.id))
+      .orderBy(
+        desc(businessProfiles.trustLevel),
+        desc(supplierDiscoveryScore(kind)),
+        desc(businessProfiles.id),
+      )
       .limit(NEWEST_SUPPLIERS_PER_KIND);
 
     if (stalls.length === 0) return [];
