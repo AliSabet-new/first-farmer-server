@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
 import { marketHubs, marketHubTrackedItems, marketPriceSnapshots, priceCommodities, priceCommodityVariants } from "@/config";
-import { DBService, dbServiceInstance } from "@/core";
+import { AppError, DBService, dbServiceInstance } from "@/core";
 
 import {
   DEFAULT_LANDING_HUB_LIMIT,
@@ -9,7 +9,10 @@ import {
   MARKET_HUB_DETAIL_SELECT,
   MARKET_HUB_SELECT,
 } from "@modules/market-price/market-price.constants";
-import type { MarketPriceLandingQuerySchemaType } from "@modules/market-price/market-price.dto";
+import type {
+  MarketPriceLandingQuerySchemaType,
+  MarketPriceTrackedItemHistoryQuerySchemaType,
+} from "@modules/market-price/market-price.dto";
 import {
   type LandingMarketPricesSettings,
   LandingMarketPricesSettingsSchema,
@@ -441,6 +444,174 @@ export class MarketPriceService {
       categories,
       items,
     };
+  }
+
+  /**
+   * Public tracked-item history (safe fields only).
+   * One point per calendar day; newest first. Does not expose admin notes/source.
+   */
+  async getTrackedItemPublicHistory(
+    trackedItemId: number,
+    query: MarketPriceTrackedItemHistoryQuerySchemaType,
+  ) {
+    const [item] = await this.db.instance
+      .select({
+        id: marketHubTrackedItems.id,
+        hubId: marketHubTrackedItems.hubId,
+        commodityId: marketHubTrackedItems.commodityId,
+        variantId: marketHubTrackedItems.variantId,
+        isActive: marketHubTrackedItems.isActive,
+        commodityName: priceCommodities.name,
+        commodityUnit: priceCommodities.unit,
+        commodityIcon: priceCommodities.icon,
+        hubName: marketHubs.name,
+        variantName: priceCommodityVariants.name,
+      })
+      .from(marketHubTrackedItems)
+      .innerJoin(priceCommodities, eq(priceCommodities.id, marketHubTrackedItems.commodityId))
+      .innerJoin(marketHubs, eq(marketHubs.id, marketHubTrackedItems.hubId))
+      .leftJoin(priceCommodityVariants, eq(priceCommodityVariants.id, marketHubTrackedItems.variantId))
+      .where(
+        and(
+          eq(marketHubTrackedItems.id, trackedItemId),
+          eq(marketHubTrackedItems.isActive, true),
+          eq(priceCommodities.isActive, true),
+          isNull(priceCommodities.deletedAt),
+          eq(marketHubs.isActive, true),
+          isNull(marketHubs.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!item) {
+      throw new AppError("آیتم قیمت بازار یافت نشد.", 404);
+    }
+
+    const today = normalizeDate(new Date());
+    const toDay = query.to && query.to <= today ? query.to : today;
+    const defaultFrom = (() => {
+      const d = new Date(`${toDay}T00:00:00.000Z`);
+      d.setUTCDate(d.getUTCDate() - (query.days - 1));
+      return normalizeDate(d);
+    })();
+    const fromDay = query.from && query.from <= toDay ? query.from : defaultFrom;
+
+    const rows = await this.db.instance
+      .select({
+        minPrice: marketPriceSnapshots.minPrice,
+        maxPrice: marketPriceSnapshots.maxPrice,
+        referencePrice: marketPriceSnapshots.referencePrice,
+        changePercent: marketPriceSnapshots.changePercent,
+        effectiveDate: marketPriceSnapshots.effectiveDate,
+      })
+      .from(marketPriceSnapshots)
+      .where(
+        and(
+          eq(marketPriceSnapshots.hubId, item.hubId),
+          eq(marketPriceSnapshots.commodityId, item.commodityId),
+          item.variantId != null
+            ? eq(marketPriceSnapshots.variantId, item.variantId)
+            : isNull(marketPriceSnapshots.variantId),
+          gte(marketPriceSnapshots.effectiveDate, sql`${fromDay}`),
+          lte(marketPriceSnapshots.effectiveDate, sql`${toDay}`),
+        ),
+      )
+      .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id));
+
+    const seenDates = new Set<string>();
+    const points: Array<{
+      observedAt: string;
+      minPrice: number | null;
+      maxPrice: number | null;
+      referencePrice: number | null;
+      price: number | null;
+      changePercent: number | null;
+      unit: string;
+    }> = [];
+
+    for (const row of rows) {
+      const day = normalizeDate(row.effectiveDate);
+      if (seenDates.has(day)) continue;
+      seenDates.add(day);
+      const maxPrice = toPositivePrice(row.maxPrice);
+      const referencePrice = toPositivePrice(row.referencePrice);
+      const minPrice = toPositivePrice(row.minPrice);
+      const price = maxPrice ?? referencePrice;
+      points.push({
+        observedAt: day,
+        minPrice,
+        maxPrice,
+        referencePrice,
+        price,
+        changePercent: resolveStoredChangePercent(row.changePercent),
+        unit: item.commodityUnit,
+      });
+    }
+
+    return {
+      scope: {
+        trackedItemId: item.id,
+        hubId: item.hubId,
+        hubName: item.hubName,
+        commodityId: item.commodityId,
+        commodityName: item.commodityName,
+        commodityIcon: item.commodityIcon,
+        unit: item.commodityUnit,
+        variantId: item.variantId,
+        variantName: item.variantName,
+      },
+      range: { from: fromDay, to: toDay },
+      points,
+      meta: {
+        pointCount: points.length,
+        hasGaps: points.length > 0 && points.length < query.days,
+      },
+    };
+  }
+
+  /** Search active tracked commodities across hubs (for compare search). */
+  async searchTrackedCommodities(needle: string, limit = 12) {
+    const q = needle.trim();
+    if (!q) return [];
+
+    const rows = await this.db.instance
+      .select({
+        trackedItemId: marketHubTrackedItems.id,
+        hubId: marketHubTrackedItems.hubId,
+        hubName: marketHubs.name,
+        commodityId: priceCommodities.id,
+        commodityName: priceCommodities.name,
+        commodityIcon: priceCommodities.icon,
+        unit: priceCommodities.unit,
+        variantId: marketHubTrackedItems.variantId,
+        variantName: priceCommodityVariants.name,
+      })
+      .from(marketHubTrackedItems)
+      .innerJoin(priceCommodities, eq(priceCommodities.id, marketHubTrackedItems.commodityId))
+      .innerJoin(marketHubs, eq(marketHubs.id, marketHubTrackedItems.hubId))
+      .leftJoin(priceCommodityVariants, eq(priceCommodityVariants.id, marketHubTrackedItems.variantId))
+      .where(
+        and(
+          publicTrackedItemFilters(),
+          eq(marketHubs.isActive, true),
+          isNull(marketHubs.deletedAt),
+          sql`LOWER(${priceCommodities.name}) LIKE ${`%${q.toLowerCase()}%`}`,
+        ),
+      )
+      .orderBy(asc(priceCommodities.name), asc(marketHubs.sortOrder))
+      .limit(limit * 3);
+
+    // Deduplicate by commodityId+variantId (keep first hub).
+    const seen = new Set<string>();
+    const out: typeof rows = [];
+    for (const row of rows) {
+      const key = `${row.commodityId}:${row.variantId ?? 0}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(row);
+      if (out.length >= limit) break;
+    }
+    return out;
   }
 }
 

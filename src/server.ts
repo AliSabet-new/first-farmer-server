@@ -12,6 +12,7 @@ import { conversationServiceInstance } from "@modules/conversation";
 import { startOwnerProductProcessStatusCron } from "@modules/owner-product/owner-product-process-status.cron";
 import { startSupplyExpiryCron } from "@modules/supply/supply-expiry.cron";
 import { startServiceExpiryCron } from "@modules/service-providers/service-expiry.cron";
+import { startCompareAlertsCron } from "@modules/compare/compare-alerts.cron";
 
 // Create HTTP server
 const httpServer = createServer(app);

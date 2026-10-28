@@ -4,6 +4,7 @@ import { marketPriceServiceInstance, MarketPriceService } from "@modules/market-
 import type {
   MarketPriceHubItemsQuerySchemaType,
   MarketPriceLandingQuerySchemaType,
+  MarketPriceTrackedItemHistoryQuerySchemaType,
 } from "@modules/market-price/market-price.dto";
 
 export class MarketPriceController {
@@ -29,6 +30,19 @@ export class MarketPriceController {
       throw new AppError("میدان قیمت یافت نشد.", 404);
     }
 
+    res.json(ApiResponse.success(data));
+  });
+
+  getTrackedItemHistory = catchAsync(async (req, res) => {
+    const { id } = req.validatedParams as { id: number };
+    const query = req.validatedQuery as MarketPriceTrackedItemHistoryQuerySchemaType;
+    const data = await this.service.getTrackedItemPublicHistory(id, query);
+    res.json(ApiResponse.success(data));
+  });
+
+  searchCommodities = catchAsync(async (req, res) => {
+    const q = String((req.validatedQuery as { q?: string })?.q ?? "").trim();
+    const data = await this.service.searchTrackedCommodities(q);
     res.json(ApiResponse.success(data));
   });
 }

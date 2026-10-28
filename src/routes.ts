@@ -27,6 +27,7 @@ import { landingRoutes } from "@modules/landing";
 import { searchRoutes } from "@modules/search";
 import { landingControllerInstance } from "@modules/landing/landing.controller";
 import { marketPriceRoutes } from "@modules/market-price";
+import { compareRoutes } from "@modules/compare";
 import { listingPromotionRoutes } from "@modules/listing-promotion";
 import { promotionStyleBadgeRoutes } from "@modules/promotion-style-badge";
 import { walletRoutes } from "@modules/wallet";
@@ -123,6 +124,9 @@ rootRouter.get("/stats/approved-counts", landingControllerInstance.getCounts);
 
 // ─── Official market prices ───────────────────────────────────────────────────
 rootRouter.use("/market-prices", marketPriceRoutes);
+
+// ─── Market Pulse (compare hubs + live offers + watchlist) ───────────────────
+rootRouter.use("/compare", compareRoutes);
 
 // ─── Conversations (DM + listing chats) ──────────────────────────────────────
 rootRouter.use("/conversations", conversationRoutes);

@@ -1316,6 +1316,36 @@ export const marketPriceSnapshots = mysqlTable(
   ],
 );
 
+/** Authenticated Market Pulse watchlist (price alerts opt-in). */
+export const marketPulseWatchlist = mysqlTable(
+  "market_pulse_watchlist",
+  {
+    id: bigPk(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    trackedItemId: int("tracked_item_id", { unsigned: true })
+      .notNull()
+      .references(() => marketHubTrackedItems.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    commodityId: int("commodity_id", { unsigned: true })
+      .notNull()
+      .references(() => priceCommodities.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    name: varchar("name", { length: 160 }).notNull(),
+    unit: varchar("unit", { length: 40 }),
+    notifyEnabled: boolean("notify_enabled").notNull().default(true),
+    /** Last notified snapshot effective_date (YYYY-MM-DD) for rate-limiting. */
+    lastNotifiedDate: date("last_notified_date"),
+    baselinePrice: decimal("baseline_price", { precision: 15, scale: 2 }),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [
+    uniqueIndex("uk_market_pulse_watchlist_user_item").on(t.userId, t.trackedItemId),
+    index("ix_market_pulse_watchlist_user").on(t.userId, t.createdAt),
+    index("ix_market_pulse_watchlist_notify").on(t.notifyEnabled, t.trackedItemId),
+  ],
+);
+
 /* ops + analytics */
 export const notifications = mysqlTable(
   "notifications",

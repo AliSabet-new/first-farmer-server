@@ -287,9 +287,9 @@ export class BusinessService {
         cityId = null;
         provinceId = null;
       } else {
-        const city = await this.requireCity(data.cityId);
-        cityId = city.cityId;
-        provinceId = city.provinceId;
+      const city = await this.requireCity(data.cityId);
+      cityId = city.cityId;
+      provinceId = city.provinceId;
       }
     }
 
@@ -988,7 +988,7 @@ export class BusinessService {
           row.application.cityId != null ? labels.get(row.application.cityId) : undefined;
         return {
           ...serialized,
-          ownerPhone: row.ownerPhone,
+        ownerPhone: row.ownerPhone,
           cityName: location?.cityName ?? null,
           provinceName: location?.provinceName ?? null,
           locationLabel: location?.label ?? null,
@@ -1512,7 +1512,7 @@ export class BusinessService {
             })
             .from(users)
             .where(eq(users.id, row.ownerUserId))
-            .limit(1)
+      .limit(1)
         )[0];
 
     const [claim] = row.ownerUserId == null
