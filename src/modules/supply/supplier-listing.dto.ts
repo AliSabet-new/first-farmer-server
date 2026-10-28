@@ -68,7 +68,22 @@ const listingCommerceFields = {
   buyUrl: optionalText(512),
 };
 
-export const CreateProductListingSchema = z.object({
+const requireMinOrderUnlessBuyLink = (
+  data: { buyUrl?: string | null; minOrderQty?: number | null },
+  ctx: z.RefinementCtx,
+) => {
+  const buyUrl = data.buyUrl?.trim() ?? "";
+  if (buyUrl) return;
+  if (data.minOrderQty == null || !Number.isFinite(data.minOrderQty) || data.minOrderQty <= 0) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["minOrderQty"],
+      message: "حداقل سفارش الزامی است",
+    });
+  }
+};
+
+const ProductListingObjectSchema = z.object({
   ...listingCommerceFields,
   unit: z.enum(PRICE_UNITS).default("TON"),
   variety: optionalText(120),
@@ -79,9 +94,13 @@ export const CreateProductListingSchema = z.object({
   packagingNotes: optionalText(2000),
   videoPublicId: z.string().trim().uuid().optional(),
 });
+
+export const CreateProductListingSchema = ProductListingObjectSchema.superRefine(
+  requireMinOrderUnlessBuyLink,
+);
 export type CreateProductListingSchemaType = z.infer<typeof CreateProductListingSchema>;
 
-export const CreateInputsListingSchema = z.object({
+const InputsListingObjectSchema = z.object({
   ...listingCommerceFields,
   unit: z.enum(PRICE_UNITS).default("KG"),
   activityCategory: z.enum(INPUTS_ACTIVITY_CATEGORIES),
@@ -93,6 +112,10 @@ export const CreateInputsListingSchema = z.object({
   specs: jsonRecord,
   videoPublicId: z.string().trim().uuid().optional(),
 });
+
+export const CreateInputsListingSchema = InputsListingObjectSchema.superRefine(
+  requireMinOrderUnlessBuyLink,
+);
 export type CreateInputsListingSchemaType = z.infer<typeof CreateInputsListingSchema>;
 
 export const CreateEquipmentListingSchema = z.object({
@@ -120,10 +143,14 @@ const adminBusinessIdField = {
 };
 
 /** Admin create: same listing fields as the supplier manager, plus target business. */
-export const AdminCreateProductListingSchema = CreateProductListingSchema.extend(adminBusinessIdField);
+export const AdminCreateProductListingSchema = ProductListingObjectSchema.extend(
+  adminBusinessIdField,
+).superRefine(requireMinOrderUnlessBuyLink);
 export type AdminCreateProductListingSchemaType = z.infer<typeof AdminCreateProductListingSchema>;
 
-export const AdminCreateInputsListingSchema = CreateInputsListingSchema.extend(adminBusinessIdField);
+export const AdminCreateInputsListingSchema = InputsListingObjectSchema.extend(
+  adminBusinessIdField,
+).superRefine(requireMinOrderUnlessBuyLink);
 export type AdminCreateInputsListingSchemaType = z.infer<typeof AdminCreateInputsListingSchema>;
 
 export const AdminCreateEquipmentListingSchema = CreateEquipmentListingSchema.extend(adminBusinessIdField);
@@ -134,7 +161,7 @@ export type AdminCreateSupplierListingSchemaType =
   | AdminCreateInputsListingSchemaType
   | AdminCreateEquipmentListingSchemaType;
 
-export const UpdateProductListingSchema = CreateProductListingSchema.partial().extend({
+export const UpdateProductListingSchema = ProductListingObjectSchema.partial().extend({
   keptMediaIds: keptMediaIdsField,
   status: z.enum(STATUSES).optional(),
   clearVideo: z.preprocess(
@@ -144,7 +171,7 @@ export const UpdateProductListingSchema = CreateProductListingSchema.partial().e
 });
 export type UpdateProductListingSchemaType = z.infer<typeof UpdateProductListingSchema>;
 
-export const UpdateInputsListingSchema = CreateInputsListingSchema.partial().extend({
+export const UpdateInputsListingSchema = InputsListingObjectSchema.partial().extend({
   keptMediaIds: keptMediaIdsField,
   status: z.enum(STATUSES).optional(),
   clearVideo: z.preprocess(
