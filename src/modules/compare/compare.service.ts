@@ -16,12 +16,15 @@ import {
   buildCompareInsights,
   buildMarketplaceInsights,
   classifyFreshness,
+  classifyMarketplaceIntent,
   computeHubAvgPrice,
   isInBandOffer,
   isPricedOffer,
   meanPositive,
+  MIN_PRICED_FOR_AVG,
   type CompareHubPrice,
   type CompareOfferSummary,
+  type MarketplacePrimaryGroup,
 } from "@modules/compare/compare.insights";
 import type {
   CompareHomeQuerySchemaType,
@@ -524,42 +527,143 @@ export class CompareService {
       ),
     );
     const specialSales = (productSpecials as Array<Record<string, unknown>>)
-      .slice(0, 4)
+      .slice(0, 8)
       .map((row) => ({ ...mapProductOffer(row), isSpecialSale: true }));
 
+    const intent = classifyMarketplaceIntent(q);
     const priced = [...productOffers, ...adOffers].filter(isPricedOffer);
-    const avgPrice = meanPositive(priced.map((o) => o.price!));
+    const avgReliable = priced.length >= MIN_PRICED_FOR_AVG;
+    const avgPrice = avgReliable ? meanPositive(priced.map((o) => o.price!)) : null;
+
+    const groups = {
+      products: productOffers,
+      ads: adOffers,
+      inputsSuppliers: inputOffers,
+      equipmentSuppliers: equipmentOffers,
+      productSuppliers: productSupplierOffers,
+    };
+
+    let primaryGroup: MarketplacePrimaryGroup;
+    let primaryCta: { label: string; href: string };
+    if (intent === "inputs") {
+      primaryGroup = "inputsSuppliers";
+      primaryCta = { label: "همه تأمین‌کننده‌های نهاده", href: "/inputs-suppliers" };
+    } else if (intent === "equipment") {
+      primaryGroup = "equipmentSuppliers";
+      primaryCta = { label: "همه تأمین‌کننده‌های تجهیزات", href: "/equipment-suppliers" };
+    } else {
+      const generalOrder: MarketplacePrimaryGroup[] = [
+        "products",
+        "ads",
+        "productSuppliers",
+        "inputsSuppliers",
+        "equipmentSuppliers",
+      ];
+      primaryGroup =
+        generalOrder.find((key) => groups[key].length > 0) ?? "products";
+      primaryCta =
+        primaryGroup === "ads"
+          ? { label: "همه آگهی‌ها", href: "/ads" }
+          : primaryGroup === "productSuppliers"
+            ? { label: "همه تأمین‌کننده‌های محصول", href: "/product-suppliers" }
+            : primaryGroup === "inputsSuppliers"
+              ? { label: "همه تأمین‌کننده‌های نهاده", href: "/inputs-suppliers" }
+              : primaryGroup === "equipmentSuppliers"
+                ? { label: "همه تأمین‌کننده‌های تجهیزات", href: "/equipment-suppliers" }
+                : { label: "همه محصولات", href: "/products" };
+    }
+
+    // If intent primary is empty, fall back to first non-empty group.
+    if (groups[primaryGroup].length === 0) {
+      const fallbackOrder: MarketplacePrimaryGroup[] = [
+        "products",
+        "ads",
+        "inputsSuppliers",
+        "equipmentSuppliers",
+        "productSuppliers",
+      ];
+      const hit = fallbackOrder.find((key) => groups[key].length > 0);
+      if (hit) primaryGroup = hit;
+    }
+
+    const primarySuppliers =
+      primaryGroup === "inputsSuppliers"
+        ? inputOffers
+        : primaryGroup === "equipmentSuppliers"
+          ? equipmentOffers
+          : primaryGroup === "productSuppliers"
+            ? productSupplierOffers
+            : intent === "inputs"
+              ? inputOffers
+              : intent === "equipment"
+                ? equipmentOffers
+                : [...inputOffers, ...equipmentOffers, ...productSupplierOffers];
 
     const { recommendations, warnings } = buildMarketplaceInsights({
       query: q,
       products: productOffers,
       ads: adOffers,
-      suppliers: [...inputOffers, ...equipmentOffers, ...productSupplierOffers],
+      primarySuppliers,
+      allSuppliers: [...inputOffers, ...equipmentOffers, ...productSupplierOffers],
       specialSales,
+      avgReliable,
+      avgPrice,
     });
+
+    const totalHits =
+      productOffers.length +
+      adOffers.length +
+      inputOffers.length +
+      equipmentOffers.length +
+      productSupplierOffers.length;
+
+    let subtitle: string;
+    if (totalHits === 0) {
+      subtitle = "هنوز نتیجهٔ زنده‌ای پیدا نشد؛ از مسیرهای پایین بازار را ادامه بده.";
+    } else if (!avgReliable && totalHits <= 2) {
+      subtitle =
+        totalHits === 1
+          ? "یک نتیجهٔ مرتبط پیدا شد — جزئیات را در پیشنهادها و لیست ببین."
+          : "نتایج محدودی پیدا شد — برای تصمیم، همان موارد را بررسی کن.";
+    } else if (intent === "inputs") {
+      subtitle = "پیشنهاد خرید نهاده از تأمین‌کننده‌ها و عرضه‌های زنده بازار.";
+    } else if (intent === "equipment") {
+      subtitle = "پیشنهاد خرید تجهیزات از تأمین‌کننده‌ها و عرضه‌های زنده بازار.";
+    } else if (avgReliable) {
+      subtitle = "پیشنهاد بر اساس قیمت‌های اعلام‌شده در بازار زنده.";
+    } else {
+      subtitle = "چند نتیجه پیدا شد؛ قیمت میانگین وقتی داده کافی باشد نشان داده می‌شود.";
+    }
 
     return {
       query: q,
       mode: "marketplace" as const,
-      headline: `«${q}» — بدون مرجع میدان`,
+      intent,
+      headline: `راهنمای بازار «${q}»`,
+      badge: "خرید از بازار",
+      subtitle,
+      primaryGroup,
+      primaryCta,
       summary: {
         avgPrice,
+        avgReliable,
         pricedCount: priced.length,
         productCount: productOffers.length,
         adCount: adOffers.length,
         inputsCount: inputOffers.length,
         equipmentCount: equipmentOffers.length,
         productSupplierCount: productSupplierOffers.length,
+        sparseHint: !avgReliable
+          ? priced.length === 0
+            ? "برای این جستجو قیمت عمومی کمی هست؛ بیشتر موارد با استعلام نهایی می‌شوند."
+            : priced.length === 1
+              ? "فقط یک قیمت عمومی پیدا شد؛ هنوز برای میانگین کافی نیست."
+              : "قیمت‌های عمومی هنوز کم‌اند؛ میانگین وقتی داده بیشتر شود فعال می‌شود."
+          : null,
       },
       recommendations,
       warnings,
-      groups: {
-        products: productOffers,
-        ads: adOffers,
-        inputsSuppliers: inputOffers,
-        equipmentSuppliers: equipmentOffers,
-        productSuppliers: productSupplierOffers,
-      },
+      groups,
       meta: {
         generatedAt: new Date().toISOString(),
         partialErrors,

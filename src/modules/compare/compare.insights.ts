@@ -282,16 +282,81 @@ function dedupeRecommendations(rows: CompareRecommendation[]): CompareRecommenda
   return out;
 }
 
+export const MIN_PRICED_FOR_AVG = 3;
+
+export type MarketplaceIntent = "inputs" | "equipment" | "general";
+
+export type MarketplacePrimaryGroup =
+  | "inputsSuppliers"
+  | "equipmentSuppliers"
+  | "products"
+  | "ads"
+  | "productSuppliers";
+
+const INPUTS_KEYWORDS = [
+  "بذر",
+  "کود",
+  "سم",
+  "نهاده",
+  "قارچ",
+  "علف",
+  "آفت",
+  "ریشه",
+  "نشاء",
+  "نشا",
+  "هیومیک",
+  "فسفر",
+  "ازت",
+  "پتاسیم",
+  "بذری",
+  "سموم",
+  "کودی",
+];
+
+const EQUIPMENT_KEYWORDS = [
+  "تجهیزات",
+  "آبیاری",
+  "قطره",
+  "تراکتور",
+  "پهپاد",
+  "سمپاش",
+  "کمباین",
+  "پمپ",
+  "شیلنگ",
+  "لوله",
+  "دریپر",
+  "فیلتر",
+  "موتور",
+  "ادوات",
+  "ماشین",
+];
+
+function normalizeNeedle(value: string) {
+  return value.trim().toLowerCase().replace(/\s+/g, "");
+}
+
+export function classifyMarketplaceIntent(q: string): MarketplaceIntent {
+  const needle = normalizeNeedle(q);
+  if (!needle) return "general";
+  if (INPUTS_KEYWORDS.some((k) => needle.includes(normalizeNeedle(k)))) return "inputs";
+  if (EQUIPMENT_KEYWORDS.some((k) => needle.includes(normalizeNeedle(k)))) return "equipment";
+  return "general";
+}
+
 export function buildMarketplaceInsights(input: {
   query: string;
   products: CompareOfferSummary[];
   ads: CompareOfferSummary[];
-  suppliers: CompareOfferSummary[];
+  primarySuppliers: CompareOfferSummary[];
+  allSuppliers: CompareOfferSummary[];
   specialSales: CompareOfferSummary[];
+  avgReliable: boolean;
+  avgPrice: number | null;
 }) {
   const recommendations: CompareRecommendation[] = [];
   const warnings: CompareWarning[] = [];
   const priced = [...input.products, ...input.ads].filter(isPricedOffer);
+  const qNorm = normalizeNeedle(input.query);
 
   if (priced.length > 0) {
     const lowest = [...priced].sort((a, b) => (a.price ?? 0) - (b.price ?? 0))[0]!;
@@ -299,7 +364,11 @@ export function buildMarketplaceInsights(input: {
       id: `mkt-low-${lowest.sourceType}-${lowest.id}`,
       type: "lowest_listed_offer",
       title: lowest.title,
-      reason: `کمترین قیمت بین ${priced.length.toLocaleString("fa-IR")} عرضهٔ دارای قیمت`,
+      reason: input.avgReliable
+        ? `کمترین قیمت بین ${priced.length.toLocaleString("fa-IR")} عرضهٔ دارای قیمت`
+        : priced.length === 1
+          ? "تنها عرضهٔ مرتبط با قیمت اعلام‌شده"
+          : `ارزان‌ترین بین ${priced.length.toLocaleString("fa-IR")} عرضهٔ دارای قیمت`,
       sourceType: lowest.sourceType,
       sourceId: String(lowest.id),
       href: lowest.href,
@@ -307,9 +376,40 @@ export function buildMarketplaceInsights(input: {
       unit: lowest.unit ?? undefined,
       cityId: lowest.cityId ?? undefined,
     });
+
+    if (input.avgReliable && input.avgPrice != null && input.avgPrice > 0) {
+      const closest = [...priced].sort(
+        (a, b) =>
+          Math.abs((a.price ?? 0) - input.avgPrice!) - Math.abs((b.price ?? 0) - input.avgPrice!),
+      )[0]!;
+      const sameAsLowest =
+        closest.id === lowest.id && closest.sourceType === lowest.sourceType;
+      if (sameAsLowest) {
+        const low = recommendations.find(
+          (r) => r.id === `mkt-low-${lowest.sourceType}-${lowest.id}`,
+        );
+        if (low) low.reason = "هم ارزان‌ترین و هم نزدیک به میانگین بازار زنده";
+      } else {
+        recommendations.push({
+          id: `mkt-avg-${closest.sourceType}-${closest.id}`,
+          type: "closest_to_avg",
+          title: closest.title,
+          reason: "نزدیک‌ترین قیمت به میانگین بازار زنده",
+          sourceType: closest.sourceType,
+          sourceId: String(closest.id),
+          href: closest.href,
+          price: closest.price ?? undefined,
+          unit: closest.unit ?? undefined,
+          cityId: closest.cityId ?? undefined,
+        });
+      }
+    }
   }
 
-  const verified = input.suppliers.find((o) => (o.trustLevel ?? 0) >= 2) ?? input.suppliers[0];
+  const supplierPool =
+    input.primarySuppliers.length > 0 ? input.primarySuppliers : input.allSuppliers;
+  const verified =
+    supplierPool.find((o) => (o.trustLevel ?? 0) >= 2) ?? supplierPool[0];
   if (verified) {
     recommendations.push({
       id: `mkt-verified-${verified.id}`,
@@ -326,7 +426,10 @@ export function buildMarketplaceInsights(input: {
     });
   }
 
-  const special = input.specialSales[0];
+  const special = input.specialSales.find((s) => {
+    if (!qNorm) return false;
+    return normalizeNeedle(s.title).includes(qNorm);
+  });
   if (special) {
     const alreadyPicked = recommendations.some(
       (r) =>
@@ -338,7 +441,7 @@ export function buildMarketplaceInsights(input: {
         id: `mkt-special-${special.id}`,
         type: "special_sale",
         title: special.title,
-        reason: "فروش ویژه مرتبط",
+        reason: "فروش ویژه مرتبط با جستجو",
         sourceType: "promotion",
         sourceId: String(special.id),
         href: special.href,
@@ -347,13 +450,7 @@ export function buildMarketplaceInsights(input: {
     }
   }
 
-  if (priced.length === 0) {
-    warnings.push({
-      id: "no-priced",
-      code: "quote_required",
-      message: "قیمت عمومی معتبری برای میانگین بازار پیدا نشد.",
-    });
-  }
+  // Sparse-price hints are rendered in the client summary strip — avoid duplicate harsh warnings.
 
   return { recommendations: dedupeRecommendations(recommendations), warnings };
 }
