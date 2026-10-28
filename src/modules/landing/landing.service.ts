@@ -182,6 +182,7 @@ type NewestSupplierCard = {
     imageUrl: string | null;
     priceLabel: string;
     qtyLabel: string | null;
+    capacityLabel: string | null;
   }>;
 };
 
@@ -213,6 +214,33 @@ function supplierQtyLabel(raw: string | null, unit: string | null) {
   const label = unit ? SUPPLIER_UNIT_LABEL[unit] : "";
   const amountLabel = `${new Intl.NumberFormat("fa-IR").format(amount)} ${label ?? ""}`.trim();
   return `حداقل سفارش: ${amountLabel}`;
+}
+
+function supplierCapacityLabel(
+  amount: string | null,
+  unit: string | null,
+  period: string | null,
+) {
+  const value = Number(amount);
+  if (!Number.isFinite(value) || value <= 0 || !unit) return null;
+  const unitLabel = SUPPLIER_UNIT_LABEL[unit] ?? SUPPLIER_UNIT_LABEL[String(unit).toUpperCase()];
+  if (!unitLabel) return null;
+  const normalizedPeriod = period ? String(period).toUpperCase() : null;
+  const periodFa =
+    normalizedPeriod === "DAY"
+      ? "روز"
+      : normalizedPeriod === "WEEK"
+        ? "هفته"
+        : normalizedPeriod === "MONTH"
+          ? "ماه"
+          : normalizedPeriod === "YEAR"
+            ? "سال"
+            : null;
+  const amountLabel = new Intl.NumberFormat("fa-IR").format(value);
+  const valueLabel = periodFa
+    ? `${amountLabel} ${unitLabel} در ${periodFa}`
+    : `${amountLabel} ${unitLabel}`;
+  return `ظرفیت تامین: ${valueLabel}`;
 }
 
 /** Shuffle candidates so the landing row feels mixed — not a fixed kind order. */
@@ -431,6 +459,9 @@ export class LandingService {
         basePrice: listings.basePrice,
         minOrderQty: listings.minOrderQty,
         minOrderUnit: listings.minOrderUnit,
+        capacityAmount: listings.capacityAmount,
+        capacityUnit: listings.capacityUnit,
+        capacityPeriod: listings.capacityPeriod,
         createdAt: listings.createdAt,
       })
       .from(listings)
@@ -522,6 +553,11 @@ export class LandingService {
           imageUrl: toPublicUrl(covers.get(item.id)),
           priceLabel: supplierPriceLabel(item.basePrice, stall.listingMode),
           qtyLabel: supplierQtyLabel(item.minOrderQty, item.minOrderUnit),
+          capacityLabel: supplierCapacityLabel(
+            item.capacityAmount,
+            item.capacityUnit,
+            item.capacityPeriod,
+          ),
         })),
       });
     }
