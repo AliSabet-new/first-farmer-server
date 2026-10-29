@@ -22,7 +22,7 @@ function resolveMigrationsDir() {
       "Migration journal not found.",
       `Looked for: ${join(fromScript, "meta", "_journal.json")}`,
       `Also tried: ${join(fromCwd, "meta", "_journal.json")}`,
-      "Deploy/pull the API repo so `src/config/meta/_journal.json` and `src/config/*.sql` are on the server, then re-run `bun run db:migrate`.",
+      "Deploy/pull the API repo so `src/config/meta/_journal.json` and `src/config/*.sql` are on the server, then re-run `bun db:migrate`.",
     ].join("\n"),
   );
 }
@@ -284,8 +284,182 @@ async function main() {
     console.warn(`\nWarning: SQL files not in journal: ${orphans.join(", ")}`);
   }
 
+  // Always heal critical podcast columns — even if journal said "skip"
+  // (e.g. tag recorded without columns, or deploy pulled code before SQL).
+  await ensureBlogPodcastSchema(conn);
+
   console.log("\nMigrations complete.");
   await conn.end();
+}
+
+async function columnExists(conn: mysql.Connection, table: string, column: string) {
+  const [rows] = await conn.query(
+    `SELECT 1 AS ok FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
+     LIMIT 1`,
+    [table, column],
+  );
+  return (rows as unknown[]).length > 0;
+}
+
+async function tableExists(conn: mysql.Connection, table: string) {
+  const [rows] = await conn.query(
+    `SELECT 1 AS ok FROM information_schema.TABLES
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+     LIMIT 1`,
+    [table],
+  );
+  return (rows as unknown[]).length > 0;
+}
+
+async function indexExists(conn: mysql.Connection, table: string, indexName: string) {
+  const [rows] = await conn.query(
+    `SELECT 1 AS ok FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?
+     LIMIT 1`,
+    [table, indexName],
+  );
+  return (rows as unknown[]).length > 0;
+}
+
+async function foreignKeyExists(conn: mysql.Connection, constraintName: string) {
+  const [rows] = await conn.query(
+    `SELECT 1 AS ok FROM information_schema.TABLE_CONSTRAINTS
+     WHERE TABLE_SCHEMA = DATABASE() AND CONSTRAINT_NAME = ? AND CONSTRAINT_TYPE = 'FOREIGN KEY'
+     LIMIT 1`,
+    [constraintName],
+  );
+  return (rows as unknown[]).length > 0;
+}
+
+/** Idempotent heal for blog podcast schema required by current API selects. */
+async function ensureBlogPodcastSchema(conn: mysql.Connection) {
+  console.log("\nEnsuring blog podcast schema…");
+
+  const steps: Array<{ label: string; needed: () => Promise<boolean>; sql: string }> = [
+    {
+      label: "podcast_groups table",
+      needed: async () => !(await tableExists(conn, "podcast_groups")),
+      sql: `CREATE TABLE IF NOT EXISTS \`podcast_groups\` (
+  \`id\` int unsigned NOT NULL AUTO_INCREMENT,
+  \`title\` varchar(255) NOT NULL,
+  \`slug\` varchar(255) NOT NULL,
+  \`description\` text,
+  \`cover_image_path\` varchar(512),
+  \`sort_order\` int NOT NULL DEFAULT 0,
+  \`is_active\` boolean NOT NULL DEFAULT true,
+  \`created_at\` timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  \`updated_at\` timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  \`deleted_at\` timestamp(3) NULL,
+  PRIMARY KEY (\`id\`),
+  UNIQUE KEY \`uk_podcast_groups_slug\` (\`slug\`),
+  KEY \`ix_podcast_groups_active_sort\` (\`is_active\`, \`sort_order\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    },
+    {
+      label: "articles.audio_path",
+      needed: async () => !(await columnExists(conn, "articles", "audio_path")),
+      sql: "ALTER TABLE `articles` ADD COLUMN `audio_path` varchar(512) NULL",
+    },
+    {
+      label: "articles.video_public_id",
+      needed: async () => !(await columnExists(conn, "articles", "video_public_id")),
+      sql: "ALTER TABLE `articles` ADD COLUMN `video_public_id` varchar(64) NULL",
+    },
+    {
+      label: "articles.duration_seconds",
+      needed: async () => !(await columnExists(conn, "articles", "duration_seconds")),
+      sql: "ALTER TABLE `articles` ADD COLUMN `duration_seconds` int unsigned NULL",
+    },
+    {
+      label: "articles.episode_number",
+      needed: async () => !(await columnExists(conn, "articles", "episode_number")),
+      sql: "ALTER TABLE `articles` ADD COLUMN `episode_number` int unsigned NULL",
+    },
+    {
+      label: "articles.podcast_group_id",
+      needed: async () => !(await columnExists(conn, "articles", "podcast_group_id")),
+      sql: "ALTER TABLE `articles` ADD COLUMN `podcast_group_id` int unsigned NULL",
+    },
+    {
+      label: "articles.previous_episode_id",
+      needed: async () => !(await columnExists(conn, "articles", "previous_episode_id")),
+      sql: "ALTER TABLE `articles` ADD COLUMN `previous_episode_id` bigint unsigned NULL",
+    },
+    {
+      label: "articles.next_episode_id",
+      needed: async () => !(await columnExists(conn, "articles", "next_episode_id")),
+      sql: "ALTER TABLE `articles` ADD COLUMN `next_episode_id` bigint unsigned NULL",
+    },
+    {
+      label: "articles.host_name",
+      needed: async () => !(await columnExists(conn, "articles", "host_name")),
+      sql: "ALTER TABLE `articles` ADD COLUMN `host_name` varchar(255) NULL",
+    },
+    {
+      label: "articles.guest_name",
+      needed: async () => !(await columnExists(conn, "articles", "guest_name")),
+      sql: "ALTER TABLE `articles` ADD COLUMN `guest_name` varchar(255) NULL",
+    },
+    {
+      label: "articles.guest_title",
+      needed: async () => !(await columnExists(conn, "articles", "guest_title")),
+      sql: "ALTER TABLE `articles` ADD COLUMN `guest_title` varchar(512) NULL",
+    },
+    {
+      label: "ix_articles_podcast_group",
+      needed: async () =>
+        (await columnExists(conn, "articles", "podcast_group_id")) &&
+        !(await indexExists(conn, "articles", "ix_articles_podcast_group")),
+      sql: "CREATE INDEX `ix_articles_podcast_group` ON `articles` (`podcast_group_id`)",
+    },
+    {
+      label: "articles_podcast_group_id_fk",
+      needed: async () =>
+        (await tableExists(conn, "podcast_groups")) &&
+        (await columnExists(conn, "articles", "podcast_group_id")) &&
+        !(await foreignKeyExists(conn, "articles_podcast_group_id_podcast_groups_id_fk")),
+      sql: `ALTER TABLE \`articles\`
+  ADD CONSTRAINT \`articles_podcast_group_id_podcast_groups_id_fk\`
+  FOREIGN KEY (\`podcast_group_id\`) REFERENCES \`podcast_groups\` (\`id\`)
+  ON DELETE SET NULL ON UPDATE CASCADE`,
+    },
+  ];
+
+  let healed = 0;
+  for (const step of steps) {
+    if (!(await step.needed())) {
+      console.log(`ok     ${step.label}`);
+      continue;
+    }
+    try {
+      await conn.query(step.sql);
+      healed += 1;
+      console.log(`healed ${step.label}`);
+    } catch (error) {
+      if (isAlreadyAppliedError(error)) {
+        console.log(`ok     ${step.label} (race/exists)`);
+        continue;
+      }
+      if (isDiskFullError(error)) {
+        throw new Error(diskFullMessage(), { cause: error });
+      }
+      console.error(`FAILED ensuring ${step.label}`);
+      throw error;
+    }
+  }
+
+  if (!(await columnExists(conn, "articles", "audio_path"))) {
+    throw new Error(
+      "Blog podcast heal failed: articles.audio_path is still missing after ensureBlogPodcastSchema.",
+    );
+  }
+
+  console.log(
+    healed > 0
+      ? `Blog podcast schema healed (${healed} change(s)).`
+      : "Blog podcast schema already present.",
+  );
 }
 
 main().catch((error) => {
