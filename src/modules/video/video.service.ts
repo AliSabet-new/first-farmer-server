@@ -563,6 +563,26 @@ export class VideoService {
     return toPublicVideo(reconciled, tagMap.get(reconciled.id) ?? []);
   }
 
+  /**
+   * Podcast / article media: any ready library video by publicId (no channel filter).
+   * Falls back when the stricter article-embed channel lookup misses.
+   */
+  async getReadyPlaybackByPublicId(publicId: string) {
+    const [row] = await this.db.instance
+      .select()
+      .from(videos)
+      .where(
+        and(eq(videos.publicId, publicId), eq(videos.status, "ready"), isNull(videos.deletedAt)),
+      )
+      .limit(1);
+
+    if (!row) throw new AppError("ویدیو یافت نشد.", 404);
+
+    const reconciled = await this.ensurePlaybackUrls(await this.reconcile(row));
+    const tagMap = await tagServiceInstance.getTagsForVideos([reconciled.id]);
+    return toPublicVideo(reconciled, tagMap.get(reconciled.id) ?? []);
+  }
+
   async getEmbedByPublicIds(publicIds: string[], max = 20) {
     const unique = [...new Set(publicIds)].slice(0, max);
     if (unique.length === 0) return [] as PublicVideo[];

@@ -42,6 +42,14 @@ type BlogListRow = {
   slug: string;
   excerpt: string | null;
   coverImagePath: string | null;
+  audioPath?: string | null;
+  videoPublicId?: string | null;
+  durationSeconds?: number | null;
+  episodeNumber?: number | null;
+  podcastGroupId?: number | null;
+  hostName?: string | null;
+  guestName?: string | null;
+  guestTitle?: string | null;
   kind: string;
   blogPriority: number | null;
   publishedAt: Date | string | null;

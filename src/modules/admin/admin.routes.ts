@@ -19,6 +19,7 @@ import { adminBillingRoutes } from "@modules/admin/billing/admin-billing.routes"
 import { adminMarketPriceRoutes } from "@modules/admin/market-prices";
 import { adminVideoRoutes } from "@modules/admin/videos/admin-video.routes";
 import { adminTagRoutes } from "@modules/admin/tags/admin-tag.routes";
+import { adminPodcastGroupRoutes } from "@modules/admin/podcast-groups/admin-podcast-group.routes";
 import { adminReviewRoutes } from "@modules/admin/reviews";
 import { adminListingPromotionRoutes } from "@modules/admin/listing-promotions/admin-listing-promotion.routes";
 import { adminPromotionStyleBadgeRoutes } from "@modules/admin/promotion-style-badges/admin-promotion-style-badge.routes";
@@ -55,6 +56,7 @@ router.use("/billing", adminBillingRoutes);
 router.use("/market-prices", adminMarketPriceRoutes);
 router.use("/videos", adminVideoRoutes);
 router.use("/tags", adminTagRoutes);
+router.use("/podcast-groups", adminPodcastGroupRoutes);
 router.use("/promotions", adminListingPromotionRoutes);
 router.use("/promotion-style-badges", adminPromotionStyleBadgeRoutes);
 router.use("/business-applications", adminBusinessApplicationRoutes);

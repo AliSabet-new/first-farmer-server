@@ -27,6 +27,7 @@ const sampleTags = [
   { name: "آموزشی", slug: "amoozeshi" },
   { name: "ویدیو", slug: "video" },
   { name: "تجربه", slug: "tajrobe" },
+  { name: "پادکست", slug: "podcast" },
   { name: "تحلیل بازار", slug: "tahlil-bazar" },
   { name: "رویداد", slug: "rooydad" },
   { name: "باغداری", slug: "baghdari" },

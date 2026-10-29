@@ -20,5 +20,9 @@ export const BlogPostIdParamSchema = z.object({
   id: z.coerce.number().int().positive(),
 });
 
+export const BlogPodcastGroupSlugParamSchema = z.object({
+  slug: z.string().trim().min(1).max(255),
+});
+
 export type BlogFeedQuerySchemaType = z.infer<typeof BlogFeedQuerySchema>;
 export type BlogRecommendedQuerySchemaType = z.infer<typeof BlogRecommendedQuerySchema>;

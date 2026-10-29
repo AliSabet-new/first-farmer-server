@@ -522,6 +522,24 @@ export const feedItemFrames = mysqlTable(
   (t) => [index("ix_feed_item_frames_feed_sort").on(t.feedItemId, t.sortOrder)],
 );
 
+export const podcastGroups = mysqlTable(
+  "podcast_groups",
+  {
+    id: intPk(),
+    title: varchar("title", { length: 255 }).notNull(),
+    slug: varchar("slug", { length: 255 }).notNull(),
+    description: text("description"),
+    coverImagePath: varchar("cover_image_path", { length: 512 }),
+    sortOrder: int("sort_order").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_podcast_groups_slug").on(t.slug),
+    index("ix_podcast_groups_active_sort").on(t.isActive, t.sortOrder),
+  ],
+);
+
 export const articles = mysqlTable(
   "articles",
   {
@@ -535,6 +553,19 @@ export const articles = mysqlTable(
     excerpt: text("excerpt"),
     body: text("body"),
     coverImagePath: varchar("cover_image_path", { length: 512 }),
+    audioPath: varchar("audio_path", { length: 512 }),
+    videoPublicId: varchar("video_public_id", { length: 64 }),
+    durationSeconds: int("duration_seconds", { unsigned: true }),
+    episodeNumber: int("episode_number", { unsigned: true }),
+    podcastGroupId: int("podcast_group_id", { unsigned: true }).references(() => podcastGroups.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    previousEpisodeId: bigint("previous_episode_id", { mode: "number", unsigned: true }),
+    nextEpisodeId: bigint("next_episode_id", { mode: "number", unsigned: true }),
+    hostName: varchar("host_name", { length: 255 }),
+    guestName: varchar("guest_name", { length: 255 }),
+    guestTitle: varchar("guest_title", { length: 512 }),
     status: mysqlEnum("status", CONTENT_STATUSES).notNull().default("DRAFT"),
     approvalStatus: mysqlEnum("approval_status", APPROVAL_STATUSES).notNull().default("PENDING"),
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
@@ -548,6 +579,7 @@ export const articles = mysqlTable(
     index("ix_articles_author_id").on(t.authorUserId),
     index("ix_articles_kind_feed").on(t.kind, t.publishedAt),
     index("ix_articles_blog_priority").on(t.blogPriority),
+    index("ix_articles_podcast_group").on(t.podcastGroupId),
   ],
 );
 

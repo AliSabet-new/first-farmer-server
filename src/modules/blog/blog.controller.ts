@@ -32,6 +32,16 @@ export class BlogController {
     const data = await this.service.getPostById(Number(req.params.id));
     res.json(ApiResponse.success(data, "مقاله یافت شد"));
   });
+
+  listPodcastGroups = catchAsync(async (_req, res) => {
+    const data = await this.service.listPodcastGroups();
+    res.json(ApiResponse.success(data, "گروه‌های پادکست"));
+  });
+
+  getPodcastGroupBySlug = catchAsync(async (req, res) => {
+    const data = await this.service.getPodcastGroupBySlug(String(req.params.slug));
+    res.json(ApiResponse.success(data, "گروه پادکست"));
+  });
 }
 
 export const blogControllerInstance = new BlogController(blogServiceInstance);

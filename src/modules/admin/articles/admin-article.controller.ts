@@ -61,6 +61,17 @@ export class AdminArticleController {
     const path = file.path.replace(/^\.\//, "").replace(/\\/g, "/");
     res.json(ApiResponse.success({ path, url: file.url }, "تصویر آپلود شد"));
   });
+
+  uploadAudio = catchAsync(async (req, res) => {
+    const file = this.files.getFileByField(req, "audio");
+    if (!file?.path) {
+      res.status(400).json(ApiResponse.error("فایل صوتی ارسال نشده است."));
+      return;
+    }
+
+    const data = await this.service.setAudio(AdminUtils.parseId(req), file.path);
+    res.json(ApiResponse.success(data, "فایل صوتی پادکست ذخیره شد"));
+  });
 }
 
 export const adminArticleController = new AdminArticleController(adminArticleService, fileHelpers);
@@ -85,4 +96,28 @@ export const adminArticleBodyImageUpload = uploadMiddleware.single(
     quality: 82,
     resize: { width: 1200, height: 2400, fit: "inside" },
   },
+);
+
+export const adminArticleAudioUpload = uploadMiddleware.single(
+  "audio",
+  {
+    destination: "./public/articles",
+    maxFileSize: 80 * 1024 * 1024,
+    allowedExtensions: uploadMiddleware.getExtensionPreset("audio"),
+    allowedMimeTypes: [
+      "audio/mpeg",
+      "audio/mp3",
+      "audio/wav",
+      "audio/x-wav",
+      "audio/ogg",
+      "audio/mp4",
+      "audio/m4a",
+      "audio/x-m4a",
+      "audio/aac",
+      "audio/flac",
+      "application/octet-stream",
+    ],
+    strictValidation: false,
+  },
+  { enabled: false, format: "original" },
 );

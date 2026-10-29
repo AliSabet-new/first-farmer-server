@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, like, or } from "drizzle-orm";
 
-import { articles, users } from "@/config";
+import { articles, podcastGroups, users } from "@/config";
 import { assertFound, createError, createErrorWithMessage, Errors, patchPayload } from "@/common";
 import type { DbOrTx } from "@/common/types/db.types";
 import { DBService, dbServiceInstance } from "@/core";
@@ -76,10 +76,48 @@ export class AdminArticleService {
 
     if (!row) throw createError(Errors.NotFound);
 
+    const linkedIds = [row.previousEpisodeId, row.nextEpisodeId].filter(
+      (value): value is number => typeof value === "number" && value > 0,
+    );
+    const linkedRows =
+      linkedIds.length > 0
+        ? await this.db.instance
+            .select({
+              id: articles.id,
+              title: articles.title,
+              episodeNumber: articles.episodeNumber,
+              coverImagePath: articles.coverImagePath,
+            })
+            .from(articles)
+            .where(and(isNull(articles.deletedAt), inArray(articles.id, linkedIds)))
+        : [];
+    const linkedById = new Map(linkedRows.map((item) => [item.id, item]));
+
+    let podcastGroup: {
+      id: number;
+      title: string;
+      slug: string;
+    } | null = null;
+    if (row.podcastGroupId) {
+      const [group] = await this.db.instance
+        .select({
+          id: podcastGroups.id,
+          title: podcastGroups.title,
+          slug: podcastGroups.slug,
+        })
+        .from(podcastGroups)
+        .where(and(eq(podcastGroups.id, row.podcastGroupId), isNull(podcastGroups.deletedAt)))
+        .limit(1);
+      podcastGroup = group ?? null;
+    }
+
     return {
       ...row,
       authorName: [row.authorFirstName, row.authorLastName].filter(Boolean).join(" ") || null,
       tags: (await tagServiceInstance.getTagsForArticles([row.id])).get(row.id) ?? [],
+      previousEpisode: row.previousEpisodeId ? linkedById.get(row.previousEpisodeId) ?? null : null,
+      nextEpisode: row.nextEpisodeId ? linkedById.get(row.nextEpisodeId) ?? null : null,
+      podcastGroup,
     };
   }
 
@@ -102,6 +140,15 @@ export class AdminArticleService {
           kind: "ARTICLE",
           blogPriority: data.blogPriority ?? null,
           coverImagePath: normalizedCover,
+          videoPublicId: data.videoPublicId ?? null,
+          durationSeconds: data.durationSeconds ?? null,
+          episodeNumber: data.episodeNumber ?? null,
+          podcastGroupId: data.podcastGroupId ?? null,
+          previousEpisodeId: data.previousEpisodeId ?? null,
+          nextEpisodeId: data.nextEpisodeId ?? null,
+          hostName: data.hostName ?? null,
+          guestName: data.guestName ?? null,
+          guestTitle: data.guestTitle ?? null,
           status: data.status ?? "DRAFT",
           approvalStatus: "APPROVED",
           publishedAt: data.publishedAt ?? (publishNow ? new Date() : null),
@@ -123,6 +170,7 @@ export class AdminArticleService {
       .select({
         body: articles.body,
         coverImagePath: articles.coverImagePath,
+        audioPath: articles.audioPath,
       })
       .from(articles)
       .where(and(eq(articles.id, id), isNull(articles.deletedAt)))
@@ -130,21 +178,33 @@ export class AdminArticleService {
 
     if (!current) throw createError(Errors.NotFound);
 
+    if (data.previousEpisodeId === id || data.nextEpisodeId === id) {
+      throw createErrorWithMessage(Errors.Validation, "نمی‌توان قسمت قبلی/بعدی را به همین مقاله وصل کرد");
+    }
+    if (
+      data.previousEpisodeId != null &&
+      data.nextEpisodeId != null &&
+      data.previousEpisodeId === data.nextEpisodeId
+    ) {
+      throw createErrorWithMessage(Errors.Validation, "قسمت قبلی و بعدی نباید یکسان باشند");
+    }
+
     const normalizedCover = coverPath ? normalizeUploadedArticleImagePath(coverPath) : undefined;
     const nextCover = data.clearCover ? null : normalizedCover !== undefined ? normalizedCover : current.coverImagePath;
     const nextBody = data.body ?? current.body;
+    const previousAudio = current.audioPath;
 
     await this.db.instance.transaction(async (tx) => {
       let slug: string | undefined;
       if (data.slug != null || data.title != null) {
-        const [current] = await tx
+        const [currentRow] = await tx
           .select({ title: articles.title, slug: articles.slug })
           .from(articles)
           .where(eq(articles.id, id))
           .limit(1);
 
-        assertFound(current, Errors.NotFound);
-        slug = await resolveUniqueArticleSlug(tx, data.title ?? current.title, data.slug ?? current.slug, id);
+        assertFound(currentRow, Errors.NotFound);
+        slug = await resolveUniqueArticleSlug(tx, data.title ?? currentRow.title, data.slug ?? currentRow.slug, id);
       }
 
       const payload = patchPayload({
@@ -154,6 +214,16 @@ export class AdminArticleService {
         blogPriority: data.blogPriority,
         slug,
         coverImagePath: data.clearCover ? null : normalizedCover,
+        audioPath: data.clearAudio ? null : undefined,
+        videoPublicId: data.videoPublicId,
+        durationSeconds: data.durationSeconds,
+        episodeNumber: data.episodeNumber,
+        podcastGroupId: data.podcastGroupId,
+        previousEpisodeId: data.previousEpisodeId,
+        nextEpisodeId: data.nextEpisodeId,
+        hostName: data.hostName,
+        guestName: data.guestName,
+        guestTitle: data.guestTitle,
         status: data.status,
         publishedAt: data.publishedAt,
       });
@@ -185,6 +255,33 @@ export class AdminArticleService {
       collectArticleImagePaths(nextBody, nextCover),
     );
 
+    if (data.clearAudio && previousAudio && isArticleImagePath(previousAudio)) {
+      deleteArticleImageFiles([previousAudio]);
+    }
+
+    return this.findOne(id);
+  }
+
+  async setAudio(id: number, audioPath: string) {
+    const [current] = await this.db.instance
+      .select({ audioPath: articles.audioPath })
+      .from(articles)
+      .where(and(eq(articles.id, id), isNull(articles.deletedAt)))
+      .limit(1);
+
+    if (!current) throw createError(Errors.NotFound);
+
+    const normalized = normalizeUploadedArticleImagePath(audioPath);
+    if (!isArticleImagePath(normalized)) {
+      throw createErrorWithMessage(Errors.BadRequest, "مسیر فایل صوتی معتبر نیست.");
+    }
+
+    await this.db.instance.update(articles).set({ audioPath: normalized }).where(eq(articles.id, id));
+
+    if (current.audioPath && current.audioPath !== normalized && isArticleImagePath(current.audioPath)) {
+      deleteArticleImageFiles([current.audioPath]);
+    }
+
     return this.findOne(id);
   }
 
@@ -193,6 +290,7 @@ export class AdminArticleService {
       .select({
         body: articles.body,
         coverImagePath: articles.coverImagePath,
+        audioPath: articles.audioPath,
       })
       .from(articles)
       .where(and(eq(articles.id, id), isNull(articles.deletedAt)))
@@ -205,6 +303,9 @@ export class AdminArticleService {
     await this.db.instance.update(articles).set({ deletedAt: new Date(), status: "ARCHIVED" }).where(eq(articles.id, id));
 
     await cleanupDeletedArticleImages(this.db, id, imagePaths);
+    if (current.audioPath && isArticleImagePath(current.audioPath)) {
+      deleteArticleImageFiles([current.audioPath]);
+    }
 
     return { id, deleted: true };
   }

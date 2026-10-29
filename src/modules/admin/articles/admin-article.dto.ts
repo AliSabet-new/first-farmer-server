@@ -64,6 +64,24 @@ const optionalNullableExcerpt = z.preprocess((value) => {
   return value;
 }, z.string().trim().max(500).optional().nullable());
 
+const optionalNullableString = (max: number) =>
+  z.preprocess((value) => {
+    if (value === undefined) return undefined;
+    if (value === null || value === "") return null;
+    return value;
+  }, z.string().trim().max(max).optional().nullable());
+
+const optionalNullablePositiveInt = z.preprocess((value) => {
+  if (value === undefined) return undefined;
+  if (value === null || value === "" || value === "null") return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : value;
+}, z.union([z.null(), z.number().int().positive()]).optional());
+
+const optionalBooleanFlag = z
+  .preprocess((value) => value === true || value === "true" || value === 1 || value === "1", z.boolean())
+  .optional();
+
 export const AdminArticleListQuery = z.object({
   page: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -82,6 +100,15 @@ const articleFields = {
   tagIds: jsonNumberArray,
   tagSlugs: jsonStringArray,
   blogPriority: optionalNullableBlogPriority,
+  videoPublicId: optionalNullableString(64),
+  durationSeconds: optionalNullablePositiveInt,
+  episodeNumber: optionalNullablePositiveInt,
+  podcastGroupId: optionalNullablePositiveInt,
+  previousEpisodeId: optionalNullablePositiveInt,
+  nextEpisodeId: optionalNullablePositiveInt,
+  hostName: optionalNullableString(255),
+  guestName: optionalNullableString(255),
+  guestTitle: optionalNullableString(512),
   slug: z
     .string()
     .trim()
@@ -101,9 +128,8 @@ export const AdminArticleCreateBody = z.object({
 export const AdminArticleUpdateBody = z
   .object({
     ...articleFields,
-    clearCover: z
-      .preprocess((value) => value === true || value === "true" || value === 1 || value === "1", z.boolean())
-      .optional(),
+    clearCover: optionalBooleanFlag,
+    clearAudio: optionalBooleanFlag,
   })
   .partial();
 
