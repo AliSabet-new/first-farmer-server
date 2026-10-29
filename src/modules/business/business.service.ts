@@ -549,6 +549,18 @@ export class BusinessService {
         AND (listing.published_at IS NULL OR listing.published_at <= CURRENT_TIMESTAMP(3))
     )`;
 
+    const listingTitleExists = needle
+      ? sql`EXISTS (
+      SELECT 1 FROM ${sql.raw(listingsTable)} AS listing
+      WHERE listing.business_id = ${businessProfiles.id}
+        AND listing.status = 'ACTIVE'
+        AND listing.approval_status = 'APPROVED'
+        AND listing.deleted_at IS NULL
+        AND (listing.published_at IS NULL OR listing.published_at <= CURRENT_TIMESTAMP(3))
+        AND listing.title LIKE ${`%${needle}%`}
+    )`
+      : undefined;
+
     const listingCountExpr = sql<number>`(
       SELECT COUNT(*) FROM ${sql.raw(listingsTable)} AS listing
       WHERE listing.business_id = ${businessProfiles.id}
@@ -560,6 +572,18 @@ export class BusinessService {
 
     const roleWhere = roleCandidates ? supplierRoleMembershipWhere(child.roles, roleCandidates) : undefined;
 
+    // Match shop name, catalog listing title, or activity/interest tags.
+    const searchWhere = needle
+      ? or(
+          like(child.name, `%${needle}%`),
+          listingTitleExists,
+          sql`JSON_SEARCH(COALESCE(${child.activityCategories}, JSON_ARRAY()), 'one', ${needle}) IS NOT NULL`,
+          sql`CAST(${child.activityCategories} AS CHAR) LIKE ${`%${needle}%`}`,
+          sql`JSON_SEARCH(COALESCE(${child.interestTags}, JSON_ARRAY()), 'one', ${needle}) IS NOT NULL`,
+          sql`CAST(${child.interestTags} AS CHAR) LIKE ${`%${needle}%`}`,
+        )
+      : undefined;
+
     const where = and(
       eq(businessProfiles.status, "ACTIVE"),
       isNull(businessProfiles.deletedAt),
@@ -569,7 +593,7 @@ export class BusinessService {
       verifiedOnly ? gte(businessProfiles.trustLevel, 2) : undefined,
       roleWhere,
       hasProductsOnly ? hasProductsExists : undefined,
-      needle ? like(child.name, `%${needle}%`) : undefined,
+      searchWhere,
     );
 
     // Hard lanes: paid/featured (3) → verified (2) → unverified (1), then

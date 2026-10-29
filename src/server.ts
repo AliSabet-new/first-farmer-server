@@ -13,6 +13,7 @@ import { startOwnerProductProcessStatusCron } from "@modules/owner-product/owner
 import { startSupplyExpiryCron } from "@modules/supply/supply-expiry.cron";
 import { startServiceExpiryCron } from "@modules/service-providers/service-expiry.cron";
 import { startCompareAlertsCron } from "@modules/compare/compare-alerts.cron";
+import { startCompareQueryWatchCron } from "@modules/compare/compare-query-watch.cron";
 
 // Create HTTP server
 const httpServer = createServer(app);
@@ -44,6 +45,8 @@ async function bootstrap() {
     startOwnerProductProcessStatusCron();
     startSupplyExpiryCron();
     startServiceExpiryCron();
+    startCompareAlertsCron();
+    startCompareQueryWatchCron();
   });
 }
 

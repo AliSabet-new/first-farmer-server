@@ -23,8 +23,24 @@ export const CompareSearchQuerySchema = z.object({
 export const CompareResolveQuerySchema = CompareSearchQuerySchema;
 export const CompareMarketplaceQuerySchema = CompareSearchQuerySchema;
 
+export const CompareHandoffInsightsQuerySchema = z.object({
+  q: z.string().trim().min(1, "عبارت جستجو الزامی است").max(100),
+  lane: z
+    .enum([
+      "products",
+      "ads",
+      "inputsSuppliers",
+      "equipmentSuppliers",
+      "productSuppliers",
+    ])
+    .optional(),
+});
+
 export type CompareOverviewQuerySchemaType = z.infer<typeof CompareOverviewQuerySchema>;
 export type CompareHomeQuerySchemaType = z.infer<typeof CompareHomeQuerySchema>;
 export type CompareSearchQuerySchemaType = z.infer<typeof CompareSearchQuerySchema>;
 export type CompareResolveQuerySchemaType = z.infer<typeof CompareResolveQuerySchema>;
 export type CompareMarketplaceQuerySchemaType = z.infer<typeof CompareMarketplaceQuerySchema>;
+export type CompareHandoffInsightsQuerySchemaType = z.infer<
+  typeof CompareHandoffInsightsQuerySchema
+>;

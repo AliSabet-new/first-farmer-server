@@ -1346,6 +1346,28 @@ export const marketPulseWatchlist = mysqlTable(
   ],
 );
 
+/** Free-text Market Pulse query watch (non-hub demand alerts). */
+export const marketPulseQueryWatchlist = mysqlTable(
+  "market_pulse_query_watchlist",
+  {
+    id: bigPk(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    query: varchar("query", { length: 100 }).notNull(),
+    lane: varchar("lane", { length: 40 }).notNull().default("products"),
+    notifyEnabled: boolean("notify_enabled").notNull().default(true),
+    lastNotifiedAt: timestamp("last_notified_at", { fsp: 3, mode: "date" }),
+    createdAt: createdAtCol(),
+    updatedAt: updatedAtCol(),
+  },
+  (t) => [
+    uniqueIndex("uk_market_pulse_query_watchlist_user_query_lane").on(t.userId, t.query, t.lane),
+    index("ix_market_pulse_query_watchlist_user").on(t.userId, t.createdAt),
+    index("ix_market_pulse_query_watchlist_notify").on(t.notifyEnabled, t.lane),
+  ],
+);
+
 /* ops + analytics */
 export const notifications = mysqlTable(
   "notifications",

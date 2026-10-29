@@ -2,6 +2,7 @@ import { ApiResponse, catchAsync } from "@/core";
 
 import { compareServiceInstance, CompareService } from "@modules/compare/compare.service";
 import type {
+  CompareHandoffInsightsQuerySchemaType,
   CompareHomeQuerySchemaType,
   CompareMarketplaceQuerySchemaType,
   CompareOverviewQuerySchemaType,
@@ -39,6 +40,12 @@ export class CompareController {
   marketplace = catchAsync(async (req, res) => {
     const query = req.validatedQuery as CompareMarketplaceQuerySchemaType;
     const data = await this.service.getMarketplace(query);
+    res.json(ApiResponse.success(data));
+  });
+
+  handoffInsights = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as CompareHandoffInsightsQuerySchemaType;
+    const data = await this.service.getHandoffInsights(query);
     res.json(ApiResponse.success(data));
   });
 }

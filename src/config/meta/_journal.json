@@ -785,6 +785,13 @@
       "when": 1788713000000,
       "tag": "0112_market_pulse_watchlist",
       "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "5",
+      "when": 1788800000000,
+      "tag": "0113_market_pulse_query_watchlist",
+      "breakpoints": true
     }
   ]
 }

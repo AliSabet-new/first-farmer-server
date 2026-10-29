@@ -1,0 +1,820 @@
+{
+  "meta": {
+    "version": "v1",
+    "scorerVersion": "v2",
+    "description": "Offline Resolve eval set — marketplace cases use fixture probes (no DB). Hub cases are catalog expectations for integration/manual checks.",
+    "baseline": {
+      "recordedAt": "2026-10-29",
+      "scorerVersion": "v2",
+      "marketplaceCases": 37,
+      "marketplaceRouteAccuracy": 1.0,
+      "clarifyRate": 0.027,
+      "falseHandoffRate": 0,
+      "hubFalsePositiveRate": 0,
+      "notes": "Offline fixture probes; hub layer is catalog-only (integration). Re-run: bun run test:compare-eval"
+    }
+  },
+  "cases": [
+    {
+      "id": "hub-exact-apple",
+      "layer": "hub",
+      "q": "سیب",
+      "expected": {
+        "destination": "pulse",
+        "allowClarify": false,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "rationale": "Exact tracked hub commodity → pulse"
+    },
+    {
+      "id": "hub-multi-tomato",
+      "layer": "hub",
+      "q": "گوجه",
+      "expected": {
+        "destination": "picker",
+        "allowClarify": false,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "rationale": "Multiple tracked variants → picker"
+    },
+    {
+      "id": "hub-variant-picker",
+      "layer": "hub",
+      "q": "پیاز زرد",
+      "expected": {
+        "destination": "picker",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "rationale": "Ambiguous hub variants may picker or pulse depending on catalog"
+    },
+    {
+      "id": "inputs-seed-strong",
+      "layer": "marketplace",
+      "q": "بذر",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": false,
+        "confidenceBand": ["high", "medium"]
+      },
+      "probes": {
+        "products": { "hitCount": 1, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 5, "pricedCount": 0, "verifiedCount": 3, "catalogMatchCount": 4, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 2 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 1, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 1, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Inputs intent + strong catalog/verified suppliers"
+    },
+    {
+      "id": "inputs-synonym-bazri",
+      "layer": "marketplace",
+      "q": "بذری گوجه",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 4, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 3, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Synonym بذری → inputs lane"
+    },
+    {
+      "id": "inputs-samoum",
+      "layer": "marketplace",
+      "q": "سموم",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": false,
+        "confidenceBand": ["high", "medium"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 1, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 4, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 3, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "سم synonym سموم → inputs"
+    },
+    {
+      "id": "inputs-fertilizer",
+      "layer": "marketplace",
+      "q": "کود اوره",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 2, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 1 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 5, "pricedCount": 0, "verifiedCount": 3, "catalogMatchCount": 4, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 2 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Fertilizer → inputs suppliers dominate"
+    },
+    {
+      "id": "inputs-humic",
+      "layer": "marketplace",
+      "q": "هیومیک اسید",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 1, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 3, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Specialty input → suppliers"
+    },
+    {
+      "id": "equipment-irrigation",
+      "layer": "marketplace",
+      "q": "آبیاری قطره‌ای",
+      "intent": "equipment",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "equipmentSuppliers",
+        "allowClarify": false,
+        "confidenceBand": ["high", "medium"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 1, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 5, "pricedCount": 0, "verifiedCount": 3, "catalogMatchCount": 4, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 2 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Equipment intent + strong equipment suppliers"
+    },
+    {
+      "id": "equipment-tractor",
+      "layer": "marketplace",
+      "q": "تراکتور",
+      "intent": "equipment",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "equipmentSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 2, "pricedCount": 2, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 1 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 4, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 3, "exactMatchCount": 1, "containsMatchCount": 2, "freshCount": 1 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Tractor → equipment; ads may alternate"
+    },
+    {
+      "id": "equipment-drone-sprayer",
+      "layer": "marketplace",
+      "q": "سمپاش پهپادی",
+      "intent": "equipment",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "equipmentSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 3, "pricedCount": 3, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 3, "freshCount": 2 },
+        "inputsSuppliers": { "hitCount": 1, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 1, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 1, "catalogMatchCount": 2, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 1 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Ambiguous equipment vs ads service — clarify OK"
+    },
+    {
+      "id": "product-exact-match-beats-trust-volume",
+      "layer": "marketplace",
+      "q": "گندم بذری الوند",
+      "intent": "general",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "products",
+        "allowClarify": false,
+        "confidenceBand": ["high", "medium"]
+      },
+      "probes": {
+        "products": { "hitCount": 2, "pricedCount": 2, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 1, "containsMatchCount": 1, "freshCount": 2 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 6, "pricedCount": 0, "verifiedCount": 5, "catalogMatchCount": 1, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 2, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Exact priced product must beat trust-heavy supplier volume (v2)"
+    },
+    {
+      "id": "product-vs-supplier-clarify",
+      "layer": "marketplace",
+      "q": "نهال گردو",
+      "intent": "general",
+      "expected": {
+        "destination": "clarify",
+        "allowClarify": true,
+        "confidenceBand": ["low", "medium"]
+      },
+      "probes": {
+        "products": { "hitCount": 3, "pricedCount": 2, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 3, "freshCount": 2 },
+        "ads": { "hitCount": 1, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 2, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 2, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 1 }
+      },
+      "rationale": "Product vs supplier ambiguity — clarify preferred"
+    },
+    {
+      "id": "ads-priced-only",
+      "layer": "marketplace",
+      "q": "اجاره کمباین",
+      "intent": "equipment",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "ads",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 4, "pricedCount": 4, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 1, "containsMatchCount": 3, "freshCount": 3 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 1, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 1, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Rental ads with exact/contains should beat weak supplier"
+    },
+    {
+      "id": "brand-typo-yeh",
+      "layer": "marketplace",
+      "q": "بذر هيوميك",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 1, "catalogMatchCount": 3, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Arabic yeh/kaf variants still route inputs"
+    },
+    {
+      "id": "arabic-kaf-yeh-normalize",
+      "layer": "marketplace",
+      "q": "كود",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": false,
+        "confidenceBand": ["high", "medium"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 4, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 3, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Arabic kaf كود normalizes to کود"
+    },
+    {
+      "id": "weak-single-unpriced-product",
+      "layer": "marketplace",
+      "q": "محصول آزمایشی ضعیف",
+      "intent": "general",
+      "expected": {
+        "destination": "empty",
+        "allowClarify": false,
+        "confidenceBand": ["low"]
+      },
+      "probes": {
+        "products": { "hitCount": 1, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Single weak unpriced hit with no match strength → empty or very low"
+    },
+    {
+      "id": "empty-nonsense",
+      "layer": "marketplace",
+      "q": "xyzqwerty۹۹۹",
+      "intent": "general",
+      "expected": {
+        "destination": "empty",
+        "allowClarify": false,
+        "confidenceBand": ["low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Nonsense → empty"
+    },
+    {
+      "id": "empty-all-zero",
+      "layer": "marketplace",
+      "q": "چیزناموجود۱۲۳",
+      "intent": "general",
+      "expected": {
+        "destination": "empty",
+        "allowClarify": false,
+        "confidenceBand": ["low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "No hits → empty"
+    },
+    {
+      "id": "stale-weak-strip-expectation",
+      "layer": "marketplace",
+      "q": "کود قدیمی",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["medium", "low", "high"]
+      },
+      "probes": {
+        "products": { "hitCount": 1, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 2, "pricedCount": 0, "verifiedCount": 1, "catalogMatchCount": 2, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Stale (freshCount=0) still routes; strip should stay sparse"
+    },
+    {
+      "id": "unavailable-softens-confidence",
+      "layer": "marketplace",
+      "q": "بذر ذرت",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0, "unavailable": true },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0, "unavailable": true },
+        "inputsSuppliers": { "hitCount": 4, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 3, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Failed probes ≠ empty; confidence softened from high"
+    },
+    {
+      "id": "volume-alone-does-not-win",
+      "layer": "marketplace",
+      "q": "ذرت علوفه‌ای بسته",
+      "intent": "general",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "products",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 1, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 1, "containsMatchCount": 0, "freshCount": 1 },
+        "ads": { "hitCount": 6, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Exact priced product beats high-volume unpriced ads"
+    },
+    {
+      "id": "general-products-fresh",
+      "layer": "marketplace",
+      "q": "برنج طارم",
+      "intent": "general",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "products",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 4, "pricedCount": 3, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 4, "freshCount": 3 },
+        "ads": { "hitCount": 1, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 1, "pricedCount": 0, "verifiedCount": 1, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 0 }
+      },
+      "rationale": "General crop product listings"
+    },
+    {
+      "id": "nesha-synonym",
+      "layer": "marketplace",
+      "q": "نشاء گوجه",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 1, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 1, "catalogMatchCount": 2, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 1, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 1, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "نشاء synonym → inputs"
+    },
+    {
+      "id": "half-space-query",
+      "layer": "marketplace",
+      "q": "بذر\u200cگوجه",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 2, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Half-space ZWNJ normalized for intent"
+    },
+    {
+      "id": "persian-digits-noise",
+      "layer": "marketplace",
+      "q": "سم ۱۲۳",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 2, "pricedCount": 0, "verifiedCount": 1, "catalogMatchCount": 2, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Persian digits normalize; still inputs"
+    },
+    {
+      "id": "pump-equipment",
+      "layer": "marketplace",
+      "q": "پمپ آب کشاورزی",
+      "intent": "equipment",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "equipmentSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 2, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 1 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 4, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 3, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 2 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Pump → equipment suppliers"
+    },
+    {
+      "id": "trust-alone-loses-to-exact-product",
+      "layer": "marketplace",
+      "q": "بسته بذر خیار",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "products",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 1, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 1, "containsMatchCount": 0, "freshCount": 1 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 5, "pricedCount": 0, "verifiedCount": 5, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Intent boost must not override exact priced product (v2)"
+    },
+    {
+      "id": "catalog-inputs-without-name-match",
+      "layer": "marketplace",
+      "q": "قارچ‌کش",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": false,
+        "confidenceBand": ["high", "medium"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 4, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 4, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Catalog-only supplier matches still valid for inputs"
+    },
+    {
+      "id": "clarify-close-scores",
+      "layer": "marketplace",
+      "q": "لوله آبیاری",
+      "intent": "equipment",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "equipmentSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 3, "pricedCount": 2, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 3, "freshCount": 2 },
+        "ads": { "hitCount": 2, "pricedCount": 2, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 1 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 1, "catalogMatchCount": 2, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 1 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Products vs equipment close — clarify"
+    },
+    {
+      "id": "non-hub-must-not-pulse",
+      "layer": "marketplace",
+      "q": "بذر آفتابگردان",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 2, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Critical: non-hub never destination pulse (hubFalsePositive=0)"
+    },
+    {
+      "id": "product-suppliers-general",
+      "layer": "marketplace",
+      "q": "عمده‌فروش سیب زمینی",
+      "intent": "general",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "productSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 1, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 4, "pricedCount": 0, "verifiedCount": 3, "catalogMatchCount": 3, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 2 }
+      },
+      "rationale": "Wholesale product suppliers win over weak product"
+    },
+    {
+      "id": "filter-typo-punctuation",
+      "layer": "marketplace",
+      "q": "سم، آفت‌کش؟",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 1, "catalogMatchCount": 3, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Punctuation stripped for intent"
+    },
+    {
+      "id": "combine-equipment",
+      "layer": "marketplace",
+      "q": "کمباین",
+      "intent": "equipment",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "equipmentSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 2, "pricedCount": 2, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 1 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 2, "catalogMatchCount": 2, "exactMatchCount": 1, "containsMatchCount": 1, "freshCount": 1 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Combine harvester → equipment"
+    },
+    {
+      "id": "all-unavailable-empty",
+      "layer": "marketplace",
+      "q": "بذر",
+      "intent": "inputs",
+      "expected": {
+        "destination": "empty",
+        "allowClarify": false,
+        "confidenceBand": ["low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0, "unavailable": true },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0, "unavailable": true },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0, "unavailable": true },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0, "unavailable": true },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0, "unavailable": true }
+      },
+      "rationale": "All probes failed → empty (not fake handoff)"
+    },
+    {
+      "id": "hub-onion",
+      "layer": "hub",
+      "q": "پیاز",
+      "expected": {
+        "destination": "picker",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "rationale": "Common hub multi-hit"
+    },
+    {
+      "id": "hub-potato",
+      "layer": "hub",
+      "q": "سیب‌زمینی",
+      "expected": {
+        "destination": "pulse",
+        "allowClarify": false,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "rationale": "Tracked hub commodity (or picker if variants)"
+    },
+    {
+      "id": "hub-wheat",
+      "layer": "hub",
+      "q": "گندم",
+      "expected": {
+        "destination": "pulse",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "rationale": "Hub commodity"
+    },
+    {
+      "id": "dripper-equipment",
+      "layer": "marketplace",
+      "q": "دریپر",
+      "intent": "equipment",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "equipmentSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 1, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 1, "catalogMatchCount": 3, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Irrigation part → equipment"
+    },
+    {
+      "id": "nasha-without-hamza",
+      "layer": "marketplace",
+      "q": "نشا فلفل",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 1, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 2, "pricedCount": 0, "verifiedCount": 1, "catalogMatchCount": 2, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "نشا keyword → inputs"
+    },
+    {
+      "id": "medium-handoff-with-alternate",
+      "layer": "marketplace",
+      "q": "کود کامل",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": true,
+        "confidenceBand": ["medium", "high", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 2, "pricedCount": 2, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 2, "freshCount": 1 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 3, "pricedCount": 0, "verifiedCount": 1, "catalogMatchCount": 2, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 1 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Inputs win; products may appear as soft alternate"
+    },
+    {
+      "id": "ads-vs-products-general",
+      "layer": "marketplace",
+      "q": "فروش فوری خیار گلخانه‌ای",
+      "intent": "general",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "ads",
+        "allowClarify": true,
+        "confidenceBand": ["high", "medium", "low"]
+      },
+      "probes": {
+        "products": { "hitCount": 1, "pricedCount": 1, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 0 },
+        "ads": { "hitCount": 4, "pricedCount": 4, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 4, "freshCount": 3 },
+        "inputsSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Urgent sale language → ads with priced contains"
+    },
+    {
+      "id": "hub-false-positive-guard",
+      "layer": "marketplace",
+      "q": "نهاده کشاورزی",
+      "intent": "inputs",
+      "expected": {
+        "destination": "handoff",
+        "primaryLane": "inputsSuppliers",
+        "allowClarify": false,
+        "confidenceBand": ["high", "medium"]
+      },
+      "probes": {
+        "products": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "ads": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "inputsSuppliers": { "hitCount": 5, "pricedCount": 0, "verifiedCount": 3, "catalogMatchCount": 4, "exactMatchCount": 0, "containsMatchCount": 1, "freshCount": 2 },
+        "equipmentSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 },
+        "productSuppliers": { "hitCount": 0, "pricedCount": 0, "verifiedCount": 0, "catalogMatchCount": 0, "exactMatchCount": 0, "containsMatchCount": 0, "freshCount": 0 }
+      },
+      "rationale": "Must never route pulse for inputs umbrella term"
+    }
+  ]
+}

@@ -20,7 +20,9 @@
     "db:seed:notification": "bun scripts/seed-notification-public.ts",
     "db:seed:channel": "bun scripts/seed-official-channel.ts",
     "db:seed:data-new": "bun scripts/import-data-new-sql.ts",
-    "db:setup:videos": "bun scripts/create-videos-table.ts"
+    "db:setup:videos": "bun scripts/create-videos-table.ts",
+    "test": "bun test src/modules/compare",
+    "test:compare-eval": "bun test src/modules/compare/__tests__/compare.resolve-eval.test.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
