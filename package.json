@@ -9,6 +9,7 @@
     "db:migrate": "bun scripts/migrate.ts",
     "db:migrate:kit": "bun scripts/migrate.ts",
     "db:migrate:strict": "bun x drizzle-kit migrate",
+    "db:apply-podcast": "bun scripts/apply-blog-podcast.ts && bun scripts/apply-blog-podcast-links.ts && bun scripts/apply-podcast-groups.ts",
     "db:sync-migrations": "bun scripts/fix-migration-journal.ts",
     "db:generate": "bun x drizzle-kit generate",
     "db:seed": "bun scripts/seed-reference.ts",
