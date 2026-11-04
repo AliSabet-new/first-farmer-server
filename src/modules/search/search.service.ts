@@ -4,6 +4,7 @@ import { ownerProductServiceInstance } from "@modules/owner-product";
 import {
   mapClassifiedToSearchAd,
   mapOwnerProductToSearchProperty,
+  type SearchFeedListingRow,
 } from "@modules/search/search.mapper";
 import type { SearchAnalyticsResource } from "@modules/search/search-analytics.service";
 import { searchAnalyticsServiceInstance } from "@modules/search/search-analytics.service";
@@ -11,6 +12,11 @@ import { buildSearchSuggestionsList, normalizeSearchTermKey } from "@modules/sea
 import type { SearchScope } from "@modules/search/search.dto";
 
 const SEARCH_LIMIT = 50;
+
+/** listFeed element types are wider/opaque; cast to the fields search mapping needs. */
+function asSearchFeedRow(row: object): SearchFeedListingRow {
+  return row as SearchFeedListingRow;
+}
 
 function analyticsResourcesForScope(scope: SearchScope): SearchAnalyticsResource[] {
   if (scope === "ads") return ["classified"];
@@ -44,13 +50,14 @@ export class SearchService {
             limit: SEARCH_LIMIT,
             sort: "newest",
             search: query,
+            hasLocation: undefined,
           })
         : Promise.resolve({ data: [] as Awaited<ReturnType<typeof ownerProductServiceInstance.listFeed>>["data"] }),
     ]);
 
     return {
-      ads: adsResult.data.map(mapClassifiedToSearchAd),
-      properties: propertiesResult.data.map(mapOwnerProductToSearchProperty),
+      ads: adsResult.data.map((row) => mapClassifiedToSearchAd(asSearchFeedRow(row))),
+      properties: propertiesResult.data.map((row) => mapOwnerProductToSearchProperty(asSearchFeedRow(row))),
     };
   }
 
@@ -70,8 +77,18 @@ export class SearchService {
         )
       : [];
 
+    const daysFa = String(settings.trendingDays).replace(
+      /[0-9]/g,
+      (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]!,
+    );
+    const rawTitle = settings.title.trim();
+    const title =
+      !rawTitle || rawTitle === "جستجوهای پرطرفدار"
+        ? `جستجوهای پرطرفدار ${daysFa} روز اخیر`
+        : rawTitle.replace(/[0-9]/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]!);
+
     return {
-      title: settings.title,
+      title,
       terms: buildSearchSuggestionsList(
         settings,
         trending.map((row) => row.term),

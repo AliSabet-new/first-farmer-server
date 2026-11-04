@@ -2,10 +2,11 @@ type SearchLocationRef = { name: string };
 
 type SearchFileRef = { title: string; address: string };
 
-type PackedListing = {
+/** Loose feed-row shape — listFeed ReturnType is often incomplete for classified packList. */
+export type SearchFeedListingRow = {
   id: number;
-  title: string;
-  price: string | number | null;
+  title?: string | null;
+  price?: string | number | null;
   discount?: string | number | null;
   promotionDiscountPercent?: string | number | null;
   coverImage?: string | null;
@@ -15,7 +16,7 @@ type PackedListing = {
   publishedAt?: Date | string | null;
 };
 
-const toOffPercentage = (row: PackedListing) => {
+const toOffPercentage = (row: SearchFeedListingRow) => {
   const raw = row.promotionDiscountPercent ?? row.discount ?? null;
   if (raw == null || raw === "" || raw === "0") return null;
 
@@ -23,7 +24,7 @@ const toOffPercentage = (row: PackedListing) => {
   return Number.isFinite(value) && value > 0 ? value : null;
 };
 
-const toPublishedAt = (value: PackedListing["publishedAt"]) => {
+const toPublishedAt = (value: SearchFeedListingRow["publishedAt"]) => {
   if (!value) return null;
   return value instanceof Date ? value.toISOString() : String(value);
 };
@@ -34,10 +35,10 @@ const toSearchFiles = (coverImage: string | null | undefined, title: string): Se
   return [{ title, address: coverImage }];
 };
 
-export const mapClassifiedToSearchAd = (row: PackedListing) => ({
+export const mapClassifiedToSearchAd = (row: SearchFeedListingRow) => ({
   id: row.id,
-  title: row.title,
-  price: row.price,
+  title: row.title ?? "",
+  price: row.price ?? null,
   off_percentage: toOffPercentage(row),
   files: toSearchFiles(row.coverImage, "advertisement_images"),
   province: row.provinceName ? ({ name: row.provinceName } satisfies SearchLocationRef) : undefined,
@@ -46,10 +47,10 @@ export const mapClassifiedToSearchAd = (row: PackedListing) => ({
   published_at: toPublishedAt(row.publishedAt),
 });
 
-export const mapOwnerProductToSearchProperty = (row: PackedListing) => ({
+export const mapOwnerProductToSearchProperty = (row: SearchFeedListingRow) => ({
   id: row.id,
-  name: row.title,
-  user_defined_category: row.price,
+  name: row.title ?? "",
+  user_defined_category: row.price ?? null,
   files: toSearchFiles(row.coverImage, "property_images"),
   province: row.provinceName ? ({ name: row.provinceName } satisfies SearchLocationRef) : undefined,
   city: row.cityName ? ({ name: row.cityName } satisfies SearchLocationRef) : undefined,
