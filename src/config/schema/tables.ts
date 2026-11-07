@@ -3210,3 +3210,31 @@ export const serviceJobEvents = mysqlTable(
     index("ix_service_job_events_actor").on(t.actorUserId, t.createdAt),
   ],
 );
+
+const SMS_BROADCAST_KINDS = ["classified", "owner-product", "inputs-equipment", "product-supplier"] as const;
+
+/** One row per spreadsheet SMS attempt, so admin can see field, repeat count, and whether the phone is a user. */
+export const smsBroadcastLogs = mysqlTable(
+  "sms_broadcast_logs",
+  {
+    id: bigPk(),
+    phone: varchar("phone", { length: 20 }).notNull(),
+    kind: mysqlEnum("kind", SMS_BROADCAST_KINDS).notNull(),
+    title: varchar("title", { length: 255 }).notNull(),
+    sentTitle: varchar("sent_title", { length: 32 }).notNull(),
+    ok: boolean("ok").notNull().default(false),
+    kept: boolean("kept").notNull().default(false),
+    error: varchar("error", { length: 500 }),
+    userId: bigint("user_id", { mode: "number", unsigned: true }).references(() => users.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    createdAt: createdAtCol(),
+  },
+  (t) => [
+    index("ix_sms_broadcast_logs_phone").on(t.phone),
+    index("ix_sms_broadcast_logs_kind_phone").on(t.kind, t.phone),
+    index("ix_sms_broadcast_logs_created").on(t.createdAt),
+    index("ix_sms_broadcast_logs_user").on(t.userId),
+  ],
+);

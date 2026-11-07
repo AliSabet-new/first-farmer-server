@@ -10,7 +10,11 @@ import {
 const KINDS = new Set<SmsBroadcastKind>(["classified", "owner-product", "inputs-equipment", "product-supplier"]);
 
 export class AdminSmsBroadcastController {
-  send = catchAsync(async (req, res) => {
+  list = catchAsync(async (_req, res) => {
+    res.json(ApiResponse.success(await adminSmsBroadcastService.listContacts()));
+  });
+
+  preview = catchAsync(async (req, res) => {
     const kind = String(req.body?.kind ?? "");
     if (!KINDS.has(kind as SmsBroadcastKind)) {
       throw createErrorWithMessage(Errors.BadRequest, "نوع ارسال نامعتبر است.");
@@ -18,7 +22,27 @@ export class AdminSmsBroadcastController {
     if (!req.file?.path) {
       throw createErrorWithMessage(Errors.BadRequest, "فایل اکسل را انتخاب کنید.");
     }
-    const data = await adminSmsBroadcastService.sendFromFile(kind as SmsBroadcastKind, req.file.path);
+    const data = await adminSmsBroadcastService.previewFromFile(kind as SmsBroadcastKind, req.file.path);
+    res.json(ApiResponse.success(data));
+  });
+
+  send = catchAsync(async (req, res) => {
+    const kind = String(req.body?.kind ?? "");
+    if (!KINDS.has(kind as SmsBroadcastKind)) {
+      throw createErrorWithMessage(Errors.BadRequest, "نوع ارسال نامعتبر است.");
+    }
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const data = await adminSmsBroadcastService.sendSelected(kind as SmsBroadcastKind, rows);
+    res.json(ApiResponse.success(data));
+  });
+
+  keep = catchAsync(async (req, res) => {
+    const kind = String(req.body?.kind ?? "");
+    if (!KINDS.has(kind as SmsBroadcastKind)) {
+      throw createErrorWithMessage(Errors.BadRequest, "نوع ارسال نامعتبر است.");
+    }
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const data = await adminSmsBroadcastService.keepNonUsers(kind as SmsBroadcastKind, rows);
     res.json(ApiResponse.success(data));
   });
 }

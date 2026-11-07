@@ -7,6 +7,9 @@ import {
 
 const router = Router();
 
-router.post("/", adminSmsBroadcastUpload, adminSmsBroadcastController.send);
+router.get("/contacts", adminSmsBroadcastController.list);
+router.post("/preview", adminSmsBroadcastUpload, adminSmsBroadcastController.preview);
+router.post("/send", adminSmsBroadcastController.send);
+router.post("/keep", adminSmsBroadcastController.keep);
 
 export { router as adminSmsBroadcastRoutes };

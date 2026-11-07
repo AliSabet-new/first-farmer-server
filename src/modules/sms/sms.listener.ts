@@ -85,6 +85,9 @@ function farazErrorMessage(error: unknown): string {
     const data = error.response?.data;
     if (data && typeof data === "object" && "error_message" in data) {
       const message = data.error_message;
+      if (typeof message === "string" && message.includes("تکراری")) {
+        return "این متن همین الان برای این شماره فرستاده شده. عنوان را عوض کنید یا کمی بعد دوباره ارسال کنید.";
+      }
       if (typeof message === "string" && message.trim()) return message.trim();
     }
   }
