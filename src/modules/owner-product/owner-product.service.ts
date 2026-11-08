@@ -26,6 +26,7 @@ import type {
   UpdateOwnerProductSchemaType,
 } from "@modules/owner-product/owner-product.dto";
 import { shouldClearHarvestedAtForProcessStatus } from "@modules/owner-product/owner-product.dto";
+import { harvestWindowDaysForStorage } from "@modules/owner-product/owner-product-harvest-window.utils";
 import { preSaleDaysForStorage } from "@modules/owner-product/owner-product-pre-sale.utils";
 import {
   isOwnerProductEligibleForMap,
@@ -235,6 +236,7 @@ export class OwnerProductService {
           publishedAt: row.publishedAt ?? source?.publishedAt ?? null,
           createdAt: row.createdAt ?? source?.createdAt ?? null,
           preSaleDays: source?.preSaleDays ?? row.preSaleDays ?? null,
+          harvestWindowDays: source?.harvestWindowDays ?? row.harvestWindowDays ?? null,
         };
 
         if (!isOwnerProductEligibleForMap(listingDates)) return null;
@@ -259,6 +261,7 @@ export class OwnerProductService {
           processStatus: effectiveStatus,
           harvestedAt: listingDates.harvestedAt,
           preSaleDays: listingDates.preSaleDays,
+          harvestWindowDays: listingDates.harvestWindowDays,
           isNegotiable: Boolean(source?.isNegotiable ?? row.isNegotiable),
           publishedAt: listingDates.publishedAt,
           createdAt: listingDates.createdAt,
@@ -581,6 +584,7 @@ export class OwnerProductService {
           harvestedAt: shouldClearHarvestedAtForProcessStatus(data.processStatus) ? null : data.harvestedAt,
           processStatus: data.processStatus ?? null,
           preSaleDays: preSaleDaysForStorage(data.processStatus, data.preSaleDays),
+          harvestWindowDays: harvestWindowDaysForStorage(data.processStatus, data.harvestWindowDays),
           status: "INACTIVE",
           approvalStatus: "PENDING",
           publishedAt: null,
@@ -652,6 +656,13 @@ export class OwnerProductService {
         preSaleDays:
           data.processStatus !== undefined || data.preSaleDays !== undefined
             ? preSaleDaysForStorage(data.processStatus ?? existing.processStatus, data.preSaleDays ?? existing.preSaleDays)
+            : undefined,
+        harvestWindowDays:
+          data.processStatus !== undefined || data.harvestWindowDays !== undefined
+            ? harvestWindowDaysForStorage(
+                data.processStatus ?? existing.processStatus,
+                data.harvestWindowDays !== undefined ? data.harvestWindowDays : existing.harvestWindowDays,
+              )
             : undefined,
         approvalStatus: "PENDING" as const,
         approvalRejectReason: null,

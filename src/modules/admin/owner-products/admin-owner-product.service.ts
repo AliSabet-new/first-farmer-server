@@ -7,6 +7,7 @@ import { DBService, dbServiceInstance } from "@/core";
 import { LocationService, locationServiceInstance } from "@modules/location";
 import { ownerProductServiceInstance } from "@modules/owner-product/owner-product.service";
 import { shouldClearHarvestedAtForProcessStatus } from "@modules/owner-product/owner-product.dto";
+import { harvestWindowDaysForStorage } from "@modules/owner-product/owner-product-harvest-window.utils";
 import { preSaleDaysForStorage } from "@modules/owner-product/owner-product-pre-sale.utils";
 import { videoServiceInstance } from "@modules/video";
 
@@ -222,6 +223,7 @@ export class AdminOwnerProductService {
         approvalStatus: ownerProductRegistrations.approvalStatus,
         processStatus: ownerProductRegistrations.processStatus,
         preSaleDays: ownerProductRegistrations.preSaleDays,
+        harvestWindowDays: ownerProductRegistrations.harvestWindowDays,
         firstMessage: ownerProductRegistrations.firstMessage,
         userId: ownerProductRegistrations.userId,
         title: ownerProductRegistrations.title,
@@ -282,6 +284,13 @@ export class AdminOwnerProductService {
           ? preSaleDaysForStorage(
               data.processStatus ?? before?.processStatus,
               data.preSaleDays ?? before?.preSaleDays,
+            )
+          : undefined,
+      harvestWindowDays:
+        data.processStatus !== undefined || data.harvestWindowDays !== undefined
+          ? harvestWindowDaysForStorage(
+              data.processStatus ?? before?.processStatus,
+              data.harvestWindowDays !== undefined ? data.harvestWindowDays : before?.harvestWindowDays,
             )
           : undefined,
       userId: data.userId,

@@ -1,5 +1,9 @@
 import { OWNER_PRODUCT_PROCESS_STATUSES } from "@/config/schema/enums";
 
+import {
+  READY_TO_HARVEST_FLIP_DAYS,
+  resolveHarvestWindowDays,
+} from "@modules/owner-product/owner-product-harvest-window.utils";
 import { normalizePreSaleDays } from "@modules/owner-product/owner-product-pre-sale.utils";
 
 export type OwnerProductProcessStatus = (typeof OWNER_PRODUCT_PROCESS_STATUSES)[number];
@@ -10,6 +14,8 @@ export type OwnerProductListingDates = {
   publishedAt?: string | Date | null;
   createdAt?: string | Date | null;
   preSaleDays?: number | null;
+  /** Null uses the status default (15 or 30). Does not change the 2-day ready flip. */
+  harvestWindowDays?: number | null;
 };
 
 function startOfDay(value: Date): Date {
@@ -61,7 +67,7 @@ function isReadyToHarvestShowingAsHarvesting(
 ): boolean {
   if (processStatus !== "READY_TO_HARVEST") return false;
   const days = daysSinceListingStart(publishedAt, createdAt);
-  return days != null && days >= 2;
+  return days != null && days >= READY_TO_HARVEST_FLIP_DAYS;
 }
 
 /** Same rules as client `resolveEffectiveProcessStatus`. */
@@ -85,16 +91,10 @@ export function resolveEffectiveOwnerProductProcessStatus(
   return status;
 }
 
-function getProcessStatusExpiryDays(
-  processStatus?: string | null,
-  preSaleDays?: number | null,
-): number | null {
-  const status = normalizeOwnerProductProcessStatus(processStatus);
-  if (status === "PRE_SALE") return normalizePreSaleDays(preSaleDays);
-  if (status === "HARVESTED") return 30;
-  if (status === "READY_TO_HARVEST") return 15;
-  if (status === "HARVESTING") return 15;
-  return null;
+function getProcessStatusExpiryDays(input: OwnerProductListingDates): number | null {
+  const status = normalizeOwnerProductProcessStatus(input.processStatus);
+  if (status === "PRE_SALE") return normalizePreSaleDays(input.preSaleDays);
+  return resolveHarvestWindowDays(status, input.harvestWindowDays);
 }
 
 function isListingOlderThanOneMonth(
@@ -131,7 +131,10 @@ function computeHarvestDateExpiry(harvestedAt: string | Date): boolean {
 /** Same rules as client `isProductListingExpired`. */
 export function isOwnerProductListingExpired(input: OwnerProductListingDates): boolean {
   const normalizedStatus = resolveEffectiveOwnerProductProcessStatus(input);
-  const fixedDays = getProcessStatusExpiryDays(normalizedStatus, input.preSaleDays);
+  const fixedDays = getProcessStatusExpiryDays({
+    ...input,
+    processStatus: normalizedStatus,
+  });
 
   if (fixedDays != null) {
     return computeFixedStatusExpiry(fixedDays, input.publishedAt, input.createdAt);

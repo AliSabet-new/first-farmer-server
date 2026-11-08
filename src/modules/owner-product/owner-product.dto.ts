@@ -12,12 +12,29 @@ import {
 } from "@modules/listing/listing-feed.dto";
 import { keptMediaIdsField } from "@modules/listing/listing-update-media.dto";
 import {
+  HARVEST_WINDOW_DAYS_MAX,
+  HARVEST_WINDOW_DAYS_MIN,
+} from "@modules/owner-product/owner-product-harvest-window.utils";
+import {
   PRE_SALE_DAYS_MAX,
   PRE_SALE_DAYS_MIN,
   normalizePreSaleDays,
 } from "@modules/owner-product/owner-product-pre-sale.utils";
 
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
+
+/** Omitted stays omitted. "" and null clear the override. A number must sit in 1–90. */
+export const harvestWindowDaysField = z
+  .union([
+    z.literal("").transform(() => null),
+    z.null(),
+    z.coerce
+      .number({ error: "مدت نمایش نامعتبر است" })
+      .int("مدت نمایش باید عدد صحیح باشد")
+      .min(HARVEST_WINDOW_DAYS_MIN, `حداقل ${HARVEST_WINDOW_DAYS_MIN} روز`)
+      .max(HARVEST_WINDOW_DAYS_MAX, `حداکثر ${HARVEST_WINDOW_DAYS_MAX} روز`),
+  ])
+  .optional();
 
 export const OwnerProductProcessStatusSchema = z.enum(OWNER_PRODUCT_PROCESS_STATUSES);
 
@@ -137,6 +154,8 @@ export const CreateOwnerProductBaseSchema = z.object({
     .max(PRE_SALE_DAYS_MAX)
     .optional()
     .default(PRE_SALE_DAYS_MIN),
+  /** READY_TO_HARVEST / HARVESTING / HARVESTED. Empty keeps 15 or 30. */
+  harvestWindowDays: harvestWindowDaysField,
   /** Optional Arvan VOD video (already uploaded via the video module) to attach on create. */
   videoPublicId: z.string().trim().uuid().optional(),
 });
@@ -154,6 +173,7 @@ export const ownerProductPatchFieldOverrides = {
     .min(PRE_SALE_DAYS_MIN)
     .max(PRE_SALE_DAYS_MAX)
     .optional(),
+  harvestWindowDays: harvestWindowDaysField,
 };
 
 export const CreateOwnerProductSchema = CreateOwnerProductBaseSchema.superRefine((data, ctx) => {
@@ -182,6 +202,7 @@ export const UpdateOwnerProductSchema = CreateOwnerProductBaseSchema.partial()
       .min(PRE_SALE_DAYS_MIN)
       .max(PRE_SALE_DAYS_MAX)
       .nullish(),
+    harvestWindowDays: harvestWindowDaysField,
     phone: iranPhoneSchema.nullish(),
     keptMediaIds: keptMediaIdsField,
   })

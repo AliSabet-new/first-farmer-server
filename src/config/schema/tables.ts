@@ -369,6 +369,11 @@ export const ownerProductRegistrations = mysqlTable(
     processStatus: mysqlEnum("process_status", OWNER_PRODUCT_PROCESS_STATUSES),
     /** PRE_SALE only: 15–30 days until stock-inquiry display (default 15). */
     preSaleDays: tinyint("pre_sale_days", { unsigned: true }),
+    /**
+     * Optional override for READY_TO_HARVEST / HARVESTING (default 15)
+     * and HARVESTED (default 30). Null keeps the default. Capped at 90.
+     */
+    harvestWindowDays: tinyint("harvest_window_days", { unsigned: true }),
     isFixedPrice: boolean("is_fixed_price").notNull().default(true),
     isNegotiable: boolean("is_negotiable").notNull().default(false),
     isExchangeable: boolean("is_exchangeable").notNull().default(false),
