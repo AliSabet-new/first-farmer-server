@@ -8,9 +8,10 @@ import { supplierListingsTableName, supplyStack } from "./supply-kind.utils";
 /**
  * Organic supplier browse activity score (directory + home strip).
  *
- * Trust / paid ranking is applied as a **hard lane** in ORDER BY
- * (`trust_level DESC` → featured/paid, then verified, then unverified).
- * This score only ranks **within** a trust lane: debut spotlight, catalog
+ * Directory order is a hard lane before this score:
+ * verified suppliers with a live listing, then verified suppliers without one,
+ * then unverified. Featured still beats green inside a lane.
+ * This score only ranks within that lane: debut spotlight, catalog
  * activity, reviews, and a Tehran-day / time-slot shuffle.
  */
 const FRESH_DAYS = 14;

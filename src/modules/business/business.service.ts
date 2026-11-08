@@ -572,19 +572,27 @@ export class BusinessService {
       needle ? like(child.name, `%${needle}%`) : undefined,
     );
 
-    // Hard lanes: paid/featured (3) → verified (2) → unverified (1), then
-    // activity algorithm (or explicit sort) inside each lane.
+    // Hard lanes:
+    // 1. verified (trust >= 2) that already have a live listing
+    // 2. verified without a listing
+    // 3. unverified
+    // Inside a lane, featured (3) still beats green (2), then the chosen sort.
+    const catalogLane = desc(sql<number>`CASE
+      WHEN ${businessProfiles.trustLevel} >= 2 AND ${hasProductsExists} THEN 2
+      WHEN ${businessProfiles.trustLevel} >= 2 THEN 1
+      ELSE 0
+    END`);
     const trustLane = desc(businessProfiles.trustLevel);
     const orderBy =
       sort === "rating"
-        ? [trustLane, desc(businessProfiles.trustScore), desc(businessProfiles.id)]
+        ? [catalogLane, trustLane, desc(businessProfiles.trustScore), desc(businessProfiles.id)]
         : sort === "products"
-          ? [trustLane, desc(listingCountExpr), desc(businessProfiles.id)]
+          ? [catalogLane, trustLane, desc(listingCountExpr), desc(businessProfiles.id)]
           : sort === "experience"
-            ? [trustLane, desc(child.yearsOfExperience), desc(businessProfiles.id)]
+            ? [catalogLane, trustLane, desc(child.yearsOfExperience), desc(businessProfiles.id)]
             : sort === "newest"
-              ? [trustLane, desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
-              : [trustLane, desc(supplierDiscoveryScore(goodsKind)), desc(businessProfiles.id)];
+              ? [catalogLane, trustLane, desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
+              : [catalogLane, trustLane, desc(supplierDiscoveryScore(goodsKind)), desc(businessProfiles.id)];
 
     const base = this.db.instance
       .select({
