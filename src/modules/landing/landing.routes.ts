@@ -7,6 +7,14 @@ import { LandingMapMarkersQuerySchema, LandingQuerySchema } from "@modules/landi
 
 const router = Router();
 
+router.use((_req, res, next) => {
+  res.setHeader(
+    "Cache-Control",
+    "public, max-age=60, stale-while-revalidate=300",
+  );
+  next();
+});
+
 router.get("/", validate({ query: LandingQuerySchema }), landingControllerInstance.getHome);
 router.get("/counts", landingControllerInstance.getCounts);
 router.get("/banners", landingControllerInstance.getBanners);
