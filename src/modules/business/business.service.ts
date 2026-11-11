@@ -64,6 +64,11 @@ import {
 import { parseSupplierRoles } from "@modules/business/supplier-specialty-form";
 import { resolveSupplierRoleFilterCandidates, supplierRoleMembershipWhere } from "@modules/business/supplier-role-filter.utils";
 import { TRUST_LEVEL } from "@modules/business/supplier-trust.constants";
+import {
+  assertNationalIdAvailableForUser,
+  extractRegistrationIdentity,
+  grantRegistrationTrust,
+} from "@modules/business/national-id-uniqueness.utils";
 import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
 import {
   assertGoodsBusinessKind,
@@ -1828,6 +1833,14 @@ export class BusinessService {
       }
 
       const kindPayload = parseKindPayload(application.kind, application.kindPayload);
+      const registrationIdentity = extractRegistrationIdentity(kindPayload);
+      if (registrationIdentity) {
+        await assertNationalIdAvailableForUser(
+          this.db.instance,
+          registrationIdentity.nationalId,
+          application.userId,
+        );
+      }
       let parent = await this.findParentByOwner(application.userId, tx);
 
       if (!parent) {
@@ -1848,7 +1861,7 @@ export class BusinessService {
             longitude: application.longitude,
             address: application.address,
             status: "ACTIVE",
-            // Green badge / landing require a separate trust verification step.
+            // Raised to verified in this transaction when registration included identity.
             trustLevel: TRUST_LEVEL.BASE,
             publishedAt: new Date(),
           })
@@ -1881,6 +1894,16 @@ export class BusinessService {
         address: application.address,
         ...childMediaColumnsFromApplication(application),
       });
+
+      if (registrationIdentity) {
+        await grantRegistrationTrust(tx, {
+          domain: "GOODS",
+          profileId: parent.id,
+          userId: application.userId,
+          reviewerId: adminUserId,
+          identity: registrationIdentity,
+        });
+      }
 
       const stamp = await tx
         .update(businessApplications)

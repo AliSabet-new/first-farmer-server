@@ -19,6 +19,8 @@ import {
 import {
   assertNationalIdAvailableForUser,
   extractNationalIdFromPayload,
+  extractRegistrationIdentity,
+  grantRegistrationTrust,
 } from "@modules/business/national-id-uniqueness.utils";
 import {
   coerceKindPayloadRaw,
@@ -606,7 +608,10 @@ export class ServiceApplicationService {
     }
 
     const pendingPayload = parseServicePayload(pendingApp.kindPayload);
-    const pendingNationalId = extractNationalIdFromPayload(pendingPayload.specialtyPayload);
+    const pendingIdentity = extractRegistrationIdentity(pendingPayload);
+    const pendingNationalId =
+      pendingIdentity?.nationalId ??
+      extractNationalIdFromPayload(pendingPayload.specialtyPayload);
     if (pendingNationalId) {
       await assertNationalIdAvailableForUser(
         this.db.instance,
@@ -631,7 +636,10 @@ export class ServiceApplicationService {
       if (!application) throw new AppError("این درخواست در انتظار بررسی نیست.", 409);
 
       const kindPayload = parseServicePayload(application.kindPayload);
-      const nationalId = extractNationalIdFromPayload(kindPayload.specialtyPayload);
+      const registrationIdentity = extractRegistrationIdentity(kindPayload);
+      const nationalId =
+        registrationIdentity?.nationalId ??
+        extractNationalIdFromPayload(kindPayload.specialtyPayload);
       this.assertHomeLocation(kindPayload, {
         latitude: application.latitude,
         longitude: application.longitude,
@@ -708,6 +716,16 @@ export class ServiceApplicationService {
           throw new AppError("این درخواست در انتظار بررسی نیست.", 409);
         }
 
+        if (registrationIdentity) {
+          await grantRegistrationTrust(tx, {
+            domain: "SERVICE",
+            profileId: existingProfile.id,
+            userId: application.userId,
+            reviewerId: adminUserId,
+            identity: registrationIdentity,
+          });
+        }
+
         const [updatedApp] = await tx
           .select()
           .from(serviceApplications)
@@ -770,6 +788,16 @@ export class ServiceApplicationService {
 
       if (mysqlAffectedRows(stamp) === 0) {
         throw new AppError("این درخواست در انتظار بررسی نیست.", 409);
+      }
+
+      if (registrationIdentity) {
+        await grantRegistrationTrust(tx, {
+          domain: "SERVICE",
+          profileId: inserted.id,
+          userId: application.userId,
+          reviewerId: adminUserId,
+          identity: registrationIdentity,
+        });
       }
 
       await tx

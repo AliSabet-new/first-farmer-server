@@ -17,6 +17,17 @@ import type { BusinessKind } from "@/config/schema/enums";
 import { parseSupplierRoles } from "@modules/business/supplier-specialty-form";
 import { formBoolean } from "@/common/utils/form-boolean";
 
+const registrationIdentitySchema = z
+  .object({
+    nationalId: z
+      .string()
+      .trim()
+      .regex(/^\d{10}$/, "کد ملی باید ۱۰ رقم باشد"),
+    fatherName: z.string().trim().min(2, "نام پدر را وارد کنید").max(80),
+    referralCode: z.string().trim().max(40).nullable().optional(),
+  })
+  .optional();
+
 const coverageFields = {
   coverageProvinceIds: z.array(z.coerce.number().int().positive()).max(50).default([]),
   coverageNationwide: z.boolean().default(false),
@@ -50,6 +61,7 @@ export const ProductKindPayloadSchema = z.object({
   activityCategories: z.array(z.string().trim().min(1)).min(1, "حداقل یک دسته انتخاب کنید"),
   ...dealFields,
   ...coverageFields,
+  identity: registrationIdentitySchema,
 });
 
 export const InputsKindPayloadSchema = z.object({
@@ -60,6 +72,7 @@ export const InputsKindPayloadSchema = z.object({
   activityCategories: z.array(z.enum(INPUTS_ACTIVITY_CATEGORIES)).min(1, "حداقل یک دسته انتخاب کنید"),
   ...dealFields,
   ...coverageFields,
+  identity: registrationIdentitySchema,
 });
 
 export const EquipmentKindPayloadSchema = z.object({
@@ -70,6 +83,7 @@ export const EquipmentKindPayloadSchema = z.object({
   activityCategories: z.array(z.enum(EQUIPMENT_ACTIVITY_CATEGORIES)).min(1, "حداقل یک دسته انتخاب کنید"),
   ...dealFields,
   ...coverageFields,
+  identity: registrationIdentitySchema,
 });
 
 /** Farming SERVICE PROVIDERS — categories, not goods-supplier roles. No listings / inquiries. */
@@ -88,6 +102,7 @@ export const ServiceKindPayloadSchema = z
     yearsOfExperience: z.coerce.number().int().min(0).max(80).optional().nullable(),
     interestTags: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
     specialtyPayload: z.record(z.string(), z.unknown()).default({}),
+    identity: registrationIdentitySchema,
   })
   .superRefine((data, ctx) => {
     if (!data.coverageNationwide && data.coverageProvinceIds.length === 0) {

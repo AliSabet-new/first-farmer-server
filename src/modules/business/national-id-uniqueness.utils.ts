@@ -1,7 +1,15 @@
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 
-import { serviceProfiles, serviceTrustVerifications, supplierTrustVerifications } from "@/config";
+import {
+  businessProfiles,
+  serviceProfiles,
+  serviceTrustVerifications,
+  supplierTrustVerifications,
+} from "@/config";
+import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, type DBService } from "@/core";
+import { TRUST_LEVEL } from "@modules/business/supplier-trust.constants";
+import { SERVICE_TRUST_LEVEL } from "@modules/service-providers/service-trust.constants";
 
 const DUPLICATE_NATIONAL_ID_MESSAGE =
   "این کد ملی قبلاً برای تأمین‌کننده یا خدمات‌دهنده دیگری ثبت شده است.";
@@ -32,6 +40,148 @@ export function extractNationalIdFromPayload(payload: unknown): string | null {
     if (nested) return nested;
   }
   return null;
+}
+
+export type RegistrationIdentity = {
+  nationalId: string;
+  fatherName: string;
+  referralCode: string | null;
+};
+
+/** Identity collected on the registration form (کد ملی، نام پدر، کد معرف). */
+export function extractRegistrationIdentity(payload: unknown): RegistrationIdentity | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const root = payload as Record<string, unknown>;
+  const identity = root.identity;
+  if (identity && typeof identity === "object" && !Array.isArray(identity)) {
+    const row = identity as Record<string, unknown>;
+    const nationalId = typeof row.nationalId === "string" ? row.nationalId.trim() : "";
+    const fatherName = typeof row.fatherName === "string" ? row.fatherName.trim() : "";
+    const referralCode = typeof row.referralCode === "string" ? row.referralCode.trim() : "";
+    if (/^\d{10}$/.test(nationalId) && fatherName.length >= 2) {
+      return { nationalId, fatherName, referralCode: referralCode || null };
+    }
+  }
+  for (const value of Object.values(root)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const nested = extractRegistrationIdentity(value);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+/**
+ * Registration already collected identity, so approving the application
+ * grants the verified badge without a second user form.
+ */
+export async function grantRegistrationTrust(
+  tx: DbOrTx,
+  input: {
+    domain: "GOODS" | "SERVICE";
+    profileId: number;
+    userId: number;
+    reviewerId: number;
+    identity: RegistrationIdentity;
+  },
+) {
+  const now = new Date();
+  const payload = {
+    identity: {
+      nationalId: input.identity.nationalId,
+      fatherName: input.identity.fatherName,
+      referralCode: input.identity.referralCode,
+    },
+    source: "REGISTRATION",
+  };
+
+  if (input.domain === "GOODS") {
+    const [existing] = await tx
+      .select({ id: supplierTrustVerifications.id })
+      .from(supplierTrustVerifications)
+      .where(
+        and(
+          eq(supplierTrustVerifications.businessId, input.profileId),
+          eq(supplierTrustVerifications.kind, "SPECIALTY"),
+          inArray(supplierTrustVerifications.status, ["PENDING", "APPROVED"]),
+        ),
+      )
+      .limit(1);
+
+    if (existing) return;
+
+    await tx.insert(supplierTrustVerifications).values({
+      businessId: input.profileId,
+      userId: input.userId,
+      status: "APPROVED",
+      kind: "SPECIALTY",
+      targetLevel: TRUST_LEVEL.VERIFIED,
+      payload,
+      documents: [],
+      nationalId: input.identity.nationalId,
+      reviewedBy: input.reviewerId,
+      reviewedAt: now,
+    });
+
+    const [profile] = await tx
+      .select({ trustLevel: businessProfiles.trustLevel })
+      .from(businessProfiles)
+      .where(eq(businessProfiles.id, input.profileId))
+      .limit(1);
+    if ((profile?.trustLevel ?? TRUST_LEVEL.BASE) < TRUST_LEVEL.VERIFIED) {
+      await tx
+        .update(businessProfiles)
+        .set({ trustLevel: TRUST_LEVEL.VERIFIED })
+        .where(eq(businessProfiles.id, input.profileId));
+    }
+
+    await tx
+      .update(serviceProfiles)
+      .set({ nationalId: input.identity.nationalId })
+      .where(and(eq(serviceProfiles.ownerUserId, input.userId), isNull(serviceProfiles.deletedAt)));
+    return;
+  }
+
+  const [existing] = await tx
+    .select({ id: serviceTrustVerifications.id })
+    .from(serviceTrustVerifications)
+    .where(
+      and(
+        eq(serviceTrustVerifications.serviceProfileId, input.profileId),
+        eq(serviceTrustVerifications.kind, "SPECIALTY"),
+        inArray(serviceTrustVerifications.status, ["PENDING", "APPROVED"]),
+      ),
+    )
+    .limit(1);
+
+  if (existing) return;
+
+  await tx.insert(serviceTrustVerifications).values({
+    serviceProfileId: input.profileId,
+    userId: input.userId,
+    status: "APPROVED",
+    kind: "SPECIALTY",
+    targetLevel: SERVICE_TRUST_LEVEL.VERIFIED,
+    payload,
+    documents: [],
+    nationalId: input.identity.nationalId,
+    reviewedBy: input.reviewerId,
+    reviewedAt: now,
+  });
+
+  const [profile] = await tx
+    .select({ trustLevel: serviceProfiles.trustLevel })
+    .from(serviceProfiles)
+    .where(eq(serviceProfiles.id, input.profileId))
+    .limit(1);
+  await tx
+    .update(serviceProfiles)
+    .set({
+      nationalId: input.identity.nationalId,
+      ...((profile?.trustLevel ?? SERVICE_TRUST_LEVEL.BASE) < SERVICE_TRUST_LEVEL.VERIFIED
+        ? { trustLevel: SERVICE_TRUST_LEVEL.VERIFIED }
+        : {}),
+    })
+    .where(eq(serviceProfiles.id, input.profileId));
 }
 
 /**
