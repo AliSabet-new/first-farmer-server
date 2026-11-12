@@ -89,12 +89,22 @@ function toFsPath(raw?: string | null): string | null {
 }
 
 function commerceColumns(data: CreateSupplierListingSchemaType | UpdateSupplierListingSchemaType, partial = false) {
+  const basePrice = data.basePrice !== undefined ? toDecimalString(data.basePrice) : undefined;
+  // No base price ⇒ no discount. Explicit discount null clears it.
+  const discount =
+    basePrice === null
+      ? null
+      : data.discount !== undefined
+        ? toDecimalString(data.discount)
+        : undefined;
+
   return {
     title: data.title,
     description: data.description,
     categoryId: data.categoryId === undefined && partial ? undefined : (data.categoryId ?? null),
     unit: data.unit,
-    basePrice: data.basePrice !== undefined ? toDecimalString(data.basePrice) : undefined,
+    basePrice,
+    discount,
     priceUnit: data.priceUnit === undefined && partial ? undefined : (data.priceUnit ?? null),
     minOrderQty: data.minOrderQty !== undefined ? toDecimalString(data.minOrderQty) : undefined,
     minOrderUnit: data.minOrderUnit === undefined && partial ? undefined : (data.minOrderUnit ?? null),
@@ -772,6 +782,7 @@ export class SupplierListingService {
         categoryId: commerce.categoryId ?? null,
         unit: data.unit,
         basePrice: commerce.basePrice ?? null,
+        discount: commerce.discount ?? null,
         priceUnit: commerce.priceUnit ?? null,
         minOrderQty: commerce.minOrderQty ?? null,
         minOrderUnit: commerce.minOrderUnit ?? null,
@@ -810,6 +821,7 @@ export class SupplierListingService {
         categoryId: commerce.categoryId ?? null,
         unit: data.unit,
         basePrice: commerce.basePrice ?? null,
+        discount: commerce.discount ?? null,
         priceUnit: commerce.priceUnit ?? null,
         minOrderQty: commerce.minOrderQty ?? null,
         minOrderUnit: commerce.minOrderUnit ?? null,
@@ -849,6 +861,7 @@ export class SupplierListingService {
         categoryId: commerce.categoryId ?? null,
         unit: data.unit,
         basePrice: commerce.basePrice ?? null,
+        discount: commerce.discount ?? null,
         priceUnit: commerce.priceUnit ?? null,
         minOrderQty: commerce.minOrderQty ?? null,
         minOrderUnit: commerce.minOrderUnit ?? null,
@@ -986,6 +999,7 @@ export class SupplierListingService {
       businessId: listings.businessId,
       title: listings.title,
       basePrice: listings.basePrice,
+      discount: listings.discount,
       priceUnit: listings.priceUnit,
       unit: listings.unit,
       minOrderQty: listings.minOrderQty,
@@ -1038,6 +1052,7 @@ export class SupplierListingService {
       businessId: number;
       title: string;
       basePrice: string | null;
+      discount?: string | null;
       priceUnit: string | null;
       unit: string;
       minOrderQty: string | null;
@@ -1069,6 +1084,7 @@ export class SupplierListingService {
       businessId: row.businessId,
       title: row.title.trim(),
       basePrice: row.basePrice,
+      discount: row.basePrice == null ? null : (row.discount ?? null),
       priceUnit: row.priceUnit,
       unit: row.unit,
       minOrderQty: row.minOrderQty,
@@ -1164,13 +1180,18 @@ export class SupplierListingService {
       list.push(item);
       byListing.set(item.listingId, list);
     }
-    return rows.map((row) => ({
-      ...row,
-      media: byListing.get(row.id) ?? [],
-      coverImage: byListing.get(row.id)?.[0]?.filePath ?? null,
-      kind: "SUPPLIER_CATALOG" as const,
-      priceOnRequest: (row as { basePrice?: string | number | null }).basePrice == null,
-    }));
+    return rows.map((row) => {
+      const basePrice = (row as { basePrice?: string | number | null }).basePrice;
+      const discount = (row as { discount?: string | number | null }).discount;
+      return {
+        ...row,
+        media: byListing.get(row.id) ?? [],
+        coverImage: byListing.get(row.id)?.[0]?.filePath ?? null,
+        kind: "SUPPLIER_CATALOG" as const,
+        priceOnRequest: basePrice == null,
+        discount: basePrice == null ? null : (discount ?? null),
+      };
+    });
   }
 
   private async requireOwnedBusiness(userId: number, kind: BusinessKind) {

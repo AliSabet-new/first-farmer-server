@@ -31,6 +31,12 @@ const optionalPositive = z.preprocess(
   z.coerce.number().nonnegative().nullable().optional(),
 );
 
+/** Percent discount 0–100; "" / "null" clears. */
+const optionalDiscount = z.preprocess(
+  emptyToNull,
+  z.coerce.number().min(0).max(100).nullable().optional(),
+);
+
 const optionalUnit = z.preprocess(emptyToNull, z.enum(PRICE_UNITS).nullable().optional());
 
 const jsonRecord = z.preprocess((value) => {
@@ -57,6 +63,7 @@ const listingCommerceFields = {
   ),
   unit: z.enum(PRICE_UNITS).optional(),
   basePrice: optionalPositive,
+  discount: optionalDiscount,
   priceUnit: optionalUnit,
   minOrderQty: optionalPositive,
   minOrderUnit: optionalUnit,

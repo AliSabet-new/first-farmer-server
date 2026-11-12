@@ -834,6 +834,13 @@
       "when": 1789500000000,
       "tag": "0119_admin_permission_labels",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "5",
+      "when": 1789600000000,
+      "tag": "0120_supplier_listing_discount",
+      "breakpoints": true
     }
   ]
 }
