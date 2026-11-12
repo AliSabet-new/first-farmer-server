@@ -25,6 +25,8 @@ declare global {
     interface Request {
       userId?: number;
       role?: string;
+      /** Resolved admin permission slugs for the current request (panel roles only). */
+      adminPermissions?: string[];
       /** From access JWT when present; null if user has no vendor. */
       vendorId?: number | null;
       tokenId?: number;

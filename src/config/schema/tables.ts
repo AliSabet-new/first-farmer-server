@@ -3252,6 +3252,64 @@ export const serviceJobEvents = mysqlTable(
   ],
 );
 
+/* ─── Admin departments / permissions catalog (STAFF grants) ─── */
+
+export const adminDepartments = mysqlTable(
+  "admin_departments",
+  {
+    id: bigPk(),
+    slug: varchar("slug", { length: 64 }).notNull(),
+    labelFa: varchar("label_fa", { length: 120 }).notNull(),
+    sortOrder: int("sort_order", { unsigned: true }).notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_admin_departments_slug").on(t.slug),
+    index("ix_admin_departments_sort").on(t.sortOrder),
+  ],
+);
+
+export const adminPermissions = mysqlTable(
+  "admin_permissions",
+  {
+    id: bigPk(),
+    departmentId: bigint("department_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => adminDepartments.id, { onDelete: "restrict", onUpdate: "cascade" }),
+    slug: varchar("slug", { length: 64 }).notNull(),
+    labelFa: varchar("label_fa", { length: 120 }).notNull(),
+    sortOrder: int("sort_order", { unsigned: true }).notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uk_admin_permissions_slug").on(t.slug),
+    index("ix_admin_permissions_department").on(t.departmentId, t.sortOrder),
+  ],
+);
+
+export const adminStaffPermissions = mysqlTable(
+  "admin_staff_permissions",
+  {
+    id: bigPk(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    permissionId: bigint("permission_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => adminPermissions.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    grantedByUserId: bigint("granted_by_user_id", { mode: "number", unsigned: true }).references(
+      () => users.id,
+      { onDelete: "set null", onUpdate: "cascade" },
+    ),
+    createdAt: createdAtCol(),
+  },
+  (t) => [
+    uniqueIndex("uk_admin_staff_permissions_user_perm").on(t.userId, t.permissionId),
+    index("ix_admin_staff_permissions_user").on(t.userId),
+    index("ix_admin_staff_permissions_permission").on(t.permissionId),
+  ],
+);
+
 const SMS_BROADCAST_KINDS = ["classified", "owner-product", "inputs-equipment", "product-supplier"] as const;
 
 /** One row per spreadsheet SMS attempt, so admin can see field, repeat count, and whether the phone is a user. */

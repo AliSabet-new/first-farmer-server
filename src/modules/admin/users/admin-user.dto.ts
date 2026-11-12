@@ -17,6 +17,23 @@ export const FindUsersQuery = z.object({
   isBanned: z.coerce.boolean().optional(),
 });
 
+const permissionIdsSchema = z.preprocess((value) => {
+  if (value == null || value === "") return undefined;
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      /* comma-separated fallback */
+    }
+    return trimmed.split(",").map((part) => part.trim()).filter(Boolean);
+  }
+  return value;
+}, z.array(z.coerce.number().int().positive()).optional());
+
 const userFields = {
   firstName: z.string().trim().max(100).optional().nullable(),
   lastName: z.string().trim().max(100).optional().nullable(),
@@ -31,6 +48,8 @@ const userFields = {
   responseStatus: z.enum(USER_RESPONSE_STATUSES).optional(),
   smsNotificationsEnabled: z.coerce.boolean().optional(),
   clearAvatar: z.coerce.boolean().optional(),
+  /** STAFF only — FK ids into admin_permissions (users slug rejected server-side). */
+  permissionIds: permissionIdsSchema,
 } as const;
 
 const refineUserBanFields = (data: { isBanned?: boolean; banReason?: string | null }, ctx: z.RefinementCtx) => {

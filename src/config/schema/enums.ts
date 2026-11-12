@@ -1,12 +1,8 @@
 export const ROLES = [
   "SUPER_ADMIN",
   "ADMIN",
-  /** Content editor — blog / podcast only. */
-  "ADMIN_BLOG",
-  /** Listings editor — classified ads + owner products (+ promotions). */
-  "ADMIN_LISTINGS",
-  /** Supply network — suppliers + service providers. */
-  "ADMIN_SUPPLY",
+  /** Panel access via admin_staff_permissions grants (multi-department). */
+  "STAFF",
   "SELLER",
   "CUSTOMER",
   "VERIFIED_CUSTOMER",

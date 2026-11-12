@@ -6,9 +6,11 @@ import { AppError, authMiddlewareInstance, catchAsync } from "@/core";
 import {
   ADMIN_PANEL_ROLES,
   ADMIN_ROUTE_PERMISSION,
-  roleHasPermission,
+  hasAdminPermission,
+  resolveAdminPermissions,
   type AdminPermission,
 } from "@modules/admin/admin-permissions";
+import { adminStaffPermissionRoutes, adminStaffPermissionService } from "@modules/admin/staff-permissions";
 import { adminNotificationRoutes } from "@modules/admin/notifications";
 import { adminUserRoutes } from "@modules/admin/users";
 import { adminBlockedPhoneRoutes } from "@modules/admin/blocked-phones/admin-blocked-phone.routes";
@@ -42,9 +44,29 @@ import { adminServiceRoutes, adminServiceApplicationRoutes } from "@modules/serv
 
 const router = Router();
 
+const attachAdminPermissions = catchAsync(async (req, _res, next) => {
+  if (!req.userId || !req.role) {
+    return next(new AppError(...ErrorDefinitions.Auth.Unauthorized));
+  }
+
+  if (req.role === "SUPER_ADMIN" || req.role === "ADMIN") {
+    req.adminPermissions = [...resolveAdminPermissions(req.role, [])];
+    return next();
+  }
+
+  if (req.role === "STAFF") {
+    const slugs = await adminStaffPermissionService.listGrantSlugsForUser(req.userId);
+    req.adminPermissions = [...resolveAdminPermissions("STAFF", slugs)];
+    return next();
+  }
+
+  req.adminPermissions = [];
+  next();
+});
+
 const requirePermission = (permission: AdminPermission) =>
   catchAsync(async (req, _res, next) => {
-    if (!roleHasPermission(req.role, permission)) {
+    if (!hasAdminPermission(req.adminPermissions, permission)) {
       return next(new AppError(...ErrorDefinitions.Auth.Forbidden));
     }
     next();
@@ -58,7 +80,10 @@ const mount = (path: keyof typeof ADMIN_ROUTE_PERMISSION, routes: Router) => {
 router.use(
   authMiddlewareInstance.authenticate,
   authMiddlewareInstance.authorization([...ADMIN_PANEL_ROLES]),
+  attachAdminPermissions,
 );
+
+router.use("/permission-catalog", adminStaffPermissionRoutes);
 
 mount("notifications", adminNotificationRoutes);
 mount("users", adminUserRoutes);

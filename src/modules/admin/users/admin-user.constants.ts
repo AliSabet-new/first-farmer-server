@@ -5,7 +5,7 @@ import { ADMIN_PANEL_ROLES } from "@modules/admin/admin-permissions";
 
 export const DEFAULT_AVATAR = "public/avatars/default.webp";
 
-/** Roles that can open the admin panel (full + scoped). */
+/** Roles that can open the admin panel. */
 export const PRIVILEGED_ROLES: readonly string[] = ADMIN_PANEL_ROLES;
 
 /** Only SUPER_ADMIN may assign any admin-panel role. */

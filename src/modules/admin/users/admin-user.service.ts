@@ -12,6 +12,7 @@ import { toLatinDigits } from "@/common/utils/phone";
 import { AppError, DBService, dbServiceInstance, JwtUtil, jwtUtilInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
+import { adminStaffPermissionService } from "@modules/admin/staff-permissions";
 import { DETAIL_COLUMNS, LIST_COLUMNS, PRIVILEGED_ROLES, SORT_MAP } from "@modules/admin/users/admin-user.constants";
 import { assertUserCanAccess } from "@modules/user/user-access.utils";
 import { normalizeBanExpiryDate } from "@modules/user/user-ban.utils";
@@ -97,8 +98,12 @@ export class AdminUserService {
     const creditLimit = Number(walletCreditLimit ?? 0);
     const balanceHeld = Number(walletBalanceHeld ?? 0);
 
+    const permissions =
+      user.role === "STAFF" ? await adminStaffPermissionService.listGrantsForUser(id) : [];
+
     return {
       ...user,
+      permissions,
       wallet: {
         id: walletId,
         balance,
@@ -116,26 +121,27 @@ export class AdminUserService {
     };
   }
 
-  async create(data: CreateData, avatar?: string) {
+  async create(data: CreateData, avatar: string | undefined, actorUserId: number) {
     try {
+      const { permissionIds, ...userData } = data;
       const userId = await this.db.instance.transaction(async (tx) => {
         const [row] = await tx
           .insert(users)
           .values({
-            phone: data.phone,
-            firstName: data.firstName,
-            lastName: data.lastName,
-            email: data.email,
-            username: data.username,
-            role: data.role,
-            status: data.status,
-            isVerified: data.isVerified,
-            isBanned: data.isBanned,
-            banReason: data.banReason,
-            banExpiry: normalizeBanExpiryDate(data.banExpiry),
-            bannedAt: data.isBanned ? new Date() : null,
-            responseStatus: data.responseStatus,
-            smsNotificationsEnabled: data.smsNotificationsEnabled,
+            phone: userData.phone,
+            firstName: userData.firstName,
+            lastName: userData.lastName,
+            email: userData.email,
+            username: userData.username,
+            role: userData.role,
+            status: userData.status,
+            isVerified: userData.isVerified,
+            isBanned: userData.isBanned,
+            banReason: userData.banReason,
+            banExpiry: normalizeBanExpiryDate(userData.banExpiry),
+            bannedAt: userData.isBanned ? new Date() : null,
+            responseStatus: userData.responseStatus,
+            smsNotificationsEnabled: userData.smsNotificationsEnabled,
             ...(avatar ? { avatar } : {}),
           })
           .$returningId();
@@ -144,47 +150,81 @@ export class AdminUserService {
         return row.id;
       });
 
+      await adminStaffPermissionService.replaceGrants({
+        userId,
+        permissionIds: permissionIds ?? [],
+        grantedByUserId: actorUserId,
+        role: userData.role,
+      });
+
       return this.findOne(userId);
     } catch (error) {
       this.throwWriteError(error);
     }
   }
 
-  async update(id: number, data: UpdateData, avatar?: string) {
+  async update(id: number, data: UpdateData, avatar: string | undefined, actorUserId: number) {
     await this.assertExists(id);
 
+    const { permissionIds, ...userData } = data;
+
     const payload = patchPayload({
-      phone: data.phone,
-      firstName: data.firstName,
-      lastName: data.lastName,
-      email: data.email,
-      username: data.username,
-      role: data.role,
-      status: data.status,
-      isVerified: data.isVerified,
-      isBanned: data.isBanned,
-      banReason: data.banReason,
-      banExpiry: data.banExpiry !== undefined ? normalizeBanExpiryDate(data.banExpiry) : undefined,
-      responseStatus: data.responseStatus,
-      smsNotificationsEnabled: data.smsNotificationsEnabled,
+      phone: userData.phone,
+      firstName: userData.firstName,
+      lastName: userData.lastName,
+      email: userData.email,
+      username: userData.username,
+      role: userData.role,
+      status: userData.status,
+      isVerified: userData.isVerified,
+      isBanned: userData.isBanned,
+      banReason: userData.banReason,
+      banExpiry: userData.banExpiry !== undefined ? normalizeBanExpiryDate(userData.banExpiry) : undefined,
+      responseStatus: userData.responseStatus,
+      smsNotificationsEnabled: userData.smsNotificationsEnabled,
       ...(avatar ? { avatar } : {}),
     }) as Record<string, unknown>;
 
-    if (data.isBanned === true) {
+    if (userData.isBanned === true) {
       payload.bannedAt = new Date();
-    } else if (data.isBanned === false) {
+    } else if (userData.isBanned === false) {
       payload.bannedAt = null;
       payload.banReason = null;
       payload.banExpiry = null;
     }
 
-    if (Object.keys(payload).length === 0) return this.findOne(id);
-
     try {
-      await this.db.instance.update(users).set(payload).where(eq(users.id, id));
-      if (data.isBanned === true) {
+      if (Object.keys(payload).length > 0) {
+        await this.db.instance.update(users).set(payload).where(eq(users.id, id));
+      }
+      if (userData.isBanned === true) {
         await businessServiceInstance.suspendByOwnerUserId(id);
       }
+
+      if (permissionIds !== undefined || userData.role !== undefined) {
+        const [current] = await this.db.instance
+          .select({ role: users.role })
+          .from(users)
+          .where(eq(users.id, id))
+          .limit(1);
+        const role = current?.role;
+        if (role !== "STAFF") {
+          await adminStaffPermissionService.replaceGrants({
+            userId: id,
+            permissionIds: [],
+            grantedByUserId: actorUserId,
+            role,
+          });
+        } else if (permissionIds !== undefined) {
+          await adminStaffPermissionService.replaceGrants({
+            userId: id,
+            permissionIds,
+            grantedByUserId: actorUserId,
+            role,
+          });
+        }
+      }
+
       return this.findOne(id);
     } catch (error) {
       this.throwWriteError(error);

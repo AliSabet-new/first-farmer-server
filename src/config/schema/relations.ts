@@ -55,6 +55,9 @@ import {
   serviceQuoteMedia,
   serviceJobEvents,
   supplierTrustVerifications,
+  adminDepartments,
+  adminPermissions,
+  adminStaffPermissions,
 } from "@/config/schema/tables";
 
 export const usersRelations = relations(users, ({ many, one }) => ({
@@ -67,6 +70,7 @@ export const usersRelations = relations(users, ({ many, one }) => ({
   payments: many(payments),
   invoices: many(invoices, { relationName: "invoiceOwner" }),
   legacyIds: many(userLegacyIds),
+  adminStaffPermissions: many(adminStaffPermissions, { relationName: "staffPermissionGrants" }),
   referralCode: one(referralCodes, {
     fields: [users.id],
     references: [referralCodes.userId],
@@ -76,6 +80,35 @@ export const usersRelations = relations(users, ({ many, one }) => ({
     fields: [users.id],
     references: [referrals.inviteeUserId],
     relationName: "referralReceived",
+  }),
+}));
+
+export const adminDepartmentsRelations = relations(adminDepartments, ({ many }) => ({
+  permissions: many(adminPermissions),
+}));
+
+export const adminPermissionsRelations = relations(adminPermissions, ({ one, many }) => ({
+  department: one(adminDepartments, {
+    fields: [adminPermissions.departmentId],
+    references: [adminDepartments.id],
+  }),
+  staffGrants: many(adminStaffPermissions),
+}));
+
+export const adminStaffPermissionsRelations = relations(adminStaffPermissions, ({ one }) => ({
+  user: one(users, {
+    fields: [adminStaffPermissions.userId],
+    references: [users.id],
+    relationName: "staffPermissionGrants",
+  }),
+  permission: one(adminPermissions, {
+    fields: [adminStaffPermissions.permissionId],
+    references: [adminPermissions.id],
+  }),
+  grantedBy: one(users, {
+    fields: [adminStaffPermissions.grantedByUserId],
+    references: [users.id],
+    relationName: "staffPermissionGrantedBy",
   }),
 }));
 

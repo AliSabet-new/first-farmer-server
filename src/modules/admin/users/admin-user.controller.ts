@@ -36,16 +36,22 @@ export class AdminUserController {
   create = catchAsync<CreateUserBodyType>(async (req, res) => {
     const { clearAvatar, ...data } = req.body;
     this.guardPrivilegedRole(req.role, data.role);
+    if (data.permissionIds != null && req.role !== "SUPER_ADMIN") {
+      throw createError(Errors.Forbidden);
+    }
     const avatar = this.resolveAvatar(req, clearAvatar);
-    const user = await this.service.create(data, avatar);
+    const user = await this.service.create(data, avatar, req.userId!);
     res.status(201).json(ApiResponse.success(user, "کاربر با موفقیت ایجاد شد"));
   });
 
   update = catchAsync<UpdateUserBodyType>(async (req, res) => {
     const { clearAvatar, ...data } = req.body;
     this.guardPrivilegedRole(req.role, data.role);
+    if (data.permissionIds != null && req.role !== "SUPER_ADMIN") {
+      throw createError(Errors.Forbidden);
+    }
     const avatar = this.resolveAvatar(req, clearAvatar);
-    const user = await this.service.update(AdminUtils.parseId(req), data, avatar);
+    const user = await this.service.update(AdminUtils.parseId(req), data, avatar, req.userId!);
     res.json(ApiResponse.success(user, "کاربر با موفقیت به‌روزرسانی شد"));
   });
 
@@ -86,7 +92,7 @@ export class AdminUserController {
   });
 
   private guardPrivilegedRole(actorRole: string | undefined, targetRole: string | undefined) {
-    // Only SUPER_ADMIN may grant admin-panel roles (ADMIN, scoped staff, etc.).
+    // Only SUPER_ADMIN may grant admin-panel roles (ADMIN, STAFF, SUPER_ADMIN).
     if (targetRole && ADMIN_ASSIGN_ROLES.includes(targetRole) && actorRole !== "SUPER_ADMIN") {
       throw createError(Errors.Forbidden);
     }

@@ -8,6 +8,8 @@ import { buildSavedItemLiveWhere } from "@modules/saved-item/saved-item-entity.u
 
 import type { UserProfileQuerySchemaType, UserUpdateSchemaType } from "@modules/user/user.dto";
 import { followServiceInstance } from "@modules/follow/follow.service";
+import { adminStaffPermissionService } from "@modules/admin/staff-permissions";
+import { isAdminPanelRole } from "@modules/admin/admin-permissions";
 
 export class UserService {
   constructor(private readonly db: DBService) {}
@@ -68,7 +70,10 @@ export class UserService {
           .from(users)
           .where(and(eq(users.id, userId), isNull(users.deletedAt)));
         this.checkExist(basicUser, ErrorDefinitions.Resource.NotFound);
-        return basicUser;
+        const permissions = isAdminPanelRole(basicUser.role)
+          ? [...(await adminStaffPermissionService.resolveForUser(userId, basicUser.role))]
+          : [];
+        return { ...basicUser, permissions };
       }
 
       const [row] = await this.db.instance
@@ -133,8 +138,13 @@ export class UserService {
       const creditLimit = Number(walletCreditLimit ?? 0);
       const balanceHeld = Number(walletBalanceHeld ?? 0);
 
+      const permissions = isAdminPanelRole(user.role)
+        ? [...(await adminStaffPermissionService.resolveForUser(userId, user.role))]
+        : [];
+
       return {
         ...user,
+        permissions,
         wallet: {
           id: walletId,
           balance,

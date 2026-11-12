@@ -820,6 +820,20 @@
       "when": 1789300000000,
       "tag": "0117_admin_scoped_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "5",
+      "when": 1789400000000,
+      "tag": "0118_admin_staff_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "5",
+      "when": 1789500000000,
+      "tag": "0119_admin_permission_labels",
+      "breakpoints": true
     }
   ]
 }
