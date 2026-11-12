@@ -17,6 +17,12 @@ export class LandingController {
     res.json(ApiResponse.success(data));
   });
 
+  getBelowFold = catchAsync(async (req, res) => {
+    const query = (req.validatedQuery ?? {}) as Partial<LandingQuerySchemaType>;
+    const data = await this.service.getBelowFold(query);
+    res.json(ApiResponse.success(data));
+  });
+
   getCounts = catchAsync(async (_req, res) => {
     const data = await this.service.getCounts();
     res.json(ApiResponse.success(data));

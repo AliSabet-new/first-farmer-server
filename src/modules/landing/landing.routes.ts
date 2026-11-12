@@ -17,6 +17,19 @@ router.use((_req, res, next) => {
 
 router.get("/", validate({ query: LandingQuerySchema }), landingControllerInstance.getHome);
 router.get("/bootstrap", landingControllerInstance.getBootstrap);
+router.get(
+  "/below-fold",
+  validate({
+    query: LandingQuerySchema.pick({
+      classifiedLimit: true,
+      ownerProductLimit: true,
+      articleLimit: true,
+      eventLimit: true,
+      hotSearchLimit: true,
+    }),
+  }),
+  landingControllerInstance.getBelowFold,
+);
 router.get("/counts", landingControllerInstance.getCounts);
 router.get("/banners", landingControllerInstance.getBanners);
 router.get("/popups", landingControllerInstance.getPopups);

@@ -294,20 +294,49 @@ export class LandingService {
     };
   }
 
-  /** Above-fold home payload: one round-trip for banners, stories, suppliers, popups. */
+  /**
+   * Above-fold home payload: banners, story rings, newest suppliers.
+   * Popups and full story clips stay on their own routes (client fetch).
+   */
   async getBootstrap() {
-    const [banners, popups, stories, newestSuppliers] = await Promise.all([
+    const [banners, stories, newestSuppliers] = await Promise.all([
       this.getBanners(),
-      this.getPopups(),
-      this.getStories(),
+      this.getStoriesList(),
       this.getNewestSuppliers(),
     ]);
 
     return {
       banners: { items: banners },
-      popups: { items: popups },
       stories,
       newestSuppliers,
+    };
+  }
+
+  /** Below-fold carousels in one round-trip when the user scrolls near them. */
+  async getBelowFold(query: Partial<LandingQuerySchemaType> = {}) {
+    const [
+      ownerProducts,
+      marketPrices,
+      ads,
+      news,
+      events,
+      hotSearches,
+    ] = await Promise.all([
+      this.getOwnerProducts(query.ownerProductLimit ?? 8),
+      this.getMarketPrices(),
+      this.getAds(query.classifiedLimit ?? 8),
+      this.getNews(query.articleLimit ?? 8),
+      this.getEvents(query.eventLimit ?? 4),
+      this.getHotSearches(query.hotSearchLimit ?? 6),
+    ]);
+
+    return {
+      ownerProducts,
+      marketPrices,
+      ads,
+      news,
+      events,
+      hotSearches,
     };
   }
 
@@ -629,11 +658,54 @@ export class LandingService {
     return stats;
   }
 
+  /** Ring/list payload only — cover thumb + metadata; player uses getStories(). */
+  async getStoriesList() {
+    const active = await this.loadActiveLandingStories();
+    if (active.length === 0) return { items: [] };
+
+    const coverVideoIds = active.flatMap((item) => {
+      for (const clip of item.clips) {
+        if (clip.kind === "image" && clip.imageUrl) return [];
+        if (clip.kind === "video") return [clip.videoPublicId];
+      }
+      return [];
+    });
+    const ready = coverVideoIds.length
+      ? await videoServiceInstance.getEmbedByPublicIds(coverVideoIds, 80)
+      : [];
+    const byId = new Map(ready.map((video) => [video.publicId, video]));
+
+    return {
+      items: active.flatMap((item) => {
+        let coverUrl: string | null = null;
+        for (const clip of item.clips) {
+          if (clip.kind === "image" && clip.imageUrl) {
+            coverUrl = clip.imageUrl;
+            break;
+          }
+          if (clip.kind === "video") {
+            const thumb = byId.get(clip.videoPublicId)?.thumbnailUrl ?? null;
+            if (thumb) {
+              coverUrl = thumb;
+              break;
+            }
+          }
+        }
+        if (!coverUrl) return [];
+        return [
+          {
+            id: item.id,
+            title: item.title,
+            linkUrl: item.linkUrl ?? null,
+            coverUrl,
+          },
+        ];
+      }),
+    };
+  }
+
   async getStories() {
-    const setting = await platformSettingsServiceInstance.get("landing_stories");
-    const active = [...setting.items]
-      .filter((item) => item.isActive)
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+    const active = await this.loadActiveLandingStories();
     if (active.length === 0) return { items: [] };
 
     const ready = await videoServiceInstance.getEmbedByPublicIds(
@@ -649,7 +721,7 @@ export class LandingService {
 
     return {
       items: active.flatMap((item) => {
-        type ClipExtras = { caption: string | null; links: StoryLinkCard[] };
+        type ClipExtras = { caption?: string; links?: StoryLinkCard[] };
         const clips: Array<
           | ({ kind: "image"; imageUrl: string; durationSec: number } & ClipExtras)
           | ({
@@ -659,18 +731,20 @@ export class LandingService {
               status: string;
               playerUrl: string | null;
               hlsUrl: string | null;
-              mp4Url: string | null;
+              mp4Url?: string | null;
               thumbnailUrl: string | null;
               durationSec: number | null;
             } & ClipExtras)
         > = [];
         for (const clip of item.clips) {
+          const caption = clip.caption?.trim() || null;
+          const links = clip.links.flatMap((link) => {
+            const card = cards.get(storyLinkKey(link));
+            return card ? [card] : [];
+          });
           const extras: ClipExtras = {
-            caption: clip.caption?.trim() || null,
-            links: clip.links.flatMap((link) => {
-              const card = cards.get(storyLinkKey(link));
-              return card ? [card] : [];
-            }),
+            ...(caption ? { caption } : {}),
+            ...(links.length ? { links } : {}),
           };
           if (clip.kind === "image") {
             clips.push({
@@ -691,7 +765,7 @@ export class LandingService {
             status: video.status,
             playerUrl: video.playerUrl,
             hlsUrl: video.hlsUrl,
-            mp4Url: video.mp4Url,
+            ...(video.mp4Url ? { mp4Url: video.mp4Url } : {}),
             thumbnailUrl: video.thumbnailUrl,
             durationSec: video.durationSec,
           });
@@ -705,6 +779,13 @@ export class LandingService {
         }];
       }),
     };
+  }
+
+  private async loadActiveLandingStories() {
+    const setting = await platformSettingsServiceInstance.get("landing_stories");
+    return [...setting.items]
+      .filter((item) => item.isActive)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
   }
 
   async getMedia() {
