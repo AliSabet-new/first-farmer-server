@@ -294,6 +294,23 @@ export class LandingService {
     };
   }
 
+  /** Above-fold home payload: one round-trip for banners, stories, suppliers, popups. */
+  async getBootstrap() {
+    const [banners, popups, stories, newestSuppliers] = await Promise.all([
+      this.getBanners(),
+      this.getPopups(),
+      this.getStories(),
+      this.getNewestSuppliers(),
+    ]);
+
+    return {
+      banners: { items: banners },
+      popups: { items: popups },
+      stories,
+      newestSuppliers,
+    };
+  }
+
   async getCounts() {
     const [classifiedListings, ownerProducts, activeUsers] = await Promise.all([
       classifiedListingServiceInstance.countApprovedPublic(),

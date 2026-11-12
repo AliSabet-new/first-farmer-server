@@ -12,6 +12,11 @@ export class LandingController {
     res.json(ApiResponse.success(data));
   });
 
+  getBootstrap = catchAsync(async (_req, res) => {
+    const data = await this.service.getBootstrap();
+    res.json(ApiResponse.success(data));
+  });
+
   getCounts = catchAsync(async (_req, res) => {
     const data = await this.service.getCounts();
     res.json(ApiResponse.success(data));
