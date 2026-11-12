@@ -4,7 +4,7 @@ import { FileHelpers, fileHelpers, IMAGE_SIZES, createError, Errors } from "@/co
 import { ApiResponse, catchAsync } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
-import { DEFAULT_AVATAR, PRIVILEGED_ROLES } from "@modules/admin/users/admin-user.constants";
+import { ADMIN_ASSIGN_ROLES, DEFAULT_AVATAR } from "@modules/admin/users/admin-user.constants";
 import { AdminUserService, adminUserService } from "@modules/admin/users/admin-user.service";
 
 import type {
@@ -86,7 +86,8 @@ export class AdminUserController {
   });
 
   private guardPrivilegedRole(actorRole: string | undefined, targetRole: string | undefined) {
-    if (targetRole && PRIVILEGED_ROLES.includes(targetRole) && actorRole !== "SUPER_ADMIN") {
+    // Only SUPER_ADMIN may grant admin-panel roles (ADMIN, scoped staff, etc.).
+    if (targetRole && ADMIN_ASSIGN_ROLES.includes(targetRole) && actorRole !== "SUPER_ADMIN") {
       throw createError(Errors.Forbidden);
     }
   }

@@ -1,4 +1,17 @@
-export const ROLES = ["SUPER_ADMIN", "ADMIN", "SELLER", "CUSTOMER", "VERIFIED_CUSTOMER", "SERVICE_PROVIDER"] as const;
+export const ROLES = [
+  "SUPER_ADMIN",
+  "ADMIN",
+  /** Content editor — blog / podcast only. */
+  "ADMIN_BLOG",
+  /** Listings editor — classified ads + owner products (+ promotions). */
+  "ADMIN_LISTINGS",
+  /** Supply network — suppliers + service providers. */
+  "ADMIN_SUPPLY",
+  "SELLER",
+  "CUSTOMER",
+  "VERIFIED_CUSTOMER",
+  "SERVICE_PROVIDER",
+] as const;
 
 export const STATUSES = ["ACTIVE", "INACTIVE"] as const;
 /** Supplier catalog storefront availability (not ACTIVE/INACTIVE visibility). */

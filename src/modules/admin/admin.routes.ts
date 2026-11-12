@@ -1,7 +1,14 @@
 import { Router } from "express";
 
-import { authMiddlewareInstance } from "@/core";
+import { ErrorDefinitions } from "@/common";
+import { AppError, authMiddlewareInstance, catchAsync } from "@/core";
 
+import {
+  ADMIN_PANEL_ROLES,
+  ADMIN_ROUTE_PERMISSION,
+  roleHasPermission,
+  type AdminPermission,
+} from "@modules/admin/admin-permissions";
 import { adminNotificationRoutes } from "@modules/admin/notifications";
 import { adminUserRoutes } from "@modules/admin/users";
 import { adminBlockedPhoneRoutes } from "@modules/admin/blocked-phones/admin-blocked-phone.routes";
@@ -35,39 +42,55 @@ import { adminServiceRoutes, adminServiceApplicationRoutes } from "@modules/serv
 
 const router = Router();
 
-router.use(authMiddlewareInstance.authenticate, authMiddlewareInstance.authorization(["ADMIN", "SUPER_ADMIN"]));
+const requirePermission = (permission: AdminPermission) =>
+  catchAsync(async (req, _res, next) => {
+    if (!roleHasPermission(req.role, permission)) {
+      return next(new AppError(...ErrorDefinitions.Auth.Forbidden));
+    }
+    next();
+  });
 
-router.use("/notifications", adminNotificationRoutes);
-router.use("/users", adminUserRoutes);
-router.use("/blocked-phones", adminBlockedPhoneRoutes);
-router.use("/crm", adminCrmRoutes);
-router.use("/classified-listings", adminClassifiedListingRoutes);
-router.use("/owner-products", adminOwnerProductRoutes);
-router.use("/sms-broadcast", adminSmsBroadcastRoutes);
-router.use("/web-push", adminWebPushRoutes);
-router.use("/events", adminEventRoutes);
-router.use("/articles", adminArticleRoutes);
-router.use("/categories", adminCategoryRoutes);
-router.use("/reports", adminReportRoutes);
-router.use("/reviews", adminReviewRoutes);
-router.use("/tickets", adminTicketRoutes);
-router.use("/platform-settings", adminPlatformSettingsRoutes);
-router.use("/billing", adminBillingRoutes);
-router.use("/market-prices", adminMarketPriceRoutes);
-router.use("/videos", adminVideoRoutes);
-router.use("/tags", adminTagRoutes);
-router.use("/podcast-groups", adminPodcastGroupRoutes);
-router.use("/promotions", adminListingPromotionRoutes);
-router.use("/promotion-style-badges", adminPromotionStyleBadgeRoutes);
-router.use("/business-applications", adminBusinessApplicationRoutes);
-router.use("/service-applications", adminServiceApplicationRoutes);
-router.use("/businesses", adminBusinessRoutes);
-router.use("/service-profiles", adminServiceProfileRoutes);
-router.use("/product-supply", adminProductSupplyRoutes);
-router.use("/inputs-supply", adminInputsSupplyRoutes);
-router.use("/equipment-supply", adminEquipmentSupplyRoutes);
-router.use("/service-providers", adminServiceRoutes);
-router.use("/supplier-trust-verifications", adminSupplierTrustRoutes);
-router.use("/service-trust-verifications", adminServiceTrustRoutes);
+const mount = (path: keyof typeof ADMIN_ROUTE_PERMISSION, routes: Router) => {
+  const permission = ADMIN_ROUTE_PERMISSION[path];
+  router.use(`/${path}`, requirePermission(permission), routes);
+};
+
+router.use(
+  authMiddlewareInstance.authenticate,
+  authMiddlewareInstance.authorization([...ADMIN_PANEL_ROLES]),
+);
+
+mount("notifications", adminNotificationRoutes);
+mount("users", adminUserRoutes);
+mount("blocked-phones", adminBlockedPhoneRoutes);
+mount("crm", adminCrmRoutes);
+mount("classified-listings", adminClassifiedListingRoutes);
+mount("owner-products", adminOwnerProductRoutes);
+mount("sms-broadcast", adminSmsBroadcastRoutes);
+mount("web-push", adminWebPushRoutes);
+mount("events", adminEventRoutes);
+mount("articles", adminArticleRoutes);
+mount("categories", adminCategoryRoutes);
+mount("reports", adminReportRoutes);
+mount("reviews", adminReviewRoutes);
+mount("tickets", adminTicketRoutes);
+mount("platform-settings", adminPlatformSettingsRoutes);
+mount("billing", adminBillingRoutes);
+mount("market-prices", adminMarketPriceRoutes);
+mount("videos", adminVideoRoutes);
+mount("tags", adminTagRoutes);
+mount("podcast-groups", adminPodcastGroupRoutes);
+mount("promotions", adminListingPromotionRoutes);
+mount("promotion-style-badges", adminPromotionStyleBadgeRoutes);
+mount("business-applications", adminBusinessApplicationRoutes);
+mount("service-applications", adminServiceApplicationRoutes);
+mount("businesses", adminBusinessRoutes);
+mount("service-profiles", adminServiceProfileRoutes);
+mount("product-supply", adminProductSupplyRoutes);
+mount("inputs-supply", adminInputsSupplyRoutes);
+mount("equipment-supply", adminEquipmentSupplyRoutes);
+mount("service-providers", adminServiceRoutes);
+mount("supplier-trust-verifications", adminSupplierTrustRoutes);
+mount("service-trust-verifications", adminServiceTrustRoutes);
 
 export { router as adminRoutes };

@@ -1,10 +1,15 @@
 import type { AnyColumn } from "drizzle-orm";
 
 import { users } from "@/config";
+import { ADMIN_PANEL_ROLES } from "@modules/admin/admin-permissions";
 
 export const DEFAULT_AVATAR = "public/avatars/default.webp";
 
-export const PRIVILEGED_ROLES: readonly string[] = ["ADMIN", "SUPER_ADMIN"];
+/** Roles that can open the admin panel (full + scoped). */
+export const PRIVILEGED_ROLES: readonly string[] = ADMIN_PANEL_ROLES;
+
+/** Only SUPER_ADMIN may assign any admin-panel role. */
+export const ADMIN_ASSIGN_ROLES: readonly string[] = ADMIN_PANEL_ROLES;
 
 export const LIST_COLUMNS = {
   id: users.id,
