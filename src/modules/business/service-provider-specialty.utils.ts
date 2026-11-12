@@ -58,8 +58,14 @@ export function buildServiceProviderSpecialtyForm(categoriesRaw: unknown) {
         title: "احراز هویت",
         description: "کد ملی و مدارک هویتی برای ارتقای اعتماد.",
         fields: [
-          { key: "nationalId", label: "کد ملی", type: "text" as const, required: true, maxLength: 10 },
-          { key: "fatherName", label: "نام پدر", type: "text" as const, required: true, maxLength: 80 },
+          {
+            key: "nationalId",
+            label: "کد ملی",
+            type: "text" as const,
+            required: true,
+            maxLength: 10,
+            helperText: "با شماره موبایل حساب شما استعلام شاهکار می‌شود.",
+          },
         ],
       },
       {

@@ -4,6 +4,7 @@ import { Router } from "express";
 import { smsServiceInstance } from "@/modules/sms/sms.listener";
 
 import { authRoutes } from "@modules/auth";
+import { identityRoutes } from "@modules/identity";
 import { userRoutes } from "@modules/user";
 import { healthRoutes } from "@/modules/health/health.route";
 import { notificationRoutes } from "@modules/notification";
@@ -64,6 +65,7 @@ rootRouter.use("/health", healthRoutes);
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 rootRouter.use("/auth", authRoutes);
+rootRouter.use("/identity", identityRoutes);
 
 // ─── Users (profile) ─────────────────────────────────────────────────────────
 rootRouter.use("/users", userRoutes);

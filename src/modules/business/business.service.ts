@@ -348,10 +348,20 @@ export class BusinessService {
     }
 
     await this.assertCanApply(userId, existing.kind, existing.id);
-    parseKindPayload(existing.kind, existing.kindPayload);
+    const kindPayload = parseKindPayload(existing.kind, existing.kindPayload);
     if (!toStoredPublicPath(existing.logoPath)) {
       throw new AppError("لوگو الزامی است.", 400);
     }
+
+    const registrationIdentity = extractRegistrationIdentity(kindPayload);
+    if (!registrationIdentity) {
+      throw new AppError("احراز هویت با کد ملی الزامی است.", 400);
+    }
+    const { identityServiceInstance } = await import("@modules/identity");
+    await identityServiceInstance.assertNationalIdMatchesUserPhone(
+      userId,
+      registrationIdentity.nationalId,
+    );
 
     await this.db.instance
       .update(businessApplications)
@@ -749,12 +759,40 @@ export class BusinessService {
 
   async adminGetApplication(id: number) {
     const [row] = await this.db.instance
-      .select()
+      .select({
+        application: businessApplications,
+        userPhone: users.phone,
+      })
       .from(businessApplications)
+      .leftJoin(users, eq(users.id, businessApplications.userId))
       .where(and(eq(businessApplications.id, id), isNull(businessApplications.deletedAt)))
       .limit(1);
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
-    return serializeApplication(row);
+    return {
+      ...serializeApplication(row.application),
+      userPhone: row.userPhone ?? null,
+    };
+  }
+
+  /** Admin helper: Shahkar on the membership application (account phone × کد ملی). */
+  async adminCheckApplicationShahkar(id: number) {
+    const detail = await this.adminGetApplication(id);
+    const identity = extractRegistrationIdentity(detail.kindPayload);
+    if (!identity?.nationalId) {
+      throw new AppError("کد ملی در درخواست ثبت نشده است.", 400);
+    }
+    if (!detail.userPhone) {
+      throw new AppError("شماره موبایل حساب متقاضی یافت نشد.", 400);
+    }
+    const { identityServiceInstance } = await import("@modules/identity");
+    return identityServiceInstance.checkShahkarForUser(
+      detail.userId,
+      {
+        nationalId: identity.nationalId,
+        mobile: detail.userPhone,
+      },
+      { requireMatch: false },
+    );
   }
 
   /**

@@ -16,14 +16,17 @@ import {
 import type { BusinessKind } from "@/config/schema/enums";
 import { parseSupplierRoles } from "@modules/business/supplier-specialty-form";
 import { formBoolean } from "@/common/utils/form-boolean";
+import { isValidIranianNationalId } from "@modules/business/supplier-trust.dto";
 
 const registrationIdentitySchema = z
   .object({
     nationalId: z
       .string()
       .trim()
-      .regex(/^\d{10}$/, "کد ملی باید ۱۰ رقم باشد"),
-    fatherName: z.string().trim().min(2, "نام پدر را وارد کنید").max(80),
+      .regex(/^\d{10}$/, "کد ملی باید ۱۰ رقم باشد")
+      .refine(isValidIranianNationalId, "کد ملی نامعتبر است"),
+    /** @deprecated Ignored — kept optional for older clients/payloads. */
+    fatherName: z.string().trim().max(80).optional().nullable(),
     referralCode: z.string().trim().max(40).nullable().optional(),
   })
   .optional();

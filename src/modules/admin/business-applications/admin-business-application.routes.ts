@@ -47,6 +47,11 @@ router.post(
   businessControllerInstance.adminProvisionPlatform,
 );
 router.get("/:id", validate({ params: BusinessApplicationIdParamSchema }), businessControllerInstance.adminGet);
+router.post(
+  "/:id/shahkar-check",
+  validate({ params: BusinessApplicationIdParamSchema }),
+  businessControllerInstance.adminCheckShahkar,
+);
 router.patch(
   "/:id",
   businessApplicationMediaUpload,

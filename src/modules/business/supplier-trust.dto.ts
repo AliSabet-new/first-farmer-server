@@ -50,11 +50,8 @@ export const CreateSpecialtyTrustVerificationSchema = z.object({
     .trim()
     .regex(/^\d{10}$/, "کد ملی باید ۱۰ رقم باشد.")
     .refine(isValidIranianNationalId, "کد ملی نامعتبر است."),
-  fatherName: z
-    .string({ error: "نام پدر الزامی است." })
-    .trim()
-    .min(2, "نام پدر را وارد کنید.")
-    .max(80, "نام پدر بیش از حد طولانی است."),
+  /** @deprecated Optional for older clients — not used for Shahkar. */
+  fatherName: z.string().trim().max(80).optional().or(z.literal("")),
   referralCode: z
     .string()
     .trim()

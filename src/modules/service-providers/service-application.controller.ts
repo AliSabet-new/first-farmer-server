@@ -61,6 +61,11 @@ export class ServiceApplicationController {
     res.json(ApiResponse.success(data));
   });
 
+  adminCheckShahkar = catchAsync(async (req, res) => {
+    const data = await this.service.adminCheckShahkar(Number(req.params.id));
+    res.json(ApiResponse.success(data, data.message));
+  });
+
   adminUpdate = catchAsync<UpdateServiceApplicationSchemaType>(async (req, res) => {
     const data = await this.service.adminUpdate(Number(req.params.id), req.body);
     res.json(ApiResponse.success(data, "درخواست به‌روزرسانی شد"));

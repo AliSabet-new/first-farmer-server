@@ -132,7 +132,10 @@ export class BusinessController {
             ? (JSON.parse(raw.specialtyProfile) as Record<string, unknown>)
             : ((raw.specialtyProfile as Record<string, unknown>) ?? undefined),
         nationalId: String(raw.nationalId ?? ""),
-        fatherName: String(raw.fatherName ?? ""),
+        fatherName:
+          typeof raw.fatherName === "string" && raw.fatherName.trim()
+            ? raw.fatherName.trim()
+            : undefined,
         referralCode: typeof raw.referralCode === "string" && raw.referralCode.trim() ? raw.referralCode.trim() : undefined,
         documentKinds,
         note: typeof raw.note === "string" ? raw.note : undefined,
@@ -269,6 +272,11 @@ export class BusinessController {
   adminGet = catchAsync(async (req, res) => {
     const data = await this.service.adminGetApplication(Number(req.params.id));
     res.json(ApiResponse.success(data));
+  });
+
+  adminCheckShahkar = catchAsync(async (req, res) => {
+    const data = await this.service.adminCheckApplicationShahkar(Number(req.params.id));
+    res.json(ApiResponse.success(data, data.message));
   });
 
   adminUpdate = catchAsync<UpdateBusinessApplicationSchemaType>(async (req, res) => {

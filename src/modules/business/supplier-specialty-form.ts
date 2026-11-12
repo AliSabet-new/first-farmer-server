@@ -702,16 +702,8 @@ export const buildSpecialtyFormBlueprint = (
           type: "text",
           required: true,
           maxLength: 10,
-          helperText: "کد ملی خود را مطابق با اطلاعات هویتی وارد کنید.",
+          helperText: "کد ملی خود را مطابق با اطلاعات هویتی وارد کنید. با شماره موبایل حساب شما استعلام می‌شود.",
           placeholder: "۱۰ رقم",
-        },
-        {
-          key: "fatherName",
-          label: "نام پدر",
-          type: "text",
-          required: true,
-          maxLength: 80,
-          helperText: "نام پدر خود را مطابق با مدارک هویتی وارد کنید.",
         },
         {
           key: "referralCode",

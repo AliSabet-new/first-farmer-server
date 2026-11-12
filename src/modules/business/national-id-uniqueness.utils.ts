@@ -44,11 +44,10 @@ export function extractNationalIdFromPayload(payload: unknown): string | null {
 
 export type RegistrationIdentity = {
   nationalId: string;
-  fatherName: string;
   referralCode: string | null;
 };
 
-/** Identity collected on the registration form (کد ملی، نام پدر، کد معرف). */
+/** Identity collected on the registration form (کد ملی، کد معرف). */
 export function extractRegistrationIdentity(payload: unknown): RegistrationIdentity | null {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
   const root = payload as Record<string, unknown>;
@@ -56,10 +55,9 @@ export function extractRegistrationIdentity(payload: unknown): RegistrationIdent
   if (identity && typeof identity === "object" && !Array.isArray(identity)) {
     const row = identity as Record<string, unknown>;
     const nationalId = typeof row.nationalId === "string" ? row.nationalId.trim() : "";
-    const fatherName = typeof row.fatherName === "string" ? row.fatherName.trim() : "";
     const referralCode = typeof row.referralCode === "string" ? row.referralCode.trim() : "";
-    if (/^\d{10}$/.test(nationalId) && fatherName.length >= 2) {
-      return { nationalId, fatherName, referralCode: referralCode || null };
+    if (/^\d{10}$/.test(nationalId)) {
+      return { nationalId, referralCode: referralCode || null };
     }
   }
   for (const value of Object.values(root)) {
@@ -88,7 +86,6 @@ export async function grantRegistrationTrust(
   const payload = {
     identity: {
       nationalId: input.identity.nationalId,
-      fatherName: input.identity.fatherName,
       referralCode: input.identity.referralCode,
     },
     source: "REGISTRATION",

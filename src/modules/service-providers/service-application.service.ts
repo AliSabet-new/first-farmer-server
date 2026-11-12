@@ -263,6 +263,16 @@ export class ServiceApplicationService {
       throw new AppError("لوگو الزامی است.", 400);
     }
 
+    const registrationIdentity = extractRegistrationIdentity(kindPayload);
+    if (!registrationIdentity) {
+      throw new AppError("احراز هویت با کد ملی الزامی است.", 400);
+    }
+    const { identityServiceInstance } = await import("@modules/identity");
+    await identityServiceInstance.assertNationalIdMatchesUserPhone(
+      userId,
+      registrationIdentity.nationalId,
+    );
+
     await this.db.instance
       .update(serviceApplications)
       .set({
@@ -306,12 +316,39 @@ export class ServiceApplicationService {
 
   async adminGet(id: number) {
     const [row] = await this.db.instance
-      .select()
+      .select({
+        application: serviceApplications,
+        userPhone: users.phone,
+      })
       .from(serviceApplications)
+      .leftJoin(users, eq(users.id, serviceApplications.userId))
       .where(and(eq(serviceApplications.id, id), isNull(serviceApplications.deletedAt)))
       .limit(1);
     if (!row) throw new AppError(...ErrorDefinitions.Resource.NotFound);
-    return serializeApplication(row);
+    return {
+      ...serializeApplication(row.application),
+      userPhone: row.userPhone ?? null,
+    };
+  }
+
+  async adminCheckShahkar(id: number) {
+    const detail = await this.adminGet(id);
+    const identity = extractRegistrationIdentity(detail.kindPayload);
+    if (!identity?.nationalId) {
+      throw new AppError("کد ملی در درخواست ثبت نشده است.", 400);
+    }
+    if (!detail.userPhone) {
+      throw new AppError("شماره موبایل حساب متقاضی یافت نشد.", 400);
+    }
+    const { identityServiceInstance } = await import("@modules/identity");
+    return identityServiceInstance.checkShahkarForUser(
+      detail.userId,
+      {
+        nationalId: identity.nationalId,
+        mobile: detail.userPhone,
+      },
+      { requireMatch: false },
+    );
   }
 
   async adminUpdate(id: number, data: UpdateServiceApplicationSchemaType) {

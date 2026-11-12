@@ -56,6 +56,11 @@ adminRouter.post(
   c.adminProvision,
 );
 adminRouter.get("/:id", validate({ params: ServiceApplicationIdParamSchema }), c.adminGet);
+adminRouter.post(
+  "/:id/shahkar-check",
+  validate({ params: ServiceApplicationIdParamSchema }),
+  c.adminCheckShahkar,
+);
 adminRouter.patch(
   "/:id",
   businessApplicationMediaUpload,
