@@ -1,9 +1,13 @@
 import { and, eq, isNull } from "drizzle-orm";
 
-import { classifiedListings, ownerProductRegistrations } from "@/config";
+import { classifiedListings, listingPromotionRecords, ownerProductRegistrations } from "@/config";
 import { toDecimalString } from "@/common";
 import { AppError } from "@/core";
-import type { ListingPromotionType, PromotableEntityType } from "@/config/schema/enums";
+import type {
+  ListingPromotionRecordSource,
+  ListingPromotionType,
+  PromotableEntityType,
+} from "@/config/schema/enums";
 import { isListingVisibilityExpired } from "@modules/listing/listing-feed.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import type { PromotionFeesSettings } from "@modules/platform-settings/platform-settings.registry";
@@ -188,6 +192,22 @@ export class ListingPromotionService {
         { spendProfile: "promo", allowCredit: true },
       );
       await this.persistPromotionUpdate(db, entity, listingId, result.dbUpdate);
+      await this.insertPromotionRecord(db, {
+        userId,
+        actorUserId: userId,
+        entityType: entity,
+        listingId,
+        promotionType: body.type,
+        source: "PURCHASE",
+        amount,
+        specialSaleDays: body.specialSaleDays ?? null,
+        promotionTier: result.payload.promotionTier,
+        promotionUntil: result.payload.promotionUntil,
+        promotionDiscountPercent: result.dbUpdate.promotionDiscountPercent ?? null,
+        promotionStyleBadge: result.dbUpdate.promotionStyleBadge ?? null,
+        previousTier: listing.promotionTier,
+        previousUntil: listing.promotionUntil,
+      });
       return {
         outcome: "WALLET_PAID" as const,
         ...result.payload,
@@ -200,13 +220,38 @@ export class ListingPromotionService {
     return this.db.instance.transaction(run);
   }
 
-  async grantPromotion(entity: PromotableEntityType, listingId: number, body: AdminListingPromotionGrantBodyType) {
+  async grantPromotion(
+    entity: PromotableEntityType,
+    listingId: number,
+    body: AdminListingPromotionGrantBodyType,
+    actorUserId?: number | null,
+  ) {
     listingId = Number(listingId);
+    const listing = await this.getListing(entity, listingId);
+
     if (body.clearPromotion) {
       const now = new Date();
       const update = this.buildClearPromotionUpdate(now);
       const dbUpdate = this.toDbUpdate(entity, update);
-      await this.persistPromotionUpdate(this.db.instance, entity, listingId, dbUpdate);
+      await this.db.instance.transaction(async (db) => {
+        await this.persistPromotionUpdate(db, entity, listingId, dbUpdate);
+        await this.insertPromotionRecord(db, {
+          userId: listing.userId,
+          actorUserId: actorUserId ?? null,
+          entityType: entity,
+          listingId,
+          promotionType: null,
+          source: "ADMIN_CLEAR",
+          amount: null,
+          specialSaleDays: null,
+          promotionTier: PROMOTION_TIER.NONE,
+          promotionUntil: null,
+          promotionDiscountPercent: null,
+          promotionStyleBadge: null,
+          previousTier: listing.promotionTier,
+          previousUntil: listing.promotionUntil,
+        });
+      });
       return {
         listingId,
         entity,
@@ -226,7 +271,25 @@ export class ListingPromotionService {
     const nextTier = PROMOTION_TYPE_TO_TIER[body.type];
     const update = this.buildForcedPromotionUpdate(body, nextTier, now);
     const dbUpdate = this.toDbUpdate(entity, update);
-    await this.persistPromotionUpdate(this.db.instance, entity, listingId, dbUpdate);
+    await this.db.instance.transaction(async (db) => {
+      await this.persistPromotionUpdate(db, entity, listingId, dbUpdate);
+      await this.insertPromotionRecord(db, {
+        userId: listing.userId,
+        actorUserId: actorUserId ?? null,
+        entityType: entity,
+        listingId,
+        promotionType: body.type!,
+        source: "ADMIN_GRANT",
+        amount: null,
+        specialSaleDays: body.specialSaleDays ?? null,
+        promotionTier: update.promotionTier,
+        promotionUntil: update.promotionUntil,
+        promotionDiscountPercent: update.promotionDiscountPercent ?? null,
+        promotionStyleBadge: update.promotionStyleBadge ?? null,
+        previousTier: listing.promotionTier,
+        previousUntil: listing.promotionUntil,
+      });
+    });
 
     return {
       listingId,
@@ -236,6 +299,43 @@ export class ListingPromotionService {
       promotionUntil: update.promotionUntil,
       promotionDiscountPercent: update.promotionDiscountPercent ? Number(update.promotionDiscountPercent) : null,
     };
+  }
+
+  private async insertPromotionRecord(
+    db: Pick<DBService["instance"], "insert">,
+    input: {
+      userId: number;
+      actorUserId?: number | null;
+      entityType: PromotableEntityType;
+      listingId: number;
+      promotionType: ListingPromotionType | null;
+      source: ListingPromotionRecordSource;
+      amount: number | null;
+      specialSaleDays: number | null;
+      promotionTier: number;
+      promotionUntil: Date | null;
+      promotionDiscountPercent: string | null;
+      promotionStyleBadge: string | null;
+      previousTier: number | null;
+      previousUntil: Date | null;
+    },
+  ) {
+    await db.insert(listingPromotionRecords).values({
+      userId: input.userId,
+      actorUserId: input.actorUserId ?? null,
+      entityType: input.entityType,
+      listingId: input.listingId,
+      promotionType: input.promotionType,
+      source: input.source,
+      amount: input.amount != null ? toDecimalString(input.amount) : null,
+      specialSaleDays: input.specialSaleDays,
+      promotionTier: input.promotionTier,
+      promotionUntil: input.promotionUntil,
+      promotionDiscountPercent: input.promotionDiscountPercent,
+      promotionStyleBadge: input.promotionStyleBadge,
+      previousTier: input.previousTier,
+      previousUntil: input.previousUntil,
+    });
   }
 
   private async applyPromotion(

@@ -19,6 +19,14 @@ const pool = mysql.createPool({
   port: DATABASE_PORT,
   database: DATABASE_NAME,
   connectionLimit: DATABASE_CONNECTION_LIMIT,
+  // TIMESTAMP columns are UTC. Without this, mysql2 treats returned wall-clock
+  // values as the Node process local TZ (e.g. Iran +03:30) and chat/UI clocks
+  // end up ~3.5h behind.
+  timezone: "Z",
+});
+
+pool.on("connection", (connection) => {
+  connection.query("SET time_zone = '+00:00'");
 });
 
 export const db = drizzle(pool, { schema, mode: "default" });

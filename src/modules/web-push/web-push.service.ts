@@ -98,6 +98,8 @@ export class WebPushService {
       title: payload.title,
       body: payload.body,
       url: payload.url || "/",
+      dir: "rtl",
+      lang: "fa",
     });
     let sent = 0;
     let failed = 0;

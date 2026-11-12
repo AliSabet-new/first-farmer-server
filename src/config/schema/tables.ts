@@ -43,7 +43,10 @@ import {
   FOLLOW_STATUSES,
   LINK_TARGET_TYPES,
   LISTING_ENTITY_TYPES,
+  LISTING_PROMOTION_RECORD_SOURCES,
+  LISTING_PROMOTION_TYPES,
   LISTING_TYPES,
+  PROMOTABLE_ENTITY_TYPES,
   MARKET_PRICE_SOURCES,
   MEDIA_KINDS,
   NOTIFICATION_STATUSES,
@@ -604,6 +607,39 @@ export const promotionStyleBadges = mysqlTable(
   (t) => [
     uniqueIndex("uk_promotion_style_badges_slug").on(t.slug),
     index("ix_promotion_style_badges_active_sort").on(t.isActive, t.sortOrder),
+  ],
+);
+
+/** Immutable history of listing promotion purchases / admin grants / clears. */
+export const listingPromotionRecords = mysqlTable(
+  "listing_promotion_records",
+  {
+    id: bigPk(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    actorUserId: bigint("actor_user_id", { mode: "number", unsigned: true }).references(() => users.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
+    entityType: mysqlEnum("entity_type", PROMOTABLE_ENTITY_TYPES).notNull(),
+    listingId: bigint("listing_id", { mode: "number", unsigned: true }).notNull(),
+    promotionType: mysqlEnum("promotion_type", LISTING_PROMOTION_TYPES),
+    source: mysqlEnum("source", LISTING_PROMOTION_RECORD_SOURCES).notNull(),
+    amount: decimal("amount", { precision: 14, scale: 2 }),
+    specialSaleDays: int("special_sale_days", { unsigned: true }),
+    promotionTier: tinyint("promotion_tier", { unsigned: true }).notNull().default(0),
+    promotionUntil: timestamp("promotion_until", { fsp: 3, mode: "date" }),
+    promotionDiscountPercent: decimal("promotion_discount_percent", { precision: 5, scale: 2 }),
+    promotionStyleBadge: varchar("promotion_style_badge", { length: 64 }),
+    previousTier: tinyint("previous_tier", { unsigned: true }),
+    previousUntil: timestamp("previous_until", { fsp: 3, mode: "date" }),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_lpr_user_created").on(t.userId, t.createdAt),
+    index("ix_lpr_listing").on(t.entityType, t.listingId, t.createdAt),
+    index("ix_lpr_source_created").on(t.source, t.createdAt),
   ],
 );
 

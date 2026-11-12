@@ -28,6 +28,9 @@ export type PromotableEntityType = (typeof PROMOTABLE_ENTITY_TYPES)[number];
 export const LISTING_PROMOTION_TIERS = [0, 1, 2, 3, 4] as const;
 export const LISTING_PROMOTION_TYPES = ["UPGRADE", "QUICK_SALE", "SPECIAL_SALE"] as const;
 export type ListingPromotionType = (typeof LISTING_PROMOTION_TYPES)[number];
+/** How a listing promotion change was applied (audit / history). */
+export const LISTING_PROMOTION_RECORD_SOURCES = ["PURCHASE", "ADMIN_GRANT", "ADMIN_CLEAR"] as const;
+export type ListingPromotionRecordSource = (typeof LISTING_PROMOTION_RECORD_SOURCES)[number];
 export const SPECIAL_SALE_DAY_OPTIONS = [3, 5, 7] as const;
 /** Lucide icon keys allowed for special-sale overlay badges. */
 export const PROMOTION_STYLE_BADGE_ICON_KEYS = [
