@@ -69,12 +69,27 @@ function formatScheduleHour(iso: string): string {
   });
 }
 
+function summarizeSmsResponseData(data: unknown): unknown {
+  if (typeof data === "string") {
+    const trimmed = data.trim();
+    if (trimmed.startsWith("<!DOCTYPE") || trimmed.startsWith("<html")) {
+      return "HTML error page from SMS provider (truncated)";
+    }
+    return trimmed.length > 300 ? `${trimmed.slice(0, 300)}…` : trimmed;
+  }
+  return data ?? null;
+}
+
 function smsErrorDetail(error: unknown): string {
   if (axios.isAxiosError(error)) {
+    const status = error.response?.status ?? null;
     return JSON.stringify({
-      status: error.response?.status ?? null,
-      data: error.response?.data ?? null,
-      message: error.message,
+      status,
+      data: summarizeSmsResponseData(error.response?.data),
+      message:
+        status === 502 || status === 503 || status === 504
+          ? "سرویس پیامک (ippanel) موقتاً در دسترس نیست"
+          : error.message,
     });
   }
   return error instanceof Error ? error.message : String(error);
@@ -82,6 +97,10 @@ function smsErrorDetail(error: unknown): string {
 
 function farazErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
+    const status = error.response?.status;
+    if (status === 502 || status === 503 || status === 504) {
+      return "سرویس پیامک موقتاً قطع است. چند دقیقه بعد دوباره تلاش کنید.";
+    }
     const data = error.response?.data;
     if (data && typeof data === "object" && "error_message" in data) {
       const message = data.error_message;
