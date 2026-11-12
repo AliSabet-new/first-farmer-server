@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/mysql-core";
 
 import { businessProfiles, cities, provinces, users } from "@/config";
@@ -18,6 +18,7 @@ import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { conversationServiceInstance } from "@modules/conversation";
 import { businessServiceInstance } from "@modules/business/business.service";
+import { TRUST_LEVEL } from "@modules/business/supplier-trust.constants";
 import { assertBusinessAllowsInquiry } from "@modules/supply/listing-buy-link";
 import {
   assertSupplierVerifiedForMarketplace,
@@ -2078,7 +2079,14 @@ export class SupplyRequestService {
       .select({ ownerUserId: businessProfiles.ownerUserId })
       .from(businessProfiles)
       .innerJoin(child, eq(child.businessId, businessProfiles.id))
-      .where(and(eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt), eq(child.status, "ACTIVE")));
+      .where(
+        and(
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          eq(child.status, "ACTIVE"),
+          gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
+        ),
+      );
     return [...new Set(rows.map((r) => r.ownerUserId))];
   }
 
@@ -2143,7 +2151,14 @@ export class SupplyRequestService {
       })
       .from(businessProfiles)
       .innerJoin(child, eq(child.businessId, businessProfiles.id))
-      .where(and(eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt), eq(child.status, "ACTIVE")));
+      .where(
+        and(
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          eq(child.status, "ACTIVE"),
+          gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
+        ),
+      );
 
     const ownerIds = new Set<number>();
     for (const row of rows) {

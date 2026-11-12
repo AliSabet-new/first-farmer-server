@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNull, like, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, isNull, like, sql } from "drizzle-orm";
 
 import { serviceOfferings, serviceOfferingMedia, servicePresence, serviceProfiles } from "@/config";
 import { ErrorDefinitions, toDecimalString } from "@/common";
@@ -24,6 +24,7 @@ import {
   toPublicMediaUrl,
 } from "@modules/service-providers/service.utils";
 import { toStoredPublicPath } from "@modules/business/business-child-media.utils";
+import { SERVICE_TRUST_LEVEL } from "@modules/service-providers/service-trust.constants";
 import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
 
 type OfferingRow = typeof serviceOfferings.$inferSelect;
@@ -162,6 +163,7 @@ export class ServiceOfferingService {
       sql`${serviceOfferings.publishedAt} IS NOT NULL`,
       eq(serviceProfiles.status, "ACTIVE"),
       isNull(serviceProfiles.deletedAt),
+      gte(serviceProfiles.trustLevel, SERVICE_TRUST_LEVEL.VERIFIED),
       availableOnly ? eq(serviceOfferings.isAvailable, true) : undefined,
       cityId ? eq(serviceProfiles.cityId, cityId) : undefined,
       provinceId ? eq(serviceProfiles.provinceId, provinceId) : undefined,

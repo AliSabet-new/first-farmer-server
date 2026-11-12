@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, isNotNull, isNull, like, lte, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, like, lte, or, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
 
 import {
@@ -19,6 +19,7 @@ import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { conversationServiceInstance } from "@modules/conversation";
 import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
+import { SERVICE_TRUST_LEVEL } from "@modules/service-providers/service-trust.constants";
 import {
   assertServiceProviderVerifiedForMarketplace,
   isServiceProviderVerified,
@@ -1313,7 +1314,13 @@ export class ServiceRequestService {
         longitude: serviceProfiles.longitude,
       })
       .from(serviceProfiles)
-      .where(and(eq(serviceProfiles.status, "ACTIVE"), isNull(serviceProfiles.deletedAt)))
+      .where(
+        and(
+          eq(serviceProfiles.status, "ACTIVE"),
+          isNull(serviceProfiles.deletedAt),
+          gte(serviceProfiles.trustLevel, SERVICE_TRUST_LEVEL.VERIFIED),
+        ),
+      )
       .limit(200);
 
     const matched = providers.filter((p) =>

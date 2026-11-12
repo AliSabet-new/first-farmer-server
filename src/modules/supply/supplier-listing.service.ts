@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull, like } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, like } from "drizzle-orm";
 
 import {
   businessProfiles,
@@ -24,6 +24,7 @@ import {
   resolvePublishedAtOnApprove,
 } from "@modules/admin/listings/admin-listing-approval.utils";
 import { businessServiceInstance } from "@modules/business/business.service";
+import { TRUST_LEVEL } from "@modules/business/supplier-trust.constants";
 import { locationServiceInstance } from "@modules/location";
 import { publishableFeedWhere } from "@modules/listing/listing-feed.utils";
 import { pickEquipmentListingSpecs, pickInputsListingSpecs } from "@modules/supply/listing-specs";
@@ -199,7 +200,12 @@ export class SupplierListingService {
       .select()
       .from(businessProfiles)
       .where(
-        and(eq(businessProfiles.id, row.businessId), eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt)),
+        and(
+          eq(businessProfiles.id, row.businessId),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
+        ),
       )
       .limit(1);
     if (!parent) throw new AppError(...ErrorDefinitions.Resource.NotFound);
@@ -256,7 +262,12 @@ export class SupplierListingService {
       .select({ listingMode: businessProfiles.listingMode })
       .from(businessProfiles)
       .where(
-        and(eq(businessProfiles.id, row.businessId), eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt)),
+        and(
+          eq(businessProfiles.id, row.businessId),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
+        ),
       )
       .limit(1);
     const url = parent ? await publicBuyUrl(this.db.instance, kind, row.id, parent.listingMode) : null;
@@ -1110,15 +1121,30 @@ export class SupplierListingService {
   private async publicListingRows<T extends { id: number; businessId: number }>(kind: BusinessKind, rows: T[]) {
     if (rows.length === 0) return { rows, buyLinkIds: new Set<number>() };
     const businessIds = [...new Set(rows.map((row) => row.businessId))];
+    const verifiedParents = await this.db.instance
+      .select({ id: businessProfiles.id })
+      .from(businessProfiles)
+      .where(
+        and(
+          inArray(businessProfiles.id, businessIds),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
+        ),
+      );
+    const verifiedIds = new Set(verifiedParents.map((row) => row.id));
+    const trustedRows = rows.filter((row) => verifiedIds.has(row.businessId));
+    if (trustedRows.length === 0) return { rows: [], buyLinkIds: new Set<number>() };
+    const trustedBusinessIds = [...verifiedIds];
     const [modes, linkIds] = await Promise.all([
-      listingModesForBusinesses(this.db.instance, businessIds),
+      listingModesForBusinesses(this.db.instance, trustedBusinessIds),
       activeBuyLinkIdSet(
         this.db.instance,
         kind,
-        rows.map((row) => row.id),
+        trustedRows.map((row) => row.id),
       ),
     ]);
-    const visible = rows.filter((row) => {
+    const visible = trustedRows.filter((row) => {
       const mode = modes.get(row.businessId) ?? "INQUIRY";
       if (mode !== "BUY_LINK") return true;
       return linkIds.has(row.id);

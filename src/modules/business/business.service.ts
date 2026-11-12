@@ -575,13 +575,15 @@ export class BusinessService {
 
     const roleWhere = roleCandidates ? supplierRoleMembershipWhere(child.roles, roleCandidates) : undefined;
 
+    // Public catalog only after admin approval raised trust (registration alone stays PENDING).
     const where = and(
       eq(businessProfiles.status, "ACTIVE"),
       isNull(businessProfiles.deletedAt),
       eq(child.status, "ACTIVE"),
+      gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
       cityId ? eq(child.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
-      verifiedOnly ? gte(businessProfiles.trustLevel, 2) : undefined,
+      verifiedOnly ? gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED) : undefined,
       roleWhere,
       hasProductsOnly ? hasProductsExists : undefined,
       needle ? like(child.name, `%${needle}%`) : undefined,
@@ -687,7 +689,14 @@ export class BusinessService {
     const [parent] = await this.db.instance
       .select()
       .from(businessProfiles)
-      .where(and(eq(businessProfiles.slug, slug), eq(businessProfiles.status, "ACTIVE"), isNull(businessProfiles.deletedAt)))
+      .where(
+        and(
+          eq(businessProfiles.slug, slug),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
+        ),
+      )
       .limit(1);
     if (!parent) throw new AppError(...ErrorDefinitions.Resource.NotFound);
 
