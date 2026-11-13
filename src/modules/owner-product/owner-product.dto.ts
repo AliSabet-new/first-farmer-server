@@ -14,8 +14,10 @@ import { keptMediaIdsField } from "@modules/listing/listing-update-media.dto";
 import {
   HARVEST_WINDOW_DAYS_MAX,
   HARVEST_WINDOW_DAYS_MIN,
+  usesHarvestWindow,
 } from "@modules/owner-product/owner-product-harvest-window.utils";
 import {
+  PRE_SALE_DAYS_DEFAULT,
   PRE_SALE_DAYS_MAX,
   PRE_SALE_DAYS_MIN,
   normalizePreSaleDays,
@@ -23,14 +25,14 @@ import {
 
 const positiveInt = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
 
-/** Omitted stays omitted. "" and null clear the override. A number must sit in 1–90. */
+/** Omitted stays omitted. "" and null clear the duration. A number must sit in 1–60. */
 export const harvestWindowDaysField = z
   .union([
     z.literal("").transform(() => null),
     z.null(),
     z.coerce
-      .number({ error: "مدت نمایش نامعتبر است" })
-      .int("مدت نمایش باید عدد صحیح باشد")
+      .number({ error: "مدت تقریبی برداشت نامعتبر است" })
+      .int("مدت تقریبی برداشت باید عدد صحیح باشد")
       .min(HARVEST_WINDOW_DAYS_MIN, `حداقل ${HARVEST_WINDOW_DAYS_MIN} روز`)
       .max(HARVEST_WINDOW_DAYS_MAX, `حداکثر ${HARVEST_WINDOW_DAYS_MAX} روز`),
   ])
@@ -87,6 +89,25 @@ export const refineProcessStatusPreSaleDays = (
   }
 };
 
+export const refineProcessStatusHarvestDuration = (
+  data: {
+    processStatus?: (typeof OWNER_PRODUCT_PROCESS_STATUSES)[number] | null;
+    harvestWindowDays?: number | null;
+  },
+  ctx: z.RefinementCtx,
+  required: boolean,
+) => {
+  if (!usesHarvestWindow(data.processStatus)) return;
+  if (!required && data.harvestWindowDays === undefined) return;
+  if (data.harvestWindowDays == null) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["harvestWindowDays"],
+      message: "مدت تقریبی برداشت را وارد کنید.",
+    });
+  }
+};
+
 /** Aval: map required when وضعیت = قبل از برداشت */
 export const refineProcessStatusMapLocation = (
   data: {
@@ -110,7 +131,11 @@ export const refineProcessStatusMapLocation = (
 export function shouldClearHarvestedAtForProcessStatus(
   processStatus?: (typeof OWNER_PRODUCT_PROCESS_STATUSES)[number] | null,
 ) {
-  return processStatus === "READY_TO_HARVEST" || processStatus === "HARVESTED";
+  return (
+    processStatus === "READY_TO_HARVEST" ||
+    processStatus === "HARVESTING" ||
+    processStatus === "HARVESTED"
+  );
 }
 
 /** Plain object (no refinements) so admin/update schemas can extend safely on Zod v4. */
@@ -146,15 +171,15 @@ export const CreateOwnerProductBaseSchema = z.object({
   plantedAt: z.coerce.date().nullish(),
   harvestedAt: z.coerce.date().nullish(),
   processStatus: OwnerProductProcessStatusSchema,
-  /** PRE_SALE only: days until stock-inquiry (15–30, default 15). */
+  /** PRE_SALE only: days until stock-inquiry (1–30, default 15). */
   preSaleDays: z.coerce
     .number()
     .int()
     .min(PRE_SALE_DAYS_MIN)
     .max(PRE_SALE_DAYS_MAX)
     .optional()
-    .default(PRE_SALE_DAYS_MIN),
-  /** READY_TO_HARVEST / HARVESTING / HARVESTED. Empty keeps 15 or 30. */
+    .default(PRE_SALE_DAYS_DEFAULT),
+  /** مدت تقریبی برداشت for قبل از برداشت / آماده برداشت / در حال برداشت. */
   harvestWindowDays: harvestWindowDaysField,
   /** Optional Arvan VOD video (already uploaded via the video module) to attach on create. */
   videoPublicId: z.string().trim().uuid().optional(),
@@ -180,6 +205,7 @@ export const CreateOwnerProductSchema = CreateOwnerProductBaseSchema.superRefine
   refineNegotiablePrice(data, ctx);
   refineProcessStatusHarvestDate(data, ctx);
   refineProcessStatusPreSaleDays(data, ctx);
+  refineProcessStatusHarvestDuration(data, ctx, true);
   refineProcessStatusMapLocation(data, ctx);
 });
 export type CreateOwnerProductSchemaType = z.infer<typeof CreateOwnerProductSchema>;
@@ -224,6 +250,16 @@ export const UpdateOwnerProductSchema = CreateOwnerProductBaseSchema.partial()
           preSaleDays: data.preSaleDays,
         },
         ctx,
+      );
+    }
+    if (data.processStatus !== undefined || data.harvestWindowDays !== undefined) {
+      refineProcessStatusHarvestDuration(
+        {
+          processStatus: data.processStatus,
+          harvestWindowDays: data.harvestWindowDays,
+        },
+        ctx,
+        false,
       );
     }
     if (data.processStatus === "BEFORE_HARVEST") {

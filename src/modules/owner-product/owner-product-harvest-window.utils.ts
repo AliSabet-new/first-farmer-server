@@ -1,24 +1,27 @@
 /**
- * Optional seller override for how long a harvest status stays on the listing.
- * Null in the database means the status default below.
- * Keep these numbers aligned with the client `product-listing-expiry` module.
+ * Central harvest timing. Keep these numbers aligned with the client
+ * `product-listing-expiry` module.
+ *
+ * - READY_TO_HARVEST_FLIP_DAYS: short automatic step after harvest start
+ * - HARVEST_DURATION_*: seller "مدت تقریبی برداشت" (not the ready-to-ship window)
+ * - READY_TO_SHIP_DISPLAY_DAYS: آماده ارسال, system setting, not asked from the seller
  */
 export const READY_TO_HARVEST_FLIP_DAYS = 2;
+export const HARVEST_DURATION_FALLBACK_DAYS = 15;
 export const HARVEST_WINDOW_DAYS_MIN = 1;
-export const HARVEST_WINDOW_DAYS_MAX = 90;
+export const HARVEST_WINDOW_DAYS_MAX = 60;
+export const READY_TO_SHIP_DISPLAY_DAYS = 30;
 
-const HARVEST_WINDOW_DEFAULTS = {
-  READY_TO_HARVEST: 15,
-  HARVESTING: 15,
-  HARVESTED: 30,
-} as const;
+const HARVEST_DURATION_STATUSES = ["BEFORE_HARVEST", "READY_TO_HARVEST", "HARVESTING"] as const;
 
-export type HarvestWindowStatus = keyof typeof HARVEST_WINDOW_DEFAULTS;
+export type HarvestWindowStatus = (typeof HARVEST_DURATION_STATUSES)[number];
 
 function asHarvestWindowStatus(processStatus?: string | null): HarvestWindowStatus | null {
   if (processStatus == null) return null;
   const trimmed = String(processStatus).trim();
-  if (trimmed in HARVEST_WINDOW_DEFAULTS) return trimmed as HarvestWindowStatus;
+  if ((HARVEST_DURATION_STATUSES as readonly string[]).includes(trimmed)) {
+    return trimmed as HarvestWindowStatus;
+  }
   return null;
 }
 
@@ -27,9 +30,9 @@ export function usesHarvestWindow(processStatus?: string | null): processStatus 
 }
 
 export function defaultHarvestWindowDays(processStatus?: string | null): number | null {
-  const status = asHarvestWindowStatus(processStatus);
-  if (!status) return null;
-  return HARVEST_WINDOW_DEFAULTS[status];
+  if (String(processStatus ?? "").trim() === "HARVESTED") return READY_TO_SHIP_DISPLAY_DAYS;
+  if (!asHarvestWindowStatus(processStatus)) return null;
+  return HARVEST_DURATION_FALLBACK_DAYS;
 }
 
 /** Empty or out of range becomes null so callers fall back to the status default. */
@@ -40,11 +43,12 @@ export function normalizeOptionalHarvestWindowDays(value?: number | null): numbe
   return rounded;
 }
 
-/** Expiry length for آماده برداشت / در حال برداشت / برداشت شده. */
+/** Duration used for expiry. آماده ارسال ignores the seller value and uses the system setting. */
 export function resolveHarvestWindowDays(
   processStatus?: string | null,
   customDays?: number | null,
 ): number | null {
+  if (String(processStatus ?? "").trim() === "HARVESTED") return READY_TO_SHIP_DISPLAY_DAYS;
   const fallback = defaultHarvestWindowDays(processStatus);
   if (fallback == null) return null;
   return normalizeOptionalHarvestWindowDays(customDays) ?? fallback;

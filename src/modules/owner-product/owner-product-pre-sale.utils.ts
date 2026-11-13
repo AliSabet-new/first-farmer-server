@@ -1,5 +1,5 @@
 export const PRE_SALE_DAYS_DEFAULT = 15;
-export const PRE_SALE_DAYS_MIN = 15;
+export const PRE_SALE_DAYS_MIN = 1;
 export const PRE_SALE_DAYS_MAX = 30;
 
 export function normalizePreSaleDays(

@@ -1,58 +1,77 @@
-import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 
 import { ownerProductRegistrations } from "@/config";
 import { DBService, dbServiceInstance } from "@/core";
 import { READY_TO_HARVEST_FLIP_DAYS } from "@modules/owner-product/owner-product-harvest-window.utils";
 
+const liveRow = and(
+  isNull(ownerProductRegistrations.deletedAt),
+  eq(ownerProductRegistrations.status, "ACTIVE"),
+);
+
+const daysAgo = (days: number) =>
+  sql`DATE_SUB(CURDATE(), INTERVAL ${sql.raw(String(days))} DAY)`;
+
 /**
- * Persist Aval-style harvest status transitions once per day.
- * Display always reads stored `processStatus` — no per-request compute.
+ * Persist harvest transitions once per day. Idempotent: each update only
+ * matches the status it leaves, so a second run does not move the row again.
  *
- * Rules:
- * - READY_TO_HARVEST older than READY_TO_HARVEST_FLIP_DAYS (published/created) → HARVESTING
- * - BEFORE_HARVEST / READY_TO_HARVEST / PRE_SALE / null with harvestedAt <= today → HARVESTING
- * - Never touch HARVESTED; leave already-HARVESTING alone
+ * - قبل از برداشت whose start date has arrived, still inside the ready window → آماده برداشت
+ * - قبل از برداشت past that window → در حال برداشت
+ * - آماده برداشت past its window (start date, or publish date when chosen directly) → در حال برداشت
+ * Inactive, deleted, پیش‌فروش, and آماده ارسال rows are left alone.
  */
 export class OwnerProductProcessStatusCron {
   constructor(private readonly db: DBService) {}
 
   async advanceDueStatuses() {
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    const enteredReady = await this.db.instance
+      .update(ownerProductRegistrations)
+      .set({ processStatus: "READY_TO_HARVEST" })
+      .where(
+        and(
+          liveRow,
+          eq(ownerProductRegistrations.processStatus, "BEFORE_HARVEST"),
+          isNotNull(ownerProductRegistrations.harvestedAt),
+          sql`DATE(${ownerProductRegistrations.harvestedAt}) <= CURDATE()`,
+          sql`DATE(${ownerProductRegistrations.harvestedAt}) > ${daysAgo(READY_TO_HARVEST_FLIP_DAYS)}`,
+        ),
+      );
+
+    const beforePastReady = await this.db.instance
+      .update(ownerProductRegistrations)
+      .set({ processStatus: "HARVESTING" })
+      .where(
+        and(
+          liveRow,
+          eq(ownerProductRegistrations.processStatus, "BEFORE_HARVEST"),
+          isNotNull(ownerProductRegistrations.harvestedAt),
+          sql`DATE(${ownerProductRegistrations.harvestedAt}) <= ${daysAgo(READY_TO_HARVEST_FLIP_DAYS)}`,
+        ),
+      );
 
     const readyAged = await this.db.instance
       .update(ownerProductRegistrations)
       .set({ processStatus: "HARVESTING" })
       .where(
         and(
+          liveRow,
           eq(ownerProductRegistrations.processStatus, "READY_TO_HARVEST"),
-          isNull(ownerProductRegistrations.deletedAt),
-          sql`DATE(COALESCE(${ownerProductRegistrations.publishedAt}, ${ownerProductRegistrations.createdAt})) <= DATE_SUB(CURDATE(), INTERVAL ${sql.raw(String(READY_TO_HARVEST_FLIP_DAYS))} DAY)`,
+          sql`(
+            (${ownerProductRegistrations.harvestedAt} IS NOT NULL AND DATE(${ownerProductRegistrations.harvestedAt}) <= ${daysAgo(READY_TO_HARVEST_FLIP_DAYS)})
+            OR
+            (${ownerProductRegistrations.harvestedAt} IS NULL AND DATE(COALESCE(${ownerProductRegistrations.publishedAt}, ${ownerProductRegistrations.createdAt})) <= ${daysAgo(READY_TO_HARVEST_FLIP_DAYS)})
+          )`,
         ),
       );
 
-    const harvestDateReached = await this.db.instance
-      .update(ownerProductRegistrations)
-      .set({ processStatus: "HARVESTING" })
-      .where(
-        and(
-          isNull(ownerProductRegistrations.deletedAt),
-          isNotNull(ownerProductRegistrations.harvestedAt),
-          lte(ownerProductRegistrations.harvestedAt, todayStart),
-          or(
-            isNull(ownerProductRegistrations.processStatus),
-            inArray(ownerProductRegistrations.processStatus, [
-              "BEFORE_HARVEST",
-              "READY_TO_HARVEST",
-              "PRE_SALE",
-            ]),
-          ),
-        ),
-      );
+    const affected = (result: unknown) =>
+      Number((result as { rowsAffected?: number }).rowsAffected ?? 0);
 
     return {
-      readyAged: Number((readyAged as { rowsAffected?: number }).rowsAffected ?? 0),
-      harvestDateReached: Number((harvestDateReached as { rowsAffected?: number }).rowsAffected ?? 0),
+      enteredReady: affected(enteredReady),
+      beforePastReady: affected(beforePastReady),
+      readyAged: affected(readyAged),
     };
   }
 }
@@ -66,10 +85,10 @@ export function startOwnerProductProcessStatusCron() {
     void ownerProductProcessStatusCronInstance
       .advanceDueStatuses()
       .then((result) => {
-        const total = result.readyAged + result.harvestDateReached;
+        const total = result.enteredReady + result.beforePastReady + result.readyAged;
         if (total > 0) {
           console.log(
-            `✓ Process status cron: ready→harvesting ${result.readyAged}, date-reached ${result.harvestDateReached}`,
+            `✓ Process status cron: before→ready ${result.enteredReady}, before→harvesting ${result.beforePastReady}, ready→harvesting ${result.readyAged}`,
           );
         }
       })

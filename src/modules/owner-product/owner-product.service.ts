@@ -649,7 +649,7 @@ export class OwnerProductService {
         district: data.district,
         plantedAt: data.plantedAt,
         harvestedAt:
-          data.processStatus !== undefined && shouldClearHarvestedAtForProcessStatus(data.processStatus)
+          data.processStatus === "READY_TO_HARVEST" || data.processStatus === "HARVESTED"
             ? null
             : data.harvestedAt,
         processStatus: data.processStatus,

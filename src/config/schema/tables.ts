@@ -370,11 +370,11 @@ export const ownerProductRegistrations = mysqlTable(
     plantedAt: timestamp("planted_at", { fsp: 3, mode: "date" }),
     harvestedAt: timestamp("harvested_at", { fsp: 3, mode: "date" }),
     processStatus: mysqlEnum("process_status", OWNER_PRODUCT_PROCESS_STATUSES),
-    /** PRE_SALE only: 15–30 days until stock-inquiry display (default 15). */
+    /** PRE_SALE only: 1–30 days until stock-inquiry display (default 15). */
     preSaleDays: tinyint("pre_sale_days", { unsigned: true }),
     /**
-     * Optional override for READY_TO_HARVEST / HARVESTING (default 15)
-     * and HARVESTED (default 30). Null keeps the default. Capped at 90.
+     * Seller harvest duration for BEFORE_HARVEST / READY_TO_HARVEST / HARVESTING.
+     * Null falls back to 15. Cap 60. HARVESTED ignores this and uses 30.
      */
     harvestWindowDays: tinyint("harvest_window_days", { unsigned: true }),
     isFixedPrice: boolean("is_fixed_price").notNull().default(true),
