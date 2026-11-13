@@ -8,7 +8,10 @@ import { withDocumentUrls, toPublicStoragePath } from "@/common/utils/public-sto
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { AdminUtils } from "@modules/admin/admin.utils";
-import { assertNationalIdAvailableForUser } from "@modules/business/national-id-uniqueness.utils";
+import {
+  assertNationalIdAvailableForUser,
+  unlockRequestsFromApprovedApplication,
+} from "@modules/business/national-id-uniqueness.utils";
 import {
   buildServiceProviderSpecialtyForm,
   buildServiceProviderSpecialtyPrefill,
@@ -40,6 +43,12 @@ export class ServiceTrustService {
 
   async getMineSummary(userId: number) {
     const profile = await this.assertOwnedProfile(userId);
+    const unlockedTrust = await unlockRequestsFromApprovedApplication(this.db.instance, {
+      domain: "SERVICE",
+      userId,
+      profileId: profile.id,
+      trustLevel: profile.trustLevel,
+    });
     const rows = await this.db.instance
       .select()
       .from(serviceTrustVerifications)
@@ -52,7 +61,7 @@ export class ServiceTrustService {
       .orderBy(desc(serviceTrustVerifications.createdAt));
 
     const specialty = rows.find((item) => item.kind === "SPECIALTY") ?? null;
-    const level = (profile.trustLevel ?? SERVICE_TRUST_LEVEL.BASE) as ServiceTrustLevel;
+    const level = (unlockedTrust ?? profile.trustLevel ?? SERVICE_TRUST_LEVEL.BASE) as ServiceTrustLevel;
     const serializedSpecialty = specialty ? this.serialize(specialty) : null;
     const existingProfile =
       serializedSpecialty?.payload && typeof serializedSpecialty.payload === "object"

@@ -24,6 +24,7 @@ import {
   assertSupplierVerifiedForMarketplace,
   isSupplierVerified,
 } from "@modules/business/trust-access.utils";
+import { unlockRequestsFromApprovedApplication } from "@modules/business/national-id-uniqueness.utils";
 import {
   assertCanBidOnRequest,
   assertNotSelfDeal,
@@ -288,7 +289,12 @@ export class SupplyRequestService {
       .where(eq(businessProfiles.id, parent.id))
       .limit(1);
 
-    const trustLevel = business?.trustLevel ?? 1;
+    const trustLevel = await unlockRequestsFromApprovedApplication(this.db.instance, {
+      domain: "GOODS",
+      userId,
+      profileId: parent.id,
+      trustLevel: business?.trustLevel ?? 1,
+    });
     const settings = await platformSettingsServiceInstance.get("supply_marketplace");
     const quota = await supplyRfpCreditsServiceInstance.getQuotaSummary(
       parent.id,

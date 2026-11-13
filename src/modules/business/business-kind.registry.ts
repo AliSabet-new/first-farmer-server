@@ -36,6 +36,8 @@ const coverageFields = {
   coverageNationwide: z.boolean().default(false),
   coverageExport: z.boolean().default(false),
   coverageNotes: z.string().trim().max(2000).optional().nullable(),
+  /** Set when an admin creates the account. Unlocks requests without the old verify form. */
+  adminUnlocked: z.boolean().optional(),
   capacityAmount: z.coerce.number().positive().optional().nullable(),
   capacityUnit: z.enum(PRICE_UNITS).optional().nullable(),
   capacityPeriod: z.enum(CAPACITY_PERIODS).optional().nullable(),
@@ -106,6 +108,8 @@ export const ServiceKindPayloadSchema = z
     interestTags: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
     specialtyPayload: z.record(z.string(), z.unknown()).default({}),
     identity: registrationIdentitySchema,
+    /** Set when an admin creates the account. Unlocks requests without the old verify form. */
+    adminUnlocked: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     if (!data.coverageNationwide && data.coverageProvinceIds.length === 0) {

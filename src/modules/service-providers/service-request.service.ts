@@ -18,6 +18,7 @@ import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
 import { conversationServiceInstance } from "@modules/conversation";
+import { unlockRequestsFromApprovedApplication } from "@modules/business/national-id-uniqueness.utils";
 import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
 import { SERVICE_TRUST_LEVEL } from "@modules/service-providers/service-trust.constants";
 import {
@@ -176,7 +177,17 @@ export class ServiceRequestService {
     const { page, limit, category, status, kind, role } = query;
 
     if (role === "provider") {
-      const { profile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
+      const { profile: ownedProfile } = await serviceProfileServiceInstance.requireActiveServiceProfile(userId);
+      const unlockedTrust = await unlockRequestsFromApprovedApplication(this.db.instance, {
+        domain: "SERVICE",
+        userId,
+        profileId: ownedProfile.id,
+        trustLevel: ownedProfile.trustLevel,
+      });
+      const profile =
+        unlockedTrust === ownedProfile.trustLevel
+          ? ownedProfile
+          : { ...ownedProfile, trustLevel: unlockedTrust };
       const providerVerified = isServiceProviderVerified(profile.trustLevel);
       const where = and(
         isNull(serviceRequests.deletedAt),

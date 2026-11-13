@@ -1,7 +1,9 @@
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 
 import {
+  businessApplications,
   businessProfiles,
+  serviceApplications,
   serviceProfiles,
   serviceTrustVerifications,
   supplierTrustVerifications,
@@ -104,8 +106,7 @@ export async function grantRegistrationTrust(
       )
       .limit(1);
 
-    if (existing) return;
-
+    if (!existing) {
     await tx.insert(supplierTrustVerifications).values({
       businessId: input.profileId,
       userId: input.userId,
@@ -118,6 +119,7 @@ export async function grantRegistrationTrust(
       reviewedBy: input.reviewerId,
       reviewedAt: now,
     });
+    }
 
     const [profile] = await tx
       .select({ trustLevel: businessProfiles.trustLevel })
@@ -148,10 +150,9 @@ export async function grantRegistrationTrust(
         inArray(serviceTrustVerifications.status, ["PENDING", "APPROVED"]),
       ),
     )
-    .limit(1);
+      .limit(1);
 
-  if (existing) return;
-
+  if (!existing) {
   await tx.insert(serviceTrustVerifications).values({
     serviceProfileId: input.profileId,
     userId: input.userId,
@@ -164,6 +165,7 @@ export async function grantRegistrationTrust(
     reviewedBy: input.reviewerId,
     reviewedAt: now,
   });
+  }
 
   const [profile] = await tx
     .select({ trustLevel: serviceProfiles.trustLevel })
@@ -179,6 +181,89 @@ export async function grantRegistrationTrust(
         : {}),
     })
     .where(eq(serviceProfiles.id, input.profileId));
+}
+
+/** New registration identity, or an account an admin created, opens requests. */
+export function applicationUnlocksRequests(payload: unknown): boolean {
+  let value = payload;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value) as unknown;
+    } catch {
+      return false;
+    }
+  }
+  if (extractRegistrationIdentity(value)) return true;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  return (value as Record<string, unknown>).adminUnlocked === true;
+}
+
+/**
+ * Approved applications from the new registration (or admin create) raise trust
+ * so the request lock opens. Older applications without that identity stay locked.
+ */
+export async function unlockRequestsFromApprovedApplication(
+  db: DbOrTx,
+  input: {
+    domain: "GOODS" | "SERVICE";
+    userId: number;
+    profileId: number;
+    trustLevel: number | null | undefined;
+  },
+): Promise<number> {
+  const verified = input.domain === "GOODS" ? TRUST_LEVEL.VERIFIED : SERVICE_TRUST_LEVEL.VERIFIED;
+  const current = input.trustLevel ?? 1;
+  if (current >= verified) return current;
+
+  const rows =
+    input.domain === "GOODS"
+      ? await db
+          .select({
+            kindPayload: businessApplications.kindPayload,
+            linkedProfileId: businessApplications.businessId,
+          })
+          .from(businessApplications)
+          .where(
+            and(
+              eq(businessApplications.userId, input.userId),
+              eq(businessApplications.status, "APPROVED"),
+              isNull(businessApplications.deletedAt),
+            ),
+          )
+      : await db
+          .select({
+            kindPayload: serviceApplications.kindPayload,
+            linkedProfileId: serviceApplications.serviceProfileId,
+          })
+          .from(serviceApplications)
+          .where(
+            and(
+              eq(serviceApplications.userId, input.userId),
+              eq(serviceApplications.status, "APPROVED"),
+              isNull(serviceApplications.deletedAt),
+            ),
+          );
+
+  const unlocked = rows.some(
+    (row) =>
+      (row.linkedProfileId == null || row.linkedProfileId === input.profileId) &&
+      applicationUnlocksRequests(row.kindPayload),
+  );
+  if (!unlocked) return current;
+
+  if (input.domain === "GOODS") {
+    await db
+      .update(businessProfiles)
+      .set({ trustLevel: TRUST_LEVEL.VERIFIED })
+      .where(eq(businessProfiles.id, input.profileId));
+    return TRUST_LEVEL.VERIFIED;
+  }
+
+  await db
+    .update(serviceProfiles)
+    .set({ trustLevel: SERVICE_TRUST_LEVEL.VERIFIED })
+    .where(eq(serviceProfiles.id, input.profileId));
+  return SERVICE_TRUST_LEVEL.VERIFIED;
 }
 
 /**

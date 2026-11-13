@@ -22,6 +22,7 @@ import {
   extractRegistrationIdentity,
   grantRegistrationTrust,
 } from "@modules/business/national-id-uniqueness.utils";
+import { SERVICE_TRUST_LEVEL } from "@modules/service-providers/service-trust.constants";
 import {
   coerceKindPayloadRaw,
   ServiceKindPayloadSchema,
@@ -557,7 +558,7 @@ export class ServiceApplicationService {
     });
 
     const city = data.cityId != null ? await this.requireCity(data.cityId) : null;
-    const kindPayload = parseServicePayload(data.kindPayload);
+    const kindPayload = { ...parseServicePayload(data.kindPayload), adminUnlocked: true as const };
     await this.assertCanApply(userId, { categories: kindPayload.categories });
     this.assertHomeLocation(kindPayload, {
       latitude: data.latitude,
@@ -761,6 +762,11 @@ export class ServiceApplicationService {
             reviewerId: adminUserId,
             identity: registrationIdentity,
           });
+        } else if (kindPayload.adminUnlocked) {
+          await tx
+            .update(serviceProfiles)
+            .set({ trustLevel: SERVICE_TRUST_LEVEL.VERIFIED })
+            .where(eq(serviceProfiles.id, existingProfile.id));
         }
 
         const [updatedApp] = await tx
@@ -835,6 +841,11 @@ export class ServiceApplicationService {
           reviewerId: adminUserId,
           identity: registrationIdentity,
         });
+      } else if (kindPayload.adminUnlocked) {
+        await tx
+          .update(serviceProfiles)
+          .set({ trustLevel: SERVICE_TRUST_LEVEL.VERIFIED })
+          .where(eq(serviceProfiles.id, inserted.id));
       }
 
       await tx

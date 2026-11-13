@@ -43,6 +43,7 @@ import {
   parseSupplierRoles,
 } from "@modules/business/supplier-specialty-form";
 import { zohalShahkarInquiry } from "@modules/identity/zohal.client";
+import { unlockRequestsFromApprovedApplication } from "@modules/business/national-id-uniqueness.utils";
 
 const SORT_MAP: Record<string, AnyColumn> = {
   createdAt: supplierTrustVerifications.createdAt,
@@ -57,6 +58,12 @@ export class SupplierTrustService {
 
   async getMineSummary(userId: number, businessId: number, kind?: BusinessKind) {
     const business = await this.assertOwnedBusiness(userId, businessId);
+    const unlockedTrust = await unlockRequestsFromApprovedApplication(this.db.instance, {
+      domain: "GOODS",
+      userId,
+      profileId: business.id,
+      trustLevel: business.trustLevel,
+    });
     const rows = await this.db.instance
       .select()
       .from(supplierTrustVerifications)
@@ -75,7 +82,7 @@ export class SupplierTrustService {
 
     const specialty = latestByKind("SPECIALTY");
     const featured = latestByKind("FEATURED");
-    const level = (business.trustLevel ?? TRUST_LEVEL.BASE) as TrustLevel;
+    const level = (unlockedTrust ?? business.trustLevel ?? TRUST_LEVEL.BASE) as TrustLevel;
 
     if (isServiceProviderKind(kind)) {
       throw new AppError(

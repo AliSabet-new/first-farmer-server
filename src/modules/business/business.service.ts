@@ -68,6 +68,7 @@ import {
   assertNationalIdAvailableForUser,
   extractRegistrationIdentity,
   grantRegistrationTrust,
+  unlockRequestsFromApprovedApplication,
 } from "@modules/business/national-id-uniqueness.utils";
 import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listing-owner.utils";
 import {
@@ -403,11 +404,33 @@ export class BusinessService {
   }
 
   async getMine(userId: number, businessId?: number) {
-    const [parent, serviceProfile, businesses] = await Promise.all([
+    const [parentRow, serviceRow, businesses] = await Promise.all([
       businessId != null ? this.requireOwnedParent(userId, businessId) : this.findParentByOwner(userId),
       serviceProfileServiceInstance.findByOwner(userId),
       this.listOwnedBusinessCards(userId),
     ]);
+
+    let parent = parentRow;
+    if (parent && (parent.trustLevel ?? 1) < TRUST_LEVEL.VERIFIED) {
+      const trustLevel = await unlockRequestsFromApprovedApplication(this.db.instance, {
+        domain: "GOODS",
+        userId,
+        profileId: parent.id,
+        trustLevel: parent.trustLevel,
+      });
+      if (trustLevel !== parent.trustLevel) parent = { ...parent, trustLevel };
+    }
+
+    let serviceProfile = serviceRow;
+    if (serviceProfile && (serviceProfile.trustLevel ?? 1) < 2) {
+      const trustLevel = await unlockRequestsFromApprovedApplication(this.db.instance, {
+        domain: "SERVICE",
+        userId,
+        profileId: serviceProfile.id,
+        trustLevel: serviceProfile.trustLevel,
+      });
+      if (trustLevel !== serviceProfile.trustLevel) serviceProfile = { ...serviceProfile, trustLevel };
+    }
 
     const service = serviceProfile
       ? await serviceProfileServiceInstance.serializeMine(serviceProfile)
@@ -1092,7 +1115,10 @@ export class BusinessService {
 
     await this.assertCanApply(userId, data.kind);
     const city = data.cityId != null ? await this.requireCity(data.cityId) : null;
-    const kindPayload = parseKindPayload(data.kind, data.kindPayload ?? defaultAdminKindPayload(data.kind));
+    const kindPayload = {
+      ...parseKindPayload(data.kind, data.kindPayload ?? defaultAdminKindPayload(data.kind)),
+      adminUnlocked: true as const,
+    };
     this.assertHomeCityForApplication(data.kind, city?.cityId ?? null, kindPayload);
     const contactPhone = data.contactPhone ? normalizeIranPhone(data.contactPhone) : phone;
     const intro = {
@@ -1950,6 +1976,11 @@ export class BusinessService {
           reviewerId: adminUserId,
           identity: registrationIdentity,
         });
+      } else if (kindPayload.adminUnlocked) {
+        await tx
+          .update(businessProfiles)
+          .set({ trustLevel: TRUST_LEVEL.VERIFIED })
+          .where(eq(businessProfiles.id, parent.id));
       }
 
       const stamp = await tx
