@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, isNull, like, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNull, like, sql } from "drizzle-orm";
 
 import { cities, serviceOfferings, serviceProfiles } from "@/config";
 import { ErrorDefinitions, parseStringArray } from "@/common";
@@ -20,7 +20,6 @@ import {
   toPublicUrl,
   toStoredPublicPath,
 } from "@modules/business/business-child-media.utils";
-import { SERVICE_TRUST_LEVEL } from "@modules/service-providers/service-trust.constants";
 import { serviceOfferingServiceInstance } from "@modules/service-providers/service-offering.service";
 import { serviceDiscoveryScore } from "@modules/service-providers/service-discovery-rank";
 import { videoServiceInstance } from "@modules/video";
@@ -52,11 +51,10 @@ export class ServiceDirectoryService {
     const { page, limit, category, cityId, provinceId, search, sort } = query;
     const needle = search?.trim();
 
-    // Directory only after admin approval raised trust (registration alone stays PENDING).
+    // ACTIVE is set only after admin approval. Trust is a badge, not the list gate.
     const where = and(
       eq(serviceProfiles.status, "ACTIVE"),
       isNull(serviceProfiles.deletedAt),
-      gte(serviceProfiles.trustLevel, SERVICE_TRUST_LEVEL.VERIFIED),
       cityId ? eq(serviceProfiles.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
       needle ? like(serviceProfiles.name, `%${needle}%`) : undefined,
@@ -150,7 +148,6 @@ export class ServiceDirectoryService {
           byId ? eq(serviceProfiles.id, asId) : eq(serviceProfiles.slug, slug),
           eq(serviceProfiles.status, "ACTIVE"),
           isNull(serviceProfiles.deletedAt),
-          gte(serviceProfiles.trustLevel, SERVICE_TRUST_LEVEL.VERIFIED),
         ),
       )
       .limit(1);
