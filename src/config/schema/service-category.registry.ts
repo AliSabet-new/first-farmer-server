@@ -90,6 +90,18 @@ export const SERVICE_CATEGORY_REGISTRY: Record<ServiceCategory, ServiceCategoryC
     pricingBases: ["PER_JOB", "FIXED"],
     specialtySchemaId: "lab_v1",
   },
+  GREENHOUSE: {
+    id: "GREENHOUSE",
+    slug: "greenhouse",
+    labelFa: "خدمات گلخانه",
+    locationPolicy: "STATIC",
+    browseModes: ["list", "map"],
+    defaultBrowse: "list",
+    supportsBookingRequest: true,
+    supportsLivePresence: false,
+    pricingBases: ["PER_JOB", "FIXED", "PER_DAY"],
+    specialtySchemaId: "greenhouse_v1",
+  },
   VET_CLINIC: {
     id: "VET_CLINIC",
     slug: "vet-clinic",

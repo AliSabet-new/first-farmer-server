@@ -52,6 +52,12 @@ export const PublicServiceProviderQuerySchema = PaginationQuerySchema.extend({
   provinceId: z.coerce.number().int().positive().optional(),
   search: z.string().trim().max(100).optional(),
   sort: z.enum(["default", "newest", "experience", "rating"]).optional(),
+  crop: z.string().trim().max(120).optional(),
+  intent: z.enum(["BUY_INVENTORY", "RESERVE_CAPACITY", "RENT_SPACE"]).optional(),
+  hasStock: formBoolean.optional(),
+  hasCapacity: formBoolean.optional(),
+  plantKind: z.enum(["SEEDLING", "SAPLING", "POTTED_PLANT"]).optional(),
+  growingSystem: z.enum(["SOIL", "HYDROPONIC", "SOILLESS", "NFT", "POT"]).optional(),
 });
 export type PublicServiceProviderQuerySchemaType = z.infer<typeof PublicServiceProviderQuerySchema>;
 
@@ -382,6 +388,8 @@ export const CreateServiceQuoteSchema = z
     includesOperator: formBoolean.optional(),
     message: z.string().trim().max(2000).optional().nullable().or(emptyToNull),
     specialtyJson: specialtyJsonField,
+    inventoryId: z.coerce.number().int().positive().optional().nullable(),
+    capacityId: z.coerce.number().int().positive().optional().nullable(),
   })
   .superRefine((data, ctx) => {
     const from = data.proposedWindowFrom;

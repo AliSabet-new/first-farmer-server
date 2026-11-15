@@ -121,6 +121,13 @@ import {
   SERVICE_OUTAGE_STATUSES,
   SERVICE_PRESENCE_STATUSES,
   SERVICE_PRESENCE_SOURCES,
+  GREENHOUSE_PLANT_KINDS,
+  GREENHOUSE_STAGES,
+  GREENHOUSE_NURSERY_UNITS,
+  GREENHOUSE_CAPACITY_INTENTS,
+  GREENHOUSE_VISIBILITIES,
+  GREENHOUSE_LISTING_STATUSES,
+  GREENHOUSE_POOL_STATUSES,
 } from "@/config/schema/enums";
 import {
   bigPk,
@@ -3020,6 +3027,68 @@ export const serviceOfferings = mysqlTable(
     index("ix_service_offerings_profile_status").on(t.serviceProfileId, t.status, t.deletedAt),
     index("ix_service_offerings_category_status").on(t.category, t.status, t.isAvailable, t.deletedAt),
     index("ix_service_offerings_published").on(t.status, t.publishedAt),
+  ],
+);
+
+/**
+ * Plants already in a greenhouse (seedling, sapling, potted plant).
+ * Not harvested produce. reservedQuantity is system-owned.
+ */
+export const greenhouseInventoryItems = mysqlTable(
+  "greenhouse_inventory_items",
+  {
+    id: bigPk(),
+    serviceProfileId: bigint("service_profile_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => serviceProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    crop: varchar("crop", { length: 120 }).notNull(),
+    variety: varchar("variety", { length: 120 }),
+    plantKind: mysqlEnum("plant_kind", GREENHOUSE_PLANT_KINDS).notNull(),
+    stage: mysqlEnum("stage", GREENHOUSE_STAGES).notNull(),
+    unit: mysqlEnum("unit", GREENHOUSE_NURSERY_UNITS).notNull(),
+    cellsPerTray: int("cells_per_tray", { unsigned: true }),
+    quantity: decimal("quantity", { precision: 15, scale: 2 }).notNull(),
+    reservedQuantity: decimal("reserved_quantity", { precision: 15, scale: 2 }).notNull().default("0"),
+    readyFrom: timestamp("ready_from", { fsp: 3, mode: "date" }),
+    notes: text("notes"),
+    priceAmount: decimal("price_amount", { precision: 18, scale: 2 }),
+    visibility: mysqlEnum("visibility", GREENHOUSE_VISIBILITIES).notNull().default("PUBLIC"),
+    listingStatus: mysqlEnum("listing_status", GREENHOUSE_LISTING_STATUSES).notNull().default("ACTIVE"),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_gh_inventory_profile_status").on(t.serviceProfileId, t.listingStatus, t.visibility),
+    index("ix_gh_inventory_crop_stage").on(t.crop, t.stage, t.listingStatus),
+  ],
+);
+
+/**
+ * Future nursery production or rentable square meters.
+ * reservedAmount is system-owned.
+ */
+export const greenhouseCapacityPools = mysqlTable(
+  "greenhouse_capacity_pools",
+  {
+    id: bigPk(),
+    serviceProfileId: bigint("service_profile_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => serviceProfiles.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    intent: mysqlEnum("intent", GREENHOUSE_CAPACITY_INTENTS).notNull(),
+    crop: varchar("crop", { length: 120 }),
+    variety: varchar("variety", { length: 120 }),
+    unit: varchar("unit", { length: 16 }).notNull(),
+    totalAmount: decimal("total_amount", { precision: 15, scale: 2 }).notNull(),
+    reservedAmount: decimal("reserved_amount", { precision: 15, scale: 2 }).notNull().default("0"),
+    windowFrom: timestamp("window_from", { fsp: 3, mode: "date" }),
+    windowTo: timestamp("window_to", { fsp: 3, mode: "date" }),
+    notes: text("notes"),
+    visibility: mysqlEnum("visibility", GREENHOUSE_VISIBILITIES).notNull().default("PUBLIC"),
+    status: mysqlEnum("status", GREENHOUSE_POOL_STATUSES).notNull().default("OPEN"),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_gh_capacity_profile_status").on(t.serviceProfileId, t.status, t.visibility),
+    index("ix_gh_capacity_crop").on(t.crop, t.status),
   ],
 );
 

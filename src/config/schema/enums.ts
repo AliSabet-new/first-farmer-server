@@ -316,6 +316,7 @@ export const SERVICE_CATEGORIES = [
   "TRANSPORT",
   "PACKING_MOBILE",
   "OTHER",
+  "GREENHOUSE",
 ] as const;
 export type ServiceCategory = (typeof SERVICE_CATEGORIES)[number];
 
@@ -396,6 +397,52 @@ export type ServicePresenceStatus = (typeof SERVICE_PRESENCE_STATUSES)[number];
 /** APP = client GPS ping · MANUAL = provider override · JOB = accept/start/complete snap */
 export const SERVICE_PRESENCE_SOURCES = ["APP", "MANUAL", "JOB"] as const;
 export type ServicePresenceSource = (typeof SERVICE_PRESENCE_SOURCES)[number];
+
+/** Greenhouse nursery stock and space — not harvested produce. */
+export const GREENHOUSE_FACILITY_TYPES = [
+  "GLASS",
+  "PLASTIC",
+  "POLYCARBONATE",
+  "SHADE_HOUSE",
+  "TUNNEL",
+  "MULTI_SPAN",
+] as const;
+export type GreenhouseFacilityType = (typeof GREENHOUSE_FACILITY_TYPES)[number];
+
+export const GREENHOUSE_GROWING_SYSTEMS = ["SOIL", "HYDROPONIC", "SOILLESS", "NFT", "POT"] as const;
+export type GreenhouseGrowingSystem = (typeof GREENHOUSE_GROWING_SYSTEMS)[number];
+
+export const GREENHOUSE_CLIMATE_CONTROLS = ["NONE", "HEATING", "PAD_FAN", "FULL"] as const;
+export type GreenhouseClimateControl = (typeof GREENHOUSE_CLIMATE_CONTROLS)[number];
+
+export const GREENHOUSE_PLANT_KINDS = ["SEEDLING", "SAPLING", "POTTED_PLANT"] as const;
+export type GreenhousePlantKind = (typeof GREENHOUSE_PLANT_KINDS)[number];
+
+export const GREENHOUSE_STAGES = ["SEEDLING", "READY_FOR_TRANSPLANT"] as const;
+export type GreenhouseStage = (typeof GREENHOUSE_STAGES)[number];
+
+export const GREENHOUSE_NURSERY_UNITS = ["TRAY", "PLANT", "POT"] as const;
+export type GreenhouseNurseryUnit = (typeof GREENHOUSE_NURSERY_UNITS)[number];
+
+export const GREENHOUSE_CAPACITY_INTENTS = ["RESERVE_CAPACITY", "RENT_SPACE"] as const;
+export type GreenhouseCapacityIntent = (typeof GREENHOUSE_CAPACITY_INTENTS)[number];
+
+export const GREENHOUSE_REQUEST_INTENTS = [
+  "BUY_INVENTORY",
+  "RESERVE_CAPACITY",
+  "RENT_SPACE",
+  "CUSTOM",
+] as const;
+export type GreenhouseRequestIntent = (typeof GREENHOUSE_REQUEST_INTENTS)[number];
+
+export const GREENHOUSE_VISIBILITIES = ["PUBLIC", "HIDDEN"] as const;
+export type GreenhouseVisibility = (typeof GREENHOUSE_VISIBILITIES)[number];
+
+export const GREENHOUSE_LISTING_STATUSES = ["ACTIVE", "DEPLETED", "WITHDRAWN"] as const;
+export type GreenhouseListingStatus = (typeof GREENHOUSE_LISTING_STATUSES)[number];
+
+export const GREENHOUSE_POOL_STATUSES = ["OPEN", "CLOSED"] as const;
+export type GreenhousePoolStatus = (typeof GREENHOUSE_POOL_STATUSES)[number];
 
 /** Lite trust on service profiles (no escrow). 1 = basic published · 2 = docs verified. */
 export const SERVICE_TRUST_LEVELS = [1, 2] as const;

@@ -36,6 +36,7 @@ import type {
   UpsertServicePresenceSchemaType,
 } from "@modules/service-providers/service.dto";
 import { serviceCalendarServiceInstance } from "@modules/service-providers/service-calendar.service";
+import { greenhouseLedgerServiceInstance } from "@modules/service-providers/greenhouse.service";
 import { serviceReviewServiceInstance } from "@modules/service-providers/service-review.service";
 import type { CreateServiceProfileReviewSchemaType } from "@modules/service-providers/service-review.dto";
 import { serviceTrustServiceInstance } from "@modules/service-providers/service-trust.service";
@@ -401,6 +402,46 @@ export class ServiceProvidersController {
       docs,
     );
     res.status(201).json(ApiResponse.success(data, "درخواست تأیید مدارک ثبت شد"));
+  });
+
+  listGreenhouseInventory = catchAsync(async (req, res) => {
+    const data = await greenhouseLedgerServiceInstance.listInventory(req.userId!);
+    res.json(ApiResponse.success(data));
+  });
+
+  createGreenhouseInventory = catchAsync(async (req, res) => {
+    const data = await greenhouseLedgerServiceInstance.createInventory(req.userId!, req.body);
+    res.status(201).json(ApiResponse.success(data, "موجودی نشا ثبت شد"));
+  });
+
+  updateGreenhouseInventory = catchAsync(async (req, res) => {
+    const data = await greenhouseLedgerServiceInstance.updateInventory(req.userId!, Number(req.params.id), req.body);
+    res.json(ApiResponse.success(data, "موجودی به‌روز شد"));
+  });
+
+  deleteGreenhouseInventory = catchAsync(async (req, res) => {
+    const data = await greenhouseLedgerServiceInstance.deleteInventory(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "موجودی حذف شد"));
+  });
+
+  listGreenhouseCapacity = catchAsync(async (req, res) => {
+    const data = await greenhouseLedgerServiceInstance.listCapacity(req.userId!);
+    res.json(ApiResponse.success(data));
+  });
+
+  createGreenhouseCapacity = catchAsync(async (req, res) => {
+    const data = await greenhouseLedgerServiceInstance.createCapacity(req.userId!, req.body);
+    res.status(201).json(ApiResponse.success(data, "ظرفیت ثبت شد"));
+  });
+
+  updateGreenhouseCapacity = catchAsync(async (req, res) => {
+    const data = await greenhouseLedgerServiceInstance.updateCapacity(req.userId!, Number(req.params.id), req.body);
+    res.json(ApiResponse.success(data, "ظرفیت به‌روز شد"));
+  });
+
+  deleteGreenhouseCapacity = catchAsync(async (req, res) => {
+    const data = await greenhouseLedgerServiceInstance.deleteCapacity(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "ظرفیت حذف شد"));
   });
 }
 

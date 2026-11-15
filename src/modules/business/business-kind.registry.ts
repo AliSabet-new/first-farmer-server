@@ -17,6 +17,8 @@ import type { BusinessKind } from "@/config/schema/enums";
 import { parseSupplierRoles } from "@modules/business/supplier-specialty-form";
 import { formBoolean } from "@/common/utils/form-boolean";
 import { isValidIranianNationalId } from "@modules/business/supplier-trust.dto";
+import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
+import { greenhouseSpecialtyIssues } from "@modules/service-providers/greenhouse.rules";
 
 const registrationIdentitySchema = z
   .object({
@@ -119,6 +121,16 @@ export const ServiceKindPayloadSchema = z
         message: "محدوده پوشش را انتخاب کنید (سراسر کشور یا حداقل یک استان)",
       });
     }
+    if (data.categories.includes("GREENHOUSE")) {
+      for (const message of greenhouseSpecialtyIssues(data.specialtyPayload)) {
+        ctx.addIssue({ code: "custom", path: ["specialtyPayload"], message });
+      }
+    }
+  })
+  .transform((data) => {
+    const live = data.categories.some((id) => getServiceCategoryConfig(id).supportsLivePresence);
+    if (!live) return { ...data, presenceSharingEnabled: false };
+    return data;
   });
 
 export type ProductKindPayload = z.infer<typeof ProductKindPayloadSchema>;

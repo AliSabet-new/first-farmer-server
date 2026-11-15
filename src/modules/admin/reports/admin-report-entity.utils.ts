@@ -47,6 +47,7 @@ const SERVICE_CATEGORY_LABELS: Record<string, string> = {
   DRONE: "پهپاد / سم‌پاشی",
   COMBINE: "کمباین",
   LAB: "آزمایشگاه",
+  GREENHOUSE: "خدمات گلخانه",
 };
 
 export type AdminReportPersonSummary = {

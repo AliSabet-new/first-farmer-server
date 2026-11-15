@@ -47,6 +47,8 @@ import {
   serviceEquipmentOutages,
   serviceAvailabilitySlots,
   serviceOfferings,
+  greenhouseInventoryItems,
+  greenhouseCapacityPools,
   serviceOfferingMedia,
   servicePresence,
   serviceRequests,
@@ -321,6 +323,8 @@ export const serviceProfilesRelations = relations(serviceProfiles, ({ one, many 
   trustVerifications: many(serviceTrustVerifications),
   applications: many(serviceApplications),
   offerings: many(serviceOfferings),
+  greenhouseInventory: many(greenhouseInventoryItems),
+  greenhouseCapacity: many(greenhouseCapacityPools),
   availabilitySlots: many(serviceAvailabilitySlots),
   equipmentOutages: many(serviceEquipmentOutages),
   presence: one(servicePresence, {
@@ -384,6 +388,20 @@ export const serviceAvailabilitySlotsRelations = relations(serviceAvailabilitySl
   bookedByRequest: one(serviceRequests, {
     fields: [serviceAvailabilitySlots.bookedByRequestId],
     references: [serviceRequests.id],
+  }),
+}));
+
+export const greenhouseInventoryItemsRelations = relations(greenhouseInventoryItems, ({ one }) => ({
+  serviceProfile: one(serviceProfiles, {
+    fields: [greenhouseInventoryItems.serviceProfileId],
+    references: [serviceProfiles.id],
+  }),
+}));
+
+export const greenhouseCapacityPoolsRelations = relations(greenhouseCapacityPools, ({ one }) => ({
+  serviceProfile: one(serviceProfiles, {
+    fields: [greenhouseCapacityPools.serviceProfileId],
+    references: [serviceProfiles.id],
   }),
 }));
 

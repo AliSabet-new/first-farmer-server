@@ -58,6 +58,8 @@ import { serviceOfferingServiceInstance } from "@modules/service-providers/servi
 import { servicePresenceServiceInstance } from "@modules/service-providers/service-presence.service";
 import { serviceCalendarServiceInstance } from "@modules/service-providers/service-calendar.service";
 import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
+import { greenhouseLedgerServiceInstance } from "@modules/service-providers/greenhouse.service";
+import { greenhouseProfileOffersIntent } from "@modules/service-providers/greenhouse.rules";
 
 type RequestRow = typeof serviceRequests.$inferSelect;
 
@@ -118,8 +120,35 @@ export class ServiceRequestService {
           400,
         );
       }
-      // Phase 1: preferred window is a suggestion only — do not gate on provider calendar.
-      // Phase 2 extension: optional paid request boost (wallet + platform-settings promo), still no calendar hold.
+    }
+
+    if (data.category === "GREENHOUSE") {
+      const target =
+        targetServiceProfileId != null
+          ? await serviceProfileServiceInstance.requireActiveById(targetServiceProfileId)
+          : null;
+      const spec = (data.specialtyJson ?? {}) as Record<string, unknown>;
+      await greenhouseLedgerServiceInstance.assertRequest({
+        userId,
+        targetOwnerUserId: target?.ownerUserId ?? null,
+        targetSpecialty: target?.specialtyPayload,
+        body: {
+          intent: spec.intent as never,
+          crop: typeof spec.crop === "string" ? spec.crop : null,
+          variety: typeof spec.variety === "string" ? spec.variety : null,
+          plantKind: typeof spec.plantKind === "string" ? spec.plantKind : null,
+          quantity: spec.quantity != null ? Number(spec.quantity) : null,
+          unit: typeof spec.unit === "string" ? spec.unit : null,
+          fulfillment: spec.fulfillment === "DELIVERY" || spec.fulfillment === "PICKUP" ? spec.fulfillment : null,
+          windowFrom: data.windowFrom ?? null,
+          windowTo: data.windowTo ?? null,
+          targetInventoryId: spec.targetInventoryId != null ? Number(spec.targetInventoryId) : null,
+          targetCapacityId: spec.targetCapacityId != null ? Number(spec.targetCapacityId) : null,
+          description: data.description ?? null,
+          cityId,
+          hasTarget: targetServiceProfileId != null,
+        },
+      });
     }
 
     const kind = kindFromTarget(targetServiceProfileId);
@@ -284,13 +313,20 @@ export class ServiceRequestService {
         if (!isTargetedRequest(row) && ["OPEN", "QUOTED"].includes(row.status)) {
           // Defensive: never surface a job that already has a winner.
           if (row.acceptedServiceProfileId != null) return false;
-          return providerMatchesOpenRequest(matchProfile, {
-            category: row.category,
-            provinceId: row.provinceId,
-            cityId: row.cityId,
-            jobLatitude: parseGeoCoord(row.jobLatitude),
-            jobLongitude: parseGeoCoord(row.jobLongitude),
-          });
+          return (
+            providerMatchesOpenRequest(matchProfile, {
+              category: row.category,
+              provinceId: row.provinceId,
+              cityId: row.cityId,
+              jobLatitude: parseGeoCoord(row.jobLatitude),
+              jobLongitude: parseGeoCoord(row.jobLongitude),
+            }) &&
+            (row.category !== "GREENHOUSE" ||
+              greenhouseProfileOffersIntent(
+                profile.specialtyPayload,
+                String(parseSpecialtyJson(row.specialtyJson).intent ?? ""),
+              ))
+          );
         }
         return false;
       });
@@ -510,6 +546,19 @@ export class ServiceRequestService {
       }
     }
 
+    const quoteSpecialty: Record<string, unknown> = { ...(data.specialtyJson ?? {}) };
+    if (data.inventoryId != null && data.capacityId != null) {
+      throw new AppError("فقط یکی از موجودی یا ظرفیت را به پیشنهاد وصل کنید.", 400);
+    }
+    if (data.inventoryId != null) quoteSpecialty.inventoryId = data.inventoryId;
+    if (data.capacityId != null) quoteSpecialty.capacityId = data.capacityId;
+    if (request.category === "GREENHOUSE") {
+      const intent = String(parseSpecialtyJson(request.specialtyJson).intent ?? "");
+      if (intent === "CUSTOM" && (data.inventoryId != null || data.capacityId != null)) {
+        throw new AppError("درخواست آزاد موجودی یا ظرفیت را رزرو نمی‌کند.", 400);
+      }
+    }
+
     const [existing] = await this.db.instance
       .select({ id: serviceQuotes.id })
       .from(serviceQuotes)
@@ -579,7 +628,7 @@ export class ServiceRequestService {
           proposedWindowTo: data.proposedWindowTo,
           includesOperator: data.includesOperator ?? true,
           message: data.message?.trim() || null,
-          specialtyJson: data.specialtyJson ?? {},
+          specialtyJson: quoteSpecialty,
           status: "PENDING",
         })
         .$returningId();
@@ -760,6 +809,16 @@ export class ServiceRequestService {
           tx as never,
         );
 
+        let nextSpecialty = parseSpecialtyJson(lockedRequest.specialtyJson);
+        if (lockedRequest.category === "GREENHOUSE") {
+          const hold = await greenhouseLedgerServiceInstance.applyAcceptHold(
+            tx as never,
+            lockedRequest,
+            lockedQuote,
+          );
+          if (hold) nextSpecialty = { ...nextSpecialty, greenhouseHold: hold };
+        }
+
         await tx
           .update(serviceQuotes)
           .set({ status: "ACCEPTED", acceptedAt: new Date(), availabilitySlotId: bookedSlotId })
@@ -785,6 +844,7 @@ export class ServiceRequestService {
             targetOfferingId: lockedQuote.offeringId,
             bookedSlotId,
             providerUnread: true,
+            specialtyJson: nextSpecialty,
           })
           .where(
             and(
@@ -1011,6 +1071,24 @@ export class ServiceRequestService {
         .update(serviceRequests)
         .set({ bookedSlotId: null })
         .where(eq(serviceRequests.id, requestId));
+      if (
+        request.category === "GREENHOUSE" &&
+        ["ACCEPTED", "IN_PROGRESS", "DELAYED"].includes(from)
+      ) {
+        await this.db.instance.transaction(async (tx) => {
+          await greenhouseLedgerServiceInstance.settleHold(
+            tx as never,
+            request,
+            to === "COMPLETED" ? "complete" : "release",
+          );
+          const spec = parseSpecialtyJson(request.specialtyJson);
+          delete spec.greenhouseHold;
+          await tx
+            .update(serviceRequests)
+            .set({ specialtyJson: spec })
+            .where(eq(serviceRequests.id, requestId));
+        });
+      }
     }
 
     await this.syncLivePresenceForStatusChange(request, from, to);
@@ -1321,6 +1399,7 @@ export class ServiceRequestService {
         defaultServiceRadiusKm: serviceProfiles.defaultServiceRadiusKm,
         cityId: serviceProfiles.cityId,
         provinceId: serviceProfiles.provinceId,
+        specialtyPayload: serviceProfiles.specialtyPayload,
         latitude: serviceProfiles.latitude,
         longitude: serviceProfiles.longitude,
       })
@@ -1334,15 +1413,24 @@ export class ServiceRequestService {
       )
       .limit(200);
 
-    const matched = providers.filter((p) =>
-      providerMatchesOpenRequest(buildServiceMatchProfile(p), {
-        category: request.category,
-        provinceId: request.provinceId,
-        cityId: request.cityId,
-        jobLatitude: parseGeoCoord(request.jobLatitude),
-        jobLongitude: parseGeoCoord(request.jobLongitude),
-      }),
-    );
+    const matched = providers.filter((p) => {
+      if (
+        !providerMatchesOpenRequest(buildServiceMatchProfile(p), {
+          category: request.category,
+          provinceId: request.provinceId,
+          cityId: request.cityId,
+          jobLatitude: parseGeoCoord(request.jobLatitude),
+          jobLongitude: parseGeoCoord(request.jobLongitude),
+        })
+      ) {
+        return false;
+      }
+      if (request.category !== "GREENHOUSE") return true;
+      return greenhouseProfileOffersIntent(
+        p.specialtyPayload,
+        String(parseSpecialtyJson(request.specialtyJson).intent ?? ""),
+      );
+    });
 
     await Promise.all(
       matched.slice(0, 40).map((p) =>

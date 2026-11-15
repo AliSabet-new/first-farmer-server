@@ -23,6 +23,8 @@ import {
 import { serviceOfferingServiceInstance } from "@modules/service-providers/service-offering.service";
 import { serviceDiscoveryScore } from "@modules/service-providers/service-discovery-rank";
 import { videoServiceInstance } from "@modules/video";
+import { greenhouseLedgerServiceInstance } from "@modules/service-providers/greenhouse.service";
+import { readGreenhouseSpecialty } from "@modules/service-providers/greenhouse.rules";
 
 export class ServiceDirectoryService {
   constructor(private readonly db: DBService) {}
@@ -50,6 +52,65 @@ export class ServiceDirectoryService {
   async listProviders(query: PublicServiceProviderQuerySchemaType) {
     const { page, limit, category, cityId, provinceId, search, sort } = query;
     const needle = search?.trim();
+    const greenhouseFilters =
+      category === "GREENHOUSE"
+        ? and(
+            query.crop
+              ? sql`(
+                  CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE ${`%${query.crop}%`}
+                  OR EXISTS (
+                    SELECT 1 FROM greenhouse_inventory_items gi
+                    WHERE gi.service_profile_id = ${serviceProfiles.id}
+                      AND gi.deleted_at IS NULL AND gi.visibility = 'PUBLIC'
+                      AND gi.crop LIKE ${`%${query.crop}%`}
+                  )
+                  OR EXISTS (
+                    SELECT 1 FROM greenhouse_capacity_pools gp
+                    WHERE gp.service_profile_id = ${serviceProfiles.id}
+                      AND gp.deleted_at IS NULL AND gp.visibility = 'PUBLIC'
+                      AND gp.crop LIKE ${`%${query.crop}%`}
+                  )
+                )`
+              : undefined,
+            query.plantKind
+              ? sql`EXISTS (
+                  SELECT 1 FROM greenhouse_inventory_items gi
+                  WHERE gi.service_profile_id = ${serviceProfiles.id}
+                    AND gi.deleted_at IS NULL AND gi.plant_kind = ${query.plantKind}
+                )`
+              : undefined,
+            query.growingSystem
+              ? sql`CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE ${`%${query.growingSystem}%`}`
+              : undefined,
+            query.hasStock
+              ? sql`EXISTS (
+                  SELECT 1 FROM greenhouse_inventory_items gi
+                  WHERE gi.service_profile_id = ${serviceProfiles.id}
+                    AND gi.deleted_at IS NULL AND gi.visibility = 'PUBLIC'
+                    AND gi.listing_status = 'ACTIVE'
+                    AND (gi.quantity - gi.reserved_quantity) > 0
+                )`
+              : undefined,
+            query.hasCapacity
+              ? sql`EXISTS (
+                  SELECT 1 FROM greenhouse_capacity_pools gp
+                  WHERE gp.service_profile_id = ${serviceProfiles.id}
+                    AND gp.deleted_at IS NULL AND gp.visibility = 'PUBLIC'
+                    AND gp.status = 'OPEN'
+                    AND (gp.total_amount - gp.reserved_amount) > 0
+                )`
+              : undefined,
+            query.intent === "BUY_INVENTORY"
+              ? sql`(CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE '%offersNurseryStock":true%' OR CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE '%offersNurseryStock": true%')`
+              : undefined,
+            query.intent === "RESERVE_CAPACITY"
+              ? sql`(CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE '%offersProductionCapacity":true%' OR CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE '%offersProductionCapacity": true%')`
+              : undefined,
+            query.intent === "RENT_SPACE"
+              ? sql`(CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE '%offersSpaceRental":true%' OR CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE '%offersSpaceRental": true%')`
+              : undefined,
+          )
+        : undefined;
 
     // ACTIVE is set only after admin approval. Trust is a badge, not the list gate.
     const where = and(
@@ -61,6 +122,7 @@ export class ServiceDirectoryService {
       category
         ? sql`CAST(${serviceProfiles.categories} AS CHAR) LIKE ${`%${category}%`}`
         : undefined,
+      greenhouseFilters,
     );
 
     // Hard lanes: paid/featured (3+) → verified (2) → unverified (1), then
@@ -105,6 +167,10 @@ export class ServiceDirectoryService {
       this.db.instance,
       rows.map((r) => r.cityId).filter((id): id is number => id != null),
     );
+    const greenhouseSummaries =
+      category === "GREENHOUSE"
+        ? await greenhouseLedgerServiceInstance.summariesForProfiles(rows.map((row) => row.id))
+        : null;
 
     return {
       data: rows.map((row) => {
@@ -131,6 +197,7 @@ export class ServiceDirectoryService {
           provinceName: location?.provinceName ?? null,
           locationLabel: location?.label ?? null,
           kind: "SERVICE" as const,
+          greenhouseCard: greenhouseSummaries?.get(row.id) ?? null,
         };
       }),
       pagination: buildPagePagination(page, limit, total),
@@ -237,6 +304,13 @@ export class ServiceDirectoryService {
       offerings: await Promise.all(
         offerings.map((o) => serviceOfferingServiceInstance.serialize(o, { includeMedia: true })),
       ),
+      greenhouse:
+        categories.includes("GREENHOUSE")
+          ? await greenhouseLedgerServiceInstance.publicForProfile(profile.id)
+          : null,
+      greenhouseSpecialty: categories.includes("GREENHOUSE")
+        ? readGreenhouseSpecialty(specialtyPayload)
+        : null,
     };
   }
 }

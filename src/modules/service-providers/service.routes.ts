@@ -152,6 +152,31 @@ meServiceRouter.post(
   c.createSpecialtyVerification,
 );
 
+meServiceRouter.delete(
+  "/greenhouse/inventory/:id",
+  validate({ params: ServiceIdParamSchema }),
+  c.deleteGreenhouseInventory,
+);
+meServiceRouter.patch(
+  "/greenhouse/inventory/:id",
+  validate({ params: ServiceIdParamSchema }),
+  c.updateGreenhouseInventory,
+);
+meServiceRouter.post("/greenhouse/inventory", c.createGreenhouseInventory);
+meServiceRouter.get("/greenhouse/inventory", c.listGreenhouseInventory);
+meServiceRouter.delete(
+  "/greenhouse/capacity/:id",
+  validate({ params: ServiceIdParamSchema }),
+  c.deleteGreenhouseCapacity,
+);
+meServiceRouter.patch(
+  "/greenhouse/capacity/:id",
+  validate({ params: ServiceIdParamSchema }),
+  c.updateGreenhouseCapacity,
+);
+meServiceRouter.post("/greenhouse/capacity", c.createGreenhouseCapacity);
+meServiceRouter.get("/greenhouse/capacity", c.listGreenhouseCapacity);
+
 /** Farmer + provider jobs */
 const jobsRouter = Router();
 jobsRouter.use(authMiddlewareInstance.authenticate);

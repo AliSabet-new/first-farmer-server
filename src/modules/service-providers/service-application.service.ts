@@ -55,7 +55,7 @@ function parseNumberArray(value: unknown): number[] {
     .filter((item) => Number.isFinite(item) && item > 0);
 }
 
-const CATEGORY_KEYS = new Set(["DRONE", "COMBINE", "LAB"]);
+const CATEGORY_KEYS = new Set(["DRONE", "COMBINE", "LAB", "GREENHOUSE"]);
 
 function isKeyedSpecialtyPayload(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
