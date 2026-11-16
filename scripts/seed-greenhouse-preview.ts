@@ -23,6 +23,7 @@ type GreenhouseSeed = {
     crop: string;
     variety: string;
     plantKind: "SEEDLING" | "SAPLING" | "POTTED_PLANT";
+    supplyMode: "STOCK" | "SEED_TO_SEEDLING";
     stage: "SEEDLING" | "READY_FOR_TRANSPLANT";
     unit: "TRAY" | "PLANT" | "POT";
     cellsPerTray: number | null;
@@ -68,12 +69,37 @@ const houses: GreenhouseSeed[] = [
         crop: "گوجه‌فرنگی",
         variety: "8320",
         plantKind: "SEEDLING",
+        supplyMode: "STOCK",
         stage: "READY_FOR_TRANSPLANT",
         unit: "TRAY",
         cellsPerTray: 128,
         quantity: "240",
         priceAmount: "185000",
         notes: "آماده انتقال از هفته آینده",
+      },
+      {
+        crop: "فلفل دلمه‌ای",
+        variety: "کالیفرنیا",
+        plantKind: "SEEDLING",
+        supplyMode: "STOCK",
+        stage: "READY_FOR_TRANSPLANT",
+        unit: "PLANT",
+        cellsPerTray: null,
+        quantity: "2000",
+        priceAmount: "6500",
+        notes: "دو هزار نشای آماده انتقال",
+      },
+      {
+        crop: "خیار",
+        variety: "بذر کشاورز",
+        plantKind: "SEEDLING",
+        supplyMode: "SEED_TO_SEEDLING",
+        stage: "SEEDLING",
+        unit: "PLANT",
+        cellsPerTray: null,
+        quantity: "5000",
+        priceAmount: "2800",
+        notes: "بذر را تحویل می‌گیریم و نشا تحویل می‌دهیم",
       },
     ],
     capacity: [
@@ -114,6 +140,7 @@ const houses: GreenhouseSeed[] = [
         crop: "خیار",
         variety: "ناگین",
         plantKind: "SEEDLING",
+        supplyMode: "STOCK",
         stage: "SEEDLING",
         unit: "PLANT",
         cellsPerTray: null,
@@ -195,6 +222,7 @@ async function ensureSchema(conn: mysql.Connection) {
         crop varchar(120) NOT NULL,
         variety varchar(120) DEFAULT NULL,
         plant_kind enum('SEEDLING','SAPLING','POTTED_PLANT') NOT NULL,
+        supply_mode enum('STOCK','SEED_TO_SEEDLING') NOT NULL DEFAULT 'STOCK',
         stage enum('SEEDLING','READY_FOR_TRANSPLANT') NOT NULL,
         unit enum('TRAY','PLANT','POT') NOT NULL,
         cells_per_tray int unsigned DEFAULT NULL,
@@ -214,6 +242,16 @@ async function ensureSchema(conn: mysql.Connection) {
         CONSTRAINT greenhouse_inventory_items_profile_fk FOREIGN KEY (service_profile_id) REFERENCES service_profiles (id) ON DELETE CASCADE ON UPDATE CASCADE
       )
     `);
+  }
+  const [supplyCols] = await conn.query<mysql.RowDataPacket[]>(
+    `SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'greenhouse_inventory_items' AND COLUMN_NAME = 'supply_mode'`,
+  );
+  if (names.has("greenhouse_inventory_items") && supplyCols.length === 0) {
+    await conn.query(
+      `ALTER TABLE greenhouse_inventory_items
+       ADD COLUMN supply_mode enum('STOCK','SEED_TO_SEEDLING') NOT NULL DEFAULT 'STOCK' AFTER plant_kind`,
+    );
   }
   if (!names.has("greenhouse_capacity_pools")) {
     await conn.query(`
@@ -321,14 +359,15 @@ async function main() {
       for (const item of house.inventory) {
         await conn.query(
           `INSERT INTO greenhouse_inventory_items (
-             service_profile_id, crop, variety, plant_kind, stage, unit, cells_per_tray,
+             service_profile_id, crop, variety, plant_kind, supply_mode, stage, unit, cells_per_tray,
              quantity, price_amount, notes, visibility, listing_status, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PUBLIC', 'ACTIVE', NOW(3), NOW(3))`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PUBLIC', 'ACTIVE', NOW(3), NOW(3))`,
           [
             profileId,
             item.crop,
             item.variety,
             item.plantKind,
+            item.supplyMode,
             item.stage,
             item.unit,
             item.cellsPerTray,

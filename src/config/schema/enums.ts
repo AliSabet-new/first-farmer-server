@@ -421,6 +421,9 @@ export type GreenhousePlantKind = (typeof GREENHOUSE_PLANT_KINDS)[number];
 export const GREENHOUSE_STAGES = ["SEEDLING", "READY_FOR_TRANSPLANT"] as const;
 export type GreenhouseStage = (typeof GREENHOUSE_STAGES)[number];
 
+export const GREENHOUSE_SUPPLY_MODES = ["STOCK", "SEED_TO_SEEDLING"] as const;
+export type GreenhouseSupplyMode = (typeof GREENHOUSE_SUPPLY_MODES)[number];
+
 export const GREENHOUSE_NURSERY_UNITS = ["TRAY", "PLANT", "POT"] as const;
 export type GreenhouseNurseryUnit = (typeof GREENHOUSE_NURSERY_UNITS)[number];
 

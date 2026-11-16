@@ -52,6 +52,27 @@ export class ServiceDirectoryService {
   async listProviders(query: PublicServiceProviderQuerySchemaType) {
     const { page, limit, category, cityId, provinceId, search, sort } = query;
     const needle = search?.trim();
+    const nameMatch = needle ? like(serviceProfiles.name, `%${needle}%`) : undefined;
+    const greenhouseSearch =
+      needle && category === "GREENHOUSE"
+        ? sql`(
+            ${serviceProfiles.name} LIKE ${`%${needle}%`}
+            OR ${serviceProfiles.description} LIKE ${`%${needle}%`}
+            OR CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE ${`%${needle}%`}
+            OR EXISTS (
+              SELECT 1 FROM greenhouse_inventory_items gi
+              WHERE gi.service_profile_id = ${serviceProfiles.id}
+                AND gi.deleted_at IS NULL AND gi.visibility = 'PUBLIC'
+                AND (gi.crop LIKE ${`%${needle}%`} OR IFNULL(gi.variety, '') LIKE ${`%${needle}%`})
+            )
+            OR EXISTS (
+              SELECT 1 FROM greenhouse_capacity_pools gp
+              WHERE gp.service_profile_id = ${serviceProfiles.id}
+                AND gp.deleted_at IS NULL AND gp.visibility = 'PUBLIC'
+                AND IFNULL(gp.crop, '') LIKE ${`%${needle}%`}
+            )
+          )`
+        : nameMatch;
     const greenhouseFilters =
       category === "GREENHOUSE"
         ? and(
@@ -118,7 +139,7 @@ export class ServiceDirectoryService {
       isNull(serviceProfiles.deletedAt),
       cityId ? eq(serviceProfiles.cityId, cityId) : undefined,
       provinceId ? eq(cities.provinceId, provinceId) : undefined,
-      needle ? like(serviceProfiles.name, `%${needle}%`) : undefined,
+      greenhouseSearch,
       category
         ? sql`CAST(${serviceProfiles.categories} AS CHAR) LIKE ${`%${category}%`}`
         : undefined,

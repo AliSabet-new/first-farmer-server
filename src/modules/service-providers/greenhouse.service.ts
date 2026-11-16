@@ -77,6 +77,7 @@ export class GreenhouseLedgerService {
       crop: row.crop,
       variety: row.variety,
       plantKind: row.plantKind,
+      supplyMode: row.supplyMode,
       stage: row.stage,
       unit: row.unit,
       cellsPerTray: row.cellsPerTray,
@@ -98,6 +99,7 @@ export class GreenhouseLedgerService {
       crop: owner.crop,
       variety: owner.variety,
       plantKind: owner.plantKind,
+      supplyMode: owner.supplyMode,
       stage: owner.stage,
       unit: owner.unit,
       cellsPerTray: owner.cellsPerTray,
@@ -175,6 +177,7 @@ export class GreenhouseLedgerService {
         crop: data.crop,
         variety: data.variety?.trim() || null,
         plantKind: data.plantKind,
+        supplyMode: data.supplyMode,
         stage: data.stage,
         unit: data.unit,
         cellsPerTray: data.unit === "TRAY" ? (data.cellsPerTray ?? null) : null,
@@ -215,6 +218,7 @@ export class GreenhouseLedgerService {
         crop: data.crop ?? current.crop,
         variety: data.variety !== undefined ? data.variety?.trim() || null : current.variety,
         plantKind: data.plantKind ?? current.plantKind,
+        supplyMode: data.supplyMode ?? current.supplyMode,
         stage: data.stage ?? current.stage,
         unit,
         cellsPerTray:
@@ -413,7 +417,9 @@ export class GreenhouseLedgerService {
       if (!card || card.stockLine) continue;
       const available = num(row.quantity) - num(row.reservedQuantity);
       if (available <= 0) continue;
-      card.stockLine = `${row.crop} — ${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)}`;
+      const supply =
+        row.supplyMode === "SEED_TO_SEEDLING" ? "بذر به نشا · " : "";
+      card.stockLine = `${supply}${row.crop} — ${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)}`;
     }
     for (const row of pools) {
       const card = map.get(row.serviceProfileId);
@@ -458,6 +464,9 @@ export class GreenhouseLedgerService {
     const quoteSpec = asRecord(quote.specialtyJson);
     const intent = String(requestSpec.intent ?? "");
     if (!intent || intent === "CUSTOM") return null;
+    if (intent === "BUY_INVENTORY" && requestSpec.supplyMode === "SEED_TO_SEEDLING") {
+      return { noHold: true };
+    }
     const inventoryId = numberOrNull(quoteSpec.inventoryId);
     const capacityId = numberOrNull(quoteSpec.capacityId);
     const quantity = num(requestSpec.quantity as number);

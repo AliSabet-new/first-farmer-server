@@ -11,11 +11,13 @@ import {
   GREENHOUSE_POOL_STATUSES,
   GREENHOUSE_REQUEST_INTENTS,
   GREENHOUSE_STAGES,
+  GREENHOUSE_SUPPLY_MODES,
   GREENHOUSE_VISIBILITIES,
   type GreenhouseRequestIntent,
 } from "@/config/schema/enums";
 
 const WEIGHT_UNITS = new Set(["KG", "TON", "BUNCH"]);
+const SEED_UNITS = new Set(["BAG", "PACKET", "SEED", "KG", "SACK"]);
 const PRODUCE_SALE =
   /آماده\s*فروش|کیلویی|برداشت\s*شده|\d+\s*تن|ه\s*تن/;
 
@@ -79,6 +81,7 @@ export const GreenhouseInventoryWriteSchema = z
     crop: z.string().trim().min(1).max(120),
     variety: z.string().trim().max(120).optional().nullable(),
     plantKind: z.enum(GREENHOUSE_PLANT_KINDS),
+    supplyMode: z.enum(GREENHOUSE_SUPPLY_MODES).default("STOCK"),
     stage: z.enum(GREENHOUSE_STAGES),
     unit: nurseryUnit,
     cellsPerTray: z.coerce.number().int().positive().max(1000).optional().nullable(),
@@ -158,6 +161,8 @@ export type GreenhouseRequestBody = {
   plantKind?: string | null;
   quantity?: number | null;
   unit?: string | null;
+  supplyMode?: string | null;
+  orderMode?: string | null;
   fulfillment?: "PICKUP" | "DELIVERY" | null;
   windowFrom?: Date | null;
   windowTo?: Date | null;
@@ -177,7 +182,10 @@ export function greenhouseRequestIssues(body: GreenhouseRequestBody): string[] {
   }
   const intent = intentParsed.data;
   const unit = (body.unit ?? "").toUpperCase();
-  if (WEIGHT_UNITS.has(unit)) issues.push(GREENHOUSE_PRODUCT_MARKET_MESSAGE);
+  const seedDelivery = body.supplyMode === "SEED_TO_SEEDLING" && intent === "BUY_INVENTORY";
+  if (WEIGHT_UNITS.has(unit) && !(seedDelivery && unit === "KG")) {
+    issues.push(GREENHOUSE_PRODUCT_MARKET_MESSAGE);
+  }
 
   if (intent === "CUSTOM") {
     if (body.targetInventoryId != null || body.targetCapacityId != null) {
@@ -195,12 +203,19 @@ export function greenhouseRequestIssues(body: GreenhouseRequestBody): string[] {
     issues.push("گونه گیاه الزامی است.");
   }
   if (body.quantity == null || !(body.quantity > 0)) {
-    issues.push("تعداد باید بیشتر از صفر باشد.");
+    issues.push(seedDelivery ? "مقدار بذر باید بیشتر از صفر باشد." : "تعداد باید بیشتر از صفر باشد.");
   }
   if (intent === "RENT_SPACE" && unit !== "M2") {
     issues.push("اجاره فضا فقط با متر مربع است.");
   }
-  if (intent !== "RENT_SPACE" && unit && !nurseryUnit.safeParse(unit).success) {
+  if (seedDelivery && !SEED_UNITS.has(unit)) {
+    issues.push("واحد بذر فقط کیسه، پاکت، دانه، کیلو یا گونی است.");
+  }
+  const productionOrder = intent === "BUY_INVENTORY" && body.orderMode !== "STOCK";
+  if (productionOrder && (!body.windowFrom || !body.windowTo)) {
+    issues.push("تاریخ تحویل را انتخاب کنید.");
+  }
+  if (!seedDelivery && intent !== "RENT_SPACE" && unit && !nurseryUnit.safeParse(unit).success) {
     issues.push("واحد نشا فقط سینی، بوته یا گلدان است.");
   }
   if (intent === "RESERVE_CAPACITY" || intent === "RENT_SPACE") {

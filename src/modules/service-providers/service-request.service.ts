@@ -139,6 +139,8 @@ export class ServiceRequestService {
           plantKind: typeof spec.plantKind === "string" ? spec.plantKind : null,
           quantity: spec.quantity != null ? Number(spec.quantity) : null,
           unit: typeof spec.unit === "string" ? spec.unit : null,
+          supplyMode: typeof spec.supplyMode === "string" ? spec.supplyMode : null,
+          orderMode: typeof spec.orderMode === "string" ? spec.orderMode : null,
           fulfillment: spec.fulfillment === "DELIVERY" || spec.fulfillment === "PICKUP" ? spec.fulfillment : null,
           windowFrom: data.windowFrom ?? null,
           windowTo: data.windowTo ?? null,
