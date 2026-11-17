@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNull, like, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, like, sql } from "drizzle-orm";
 
 import { cities, serviceOfferings, serviceProfiles } from "@/config";
 import { ErrorDefinitions, parseStringArray } from "@/common";
@@ -130,6 +130,31 @@ export class ServiceDirectoryService {
             query.intent === "RENT_SPACE"
               ? sql`(CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE '%offersSpaceRental":true%' OR CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE '%offersSpaceRental": true%')`
               : undefined,
+            query.supplyMode
+              ? sql`EXISTS (
+                  SELECT 1 FROM greenhouse_inventory_items gi
+                  WHERE gi.service_profile_id = ${serviceProfiles.id}
+                    AND gi.deleted_at IS NULL AND gi.visibility = 'PUBLIC'
+                    AND gi.listing_status = 'ACTIVE'
+                    AND gi.supply_mode = ${query.supplyMode}
+                    AND (gi.quantity - gi.reserved_quantity) > 0
+                )`
+              : undefined,
+          )
+        : undefined;
+    const labFilters =
+      category === "LAB"
+        ? and(
+            query.verified ? gte(serviceProfiles.trustLevel, 2) : undefined,
+            query.labTest === "SOIL"
+              ? sql`CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE '%"SOIL"%'`
+              : undefined,
+            query.labTest === "WATER"
+              ? sql`CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE '%"WATER"%'`
+              : undefined,
+            query.labTest === "NUTRIENT"
+              ? sql`(CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE '%"LEAF"%' OR CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE '%"FERTILIZER"%')`
+              : undefined,
           )
         : undefined;
 
@@ -144,6 +169,7 @@ export class ServiceDirectoryService {
         ? sql`CAST(${serviceProfiles.categories} AS CHAR) LIKE ${`%${category}%`}`
         : undefined,
       greenhouseFilters,
+      labFilters,
     );
 
     // Hard lanes: paid/featured (3+) → verified (2) → unverified (1), then

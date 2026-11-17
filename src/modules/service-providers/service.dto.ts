@@ -58,6 +58,9 @@ export const PublicServiceProviderQuerySchema = PaginationQuerySchema.extend({
   hasCapacity: formBoolean.optional(),
   plantKind: z.enum(["SEEDLING", "SAPLING", "POTTED_PLANT"]).optional(),
   growingSystem: z.enum(["SOIL", "HYDROPONIC", "SOILLESS", "NFT", "POT"]).optional(),
+  supplyMode: z.enum(["STOCK", "SEED_TO_SEEDLING"]).optional(),
+  verified: formBoolean.optional(),
+  labTest: z.enum(["SOIL", "WATER", "NUTRIENT"]).optional(),
 });
 export type PublicServiceProviderQuerySchemaType = z.infer<typeof PublicServiceProviderQuerySchema>;
 

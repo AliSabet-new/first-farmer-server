@@ -386,7 +386,18 @@ export class GreenhouseLedgerService {
         stockLine: string | null;
         capacityLine: string | null;
         spaceLine: string | null;
-        previews: Array<{ kind: "stock" | "capacity" | "space"; title: string; detail: string }>;
+        offeringCount: number;
+        offerings: Array<{
+          id: number;
+          source: "inventory" | "pool";
+          kind: "STOCK" | "SEED" | "CAPACITY" | "SPACE";
+          crop: string | null;
+          variety: string | null;
+          unit: string;
+          available: number;
+          priceAmount: number | null;
+          cellsPerTray: number | null;
+        }>;
       }
     >();
     if (profileIds.length === 0) return map;
@@ -415,7 +426,13 @@ export class GreenhouseLedgerService {
         ),
     ]);
     for (const id of profileIds) {
-      map.set(id, { stockLine: null, capacityLine: null, spaceLine: null, previews: [] });
+      map.set(id, {
+        stockLine: null,
+        capacityLine: null,
+        spaceLine: null,
+        offeringCount: 0,
+        offerings: [],
+      });
     }
     for (const row of inventory) {
       const card = map.get(row.serviceProfileId);
@@ -424,19 +441,21 @@ export class GreenhouseLedgerService {
       if (available <= 0) continue;
       const supply =
         row.supplyMode === "SEED_TO_SEEDLING" ? "بذر به نشا · " : "";
-      const line = `${supply}${row.crop} — ${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)}`;
-      if (!card.stockLine) card.stockLine = line;
-      if (card.previews.filter((item) => item.kind === "stock").length < 3) {
-        const price =
-          row.priceAmount != null && num(row.priceAmount) > 0
-            ? `${num(row.priceAmount).toLocaleString("fa-IR")} تومان`
-            : null;
-        card.previews.push({
-          kind: "stock",
-          title: row.variety ? `${row.crop} ${row.variety}` : row.crop,
-          detail: [price, `${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)}`]
-            .filter(Boolean)
-            .join(" · "),
+      if (!card.stockLine) {
+        card.stockLine = `${supply}${row.crop} — ${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)}`;
+      }
+      card.offeringCount += 1;
+      if (card.offerings.length < 6) {
+        card.offerings.push({
+          id: row.id,
+          source: "inventory",
+          kind: row.supplyMode === "SEED_TO_SEEDLING" ? "SEED" : "STOCK",
+          crop: row.crop,
+          variety: row.variety,
+          unit: row.unit,
+          available,
+          priceAmount: row.priceAmount != null ? num(row.priceAmount) : null,
+          cellsPerTray: row.cellsPerTray,
         });
       }
     }
@@ -447,18 +466,22 @@ export class GreenhouseLedgerService {
       if (available <= 0) continue;
       if (row.intent === "RENT_SPACE" && !card.spaceLine) {
         card.spaceLine = `${available.toLocaleString("fa-IR")} متر آزاد`;
-        card.previews.push({
-          kind: "space",
-          title: "اجاره فضا",
-          detail: card.spaceLine,
-        });
       }
       if (row.intent === "RESERVE_CAPACITY" && !card.capacityLine) {
         card.capacityLine = `${row.crop ?? "نشا"} — ${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)}`;
-        card.previews.push({
-          kind: "capacity",
-          title: `رزرو ${row.crop ?? "نشا"}`,
-          detail: `${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)}`,
+      }
+      card.offeringCount += 1;
+      if (card.offerings.length < 6) {
+        card.offerings.push({
+          id: row.id,
+          source: "pool",
+          kind: row.intent === "RENT_SPACE" ? "SPACE" : "CAPACITY",
+          crop: row.crop,
+          variety: row.variety,
+          unit: row.unit,
+          available,
+          priceAmount: null,
+          cellsPerTray: null,
         });
       }
     }
