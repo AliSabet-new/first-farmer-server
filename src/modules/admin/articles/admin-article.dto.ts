@@ -96,7 +96,7 @@ export const AdminArticleListQuery = z.object({
 const articleFields = {
   title: z.string().trim().min(3).max(255),
   excerpt: optionalNullableExcerpt,
-  body: z.string().trim().min(10).max(50000),
+  body: z.string().trim().min(10).max(1_000_000),
   tagIds: jsonNumberArray,
   tagSlugs: jsonStringArray,
   blogPriority: optionalNullableBlogPriority,

@@ -47,7 +47,7 @@ export const ArticleBreakingNewsQuerySchema = z.object({
 const articleBodyFields = {
   title: z.string().trim().min(3, "عنوان باید حداقل ۳ کاراکتر باشد").max(255),
   excerpt: z.string().trim().max(500).optional(),
-  body: z.string().trim().min(10, "متن مقاله باید حداقل ۱۰ کاراکتر باشد").max(50000),
+  body: z.string().trim().min(10, "متن مقاله باید حداقل ۱۰ کاراکتر باشد").max(1_000_000),
   tagSlugs: z.array(z.string().trim().min(1).max(255)).max(20).optional(),
   slug: z
     .string()

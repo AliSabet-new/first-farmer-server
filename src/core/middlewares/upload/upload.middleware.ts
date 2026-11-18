@@ -464,7 +464,7 @@ class UploadMiddleware {
 
     const upload = multer({
       storage,
-      limits: { fileSize: config.maxFileSize },
+      limits: { fileSize: config.maxFileSize, fieldSize: 5 * 1024 * 1024 },
       fileFilter: this.createFileFilter(config),
     }).single(fieldName);
 
@@ -546,7 +546,7 @@ class UploadMiddleware {
 
     const upload = multer({
       storage,
-      limits: { fileSize: config.maxFileSize },
+      limits: { fileSize: config.maxFileSize, fieldSize: 5 * 1024 * 1024 },
       fileFilter: this.createFileFilter(config),
     }).array(fieldName, maxCount);
 
@@ -623,7 +623,7 @@ class UploadMiddleware {
 
     const upload = multer({
       storage,
-      limits: { fileSize: config.maxFileSize },
+      limits: { fileSize: config.maxFileSize, fieldSize: 5 * 1024 * 1024 },
       fileFilter: this.createFileFilter(config),
     }).fields(multerFields);
 

@@ -20,8 +20,8 @@ const app = express();
 app.disable("x-powered-by");
 
 // Global middlewares
-app.use(json());
-app.use(urlencoded({ extended: true }));
+app.use(json({ limit: "5mb" }));
+app.use(urlencoded({ extended: true, limit: "5mb" }));
 app.use(cors(CORS_OPTIONS));
 app.use(cookieParser());
 app.use(trackSessionMiddleware);
