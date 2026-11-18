@@ -442,6 +442,16 @@ export const GREENHOUSE_VISIBILITIES = ["PUBLIC", "HIDDEN"] as const;
 export type GreenhouseVisibility = (typeof GREENHOUSE_VISIBILITIES)[number];
 
 export const GREENHOUSE_LISTING_STATUSES = ["ACTIVE", "DEPLETED", "WITHDRAWN"] as const;
+
+/** Growing media / substrate for nursery lots and greenhouse specialty default. */
+export const GREENHOUSE_SUBSTRATES = [
+  "COCO_PEAT",
+  "PERLITE",
+  "COCO_PERLITE",
+  "SOIL",
+  "OTHER",
+] as const;
+export type GreenhouseSubstrate = (typeof GREENHOUSE_SUBSTRATES)[number];
 export type GreenhouseListingStatus = (typeof GREENHOUSE_LISTING_STATUSES)[number];
 
 export const GREENHOUSE_POOL_STATUSES = ["OPEN", "CLOSED"] as const;

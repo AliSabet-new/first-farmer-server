@@ -11,6 +11,7 @@ import {
   GREENHOUSE_POOL_STATUSES,
   GREENHOUSE_REQUEST_INTENTS,
   GREENHOUSE_STAGES,
+  GREENHOUSE_SUBSTRATES,
   GREENHOUSE_SUPPLY_MODES,
   GREENHOUSE_VISIBILITIES,
   type GreenhouseRequestIntent,
@@ -39,6 +40,9 @@ export const GreenhouseSpecialtySchema = z
     offersSpaceRental: z.boolean(),
     pickupAvailable: z.boolean(),
     deliveryAvailable: z.boolean(),
+    defaultSubstrate: z.enum(GREENHOUSE_SUBSTRATES).optional().nullable(),
+    orderNotes: z.string().trim().max(500).optional().nullable(),
+    contactHours: z.string().trim().max(120).optional().nullable(),
   })
   .superRefine((data, ctx) => {
     if (!data.offersNurseryStock && !data.offersProductionCapacity && !data.offersSpaceRental) {
@@ -85,6 +89,9 @@ export const GreenhouseInventoryWriteSchema = z
     stage: z.enum(GREENHOUSE_STAGES),
     unit: nurseryUnit,
     cellsPerTray: z.coerce.number().int().positive().max(1000).optional().nullable(),
+    containerLabel: z.string().trim().max(80).optional().nullable(),
+    minOrderQty: z.coerce.number().positive().max(1_000_000).optional().nullable(),
+    substrate: z.enum(GREENHOUSE_SUBSTRATES).optional().nullable(),
     quantity: z.coerce.number().min(0),
     readyFrom: z.coerce.date().optional().nullable(),
     notes: z.string().trim().max(2000).optional().nullable(),
@@ -140,6 +147,13 @@ export const GreenhouseCapacityWriteSchema = z
         code: "custom",
         path: ["unit"],
         message: "اجاره فضا فقط با متر مربع ثبت می‌شود.",
+      });
+    }
+    if (data.intent === "RENT_SPACE" && (!data.windowFrom || !data.windowTo)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["windowFrom"],
+        message: "بازه زمانی اجاره فضا الزامی است.",
       });
     }
     if (WEIGHT_UNITS.has(data.unit.toUpperCase())) {

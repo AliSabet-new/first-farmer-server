@@ -88,6 +88,9 @@ export class GreenhouseLedgerService {
       stage: row.stage,
       unit: row.unit,
       cellsPerTray: row.cellsPerTray,
+      containerLabel: row.containerLabel,
+      minOrderQty: row.minOrderQty != null ? num(row.minOrderQty) : null,
+      substrate: row.substrate,
       quantity,
       reservedQuantity,
       available: Math.max(0, quantity - reservedQuantity),
@@ -110,6 +113,9 @@ export class GreenhouseLedgerService {
       stage: owner.stage,
       unit: owner.unit,
       cellsPerTray: owner.cellsPerTray,
+      containerLabel: owner.containerLabel,
+      minOrderQty: owner.minOrderQty,
+      substrate: owner.substrate,
       available: owner.available,
       readyFrom: owner.readyFrom,
       notes: owner.notes,
@@ -188,6 +194,9 @@ export class GreenhouseLedgerService {
         stage: data.stage,
         unit: data.unit,
         cellsPerTray: data.unit === "TRAY" ? (data.cellsPerTray ?? null) : null,
+        containerLabel: data.containerLabel?.trim() || null,
+        minOrderQty: data.minOrderQty != null ? toDecimalString(data.minOrderQty) : null,
+        substrate: data.substrate ?? null,
         quantity: toDecimalString(data.quantity)!,
         readyFrom: data.readyFrom ?? null,
         notes: data.notes?.trim() || null,
@@ -234,6 +243,17 @@ export class GreenhouseLedgerService {
               ? data.cellsPerTray
               : current.cellsPerTray
             : null,
+        containerLabel:
+          data.containerLabel !== undefined
+            ? data.containerLabel?.trim() || null
+            : current.containerLabel,
+        minOrderQty:
+          data.minOrderQty !== undefined
+            ? data.minOrderQty != null
+              ? toDecimalString(data.minOrderQty)
+              : null
+            : current.minOrderQty,
+        substrate: data.substrate !== undefined ? data.substrate : current.substrate,
         quantity: toDecimalString(nextQuantity)!,
         readyFrom: data.readyFrom !== undefined ? data.readyFrom : current.readyFrom,
         notes: data.notes !== undefined ? data.notes?.trim() || null : current.notes,

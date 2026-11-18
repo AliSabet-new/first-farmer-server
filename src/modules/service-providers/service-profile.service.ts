@@ -276,6 +276,16 @@ export class ServiceProfileService {
     if (data.yearsOfExperience !== undefined) payload.yearsOfExperience = data.yearsOfExperience;
     if (data.interestTags !== undefined) payload.interestTags = data.interestTags;
     if (data.specialtyPayload !== undefined) {
+      const categories = parseStringArray(profile.categories);
+      if (categories.includes("GREENHOUSE")) {
+        const { greenhouseSpecialtyIssues } = await import(
+          "@modules/service-providers/greenhouse.rules"
+        );
+        const issues = greenhouseSpecialtyIssues(data.specialtyPayload);
+        if (issues.length > 0) {
+          throw new AppError(issues[0] ?? "اطلاعات تخصص گلخانه نامعتبر است.", 400);
+        }
+      }
       payload.specialtyPayload = data.specialtyPayload;
       const nationalId = extractNationalIdFromPayload(data.specialtyPayload);
       if (nationalId) {
