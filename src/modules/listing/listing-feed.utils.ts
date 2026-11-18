@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, like, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, isNotNull, like, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import type { MySqlColumn } from "drizzle-orm/mysql-core";
 
 export const PUBLISHED_WITHIN = ["today", "yesterday", "older"] as const;
@@ -73,12 +73,34 @@ export function publishedWithinWhere(publishedAtCol: MySqlColumn, within?: Publi
   return undefined;
 }
 
-export function listingVisibilityWhere(publishedAtCol: MySqlColumn, visibilityDays: number, now = new Date()) {
-  if (visibilityDays <= 0) return undefined;
-  const visibleSince = new Date(now.getTime() - visibilityDays * MS_DAY);
-  // NULL publishedAt must stay visible: publishableFeedWhere allows it, and older
-  // approve bugs left APPROVED rows without a stamp. Treat null as "still in window".
-  return or(isNull(publishedAtCol), gte(publishedAtCol, visibleSince));
+/**
+ * Public show window for feeds. Matches `isListingVisibilityExpired`:
+ * - admin `expires_at` override wins when set (visible while expires_at >= now)
+ * - otherwise `published_at + visibilityDays` (NULL publishedAt stays visible)
+ */
+export function listingVisibilityWhere(
+  publishedAtCol: MySqlColumn,
+  visibilityDays: number,
+  now = new Date(),
+  expiresAtCol?: MySqlColumn,
+) {
+  const defaultWindow =
+    visibilityDays <= 0
+      ? undefined
+      : (() => {
+          const visibleSince = new Date(now.getTime() - visibilityDays * MS_DAY);
+          // NULL publishedAt must stay visible: publishableFeedWhere allows it, and older
+          // approve bugs left APPROVED rows without a stamp. Treat null as "still in window".
+          return or(isNull(publishedAtCol), gte(publishedAtCol, visibleSince));
+        })();
+
+  if (!expiresAtCol) return defaultWindow;
+
+  const withoutOverride =
+    defaultWindow == null ? isNull(expiresAtCol) : and(isNull(expiresAtCol), defaultWindow);
+
+  // Explicit expires_at wins: visible while expires_at >= now (same as isListingVisibilityExpired).
+  return or(gte(expiresAtCol, now), withoutOverride);
 }
 
 function parseListingInstant(value: Date | string | null | undefined): Date | null {
@@ -126,6 +148,47 @@ export function listingVisibilityMeta(
   return {
     isExpired: isListingVisibilityExpired(publishedAt, visibilityDays, now, explicitExpiresAt),
     expiresAt: expiresAt ? expiresAt.toISOString() : null,
+  };
+}
+
+/** Admin list filter: rows currently past their show window. */
+export function listingVisibilityExpiredWhere(
+  publishedAtCol: MySqlColumn,
+  visibilityDays: number,
+  now = new Date(),
+  expiresAtCol?: MySqlColumn,
+) {
+  if (!expiresAtCol) {
+    if (visibilityDays <= 0) return undefined;
+    const visibleSince = new Date(now.getTime() - visibilityDays * MS_DAY);
+    return and(isNotNull(publishedAtCol), lt(publishedAtCol, visibleSince));
+  }
+
+  const defaultExpired =
+    visibilityDays <= 0
+      ? undefined
+      : and(
+          isNull(expiresAtCol),
+          isNotNull(publishedAtCol),
+          lt(publishedAtCol, new Date(now.getTime() - visibilityDays * MS_DAY)),
+        );
+
+  return or(and(isNotNull(expiresAtCol), lt(expiresAtCol, now)), defaultExpired);
+}
+
+export function withAdminListingVisibilityMeta<T extends {
+  publishedAt?: Date | string | null;
+  expiresAt?: Date | string | null;
+}>(
+  row: T,
+  visibilityDays: number,
+  now = new Date(),
+) {
+  const meta = listingVisibilityMeta(row.publishedAt, visibilityDays, now, row.expiresAt);
+  return {
+    ...row,
+    isExpired: meta.isExpired,
+    visibilityExpiresAt: meta.expiresAt,
   };
 }
 

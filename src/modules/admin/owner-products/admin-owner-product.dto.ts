@@ -33,6 +33,7 @@ export const AdminOwnerProductListQuery = z.object({
   categoryId: z.coerce.number().int().positive().optional(),
   cityId: z.coerce.number().int().positive().optional(),
   userId: z.coerce.number().int().positive().optional(),
+  expiry: z.enum(["all", "active", "expired"]).optional().default("all"),
 });
 
 export const AdminOwnerProductUpdateBody = z

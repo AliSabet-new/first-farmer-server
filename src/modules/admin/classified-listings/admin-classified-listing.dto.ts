@@ -32,6 +32,7 @@ export const AdminClassifiedListQuery = z.object({
   provinceId: z.coerce.number().int().positive().optional(),
   userId: z.coerce.number().int().positive().optional(),
   listingType: z.enum(LISTING_TYPES).optional(),
+  expiry: z.enum(["all", "active", "expired"]).optional().default("all"),
 });
 
 export const AdminClassifiedUpdateBody = z

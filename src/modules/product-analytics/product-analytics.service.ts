@@ -57,7 +57,12 @@ export class ProductAnalyticsService {
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
-      listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
+      listingVisibilityWhere(
+        ownerProductRegistrations.publishedAt,
+        expiry.ownerProductVisibilityDays,
+        new Date(),
+        ownerProductRegistrations.expiresAt,
+      ),
       eq(cities.provinceId, query.provinceId),
       query.cityId != null ? eq(ownerProductRegistrations.cityId, query.cityId) : undefined,
       typeFilter,

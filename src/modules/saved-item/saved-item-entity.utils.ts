@@ -39,7 +39,12 @@ function savedEntityExistsFor(
             and(
               eq(classifiedListings.id, userSavedItems.entityId),
               publishableFeedWhere(classifiedListings),
-              listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays, now),
+              listingVisibilityWhere(
+                classifiedListings.publishedAt,
+                expiry.classifiedVisibilityDays,
+                now,
+                classifiedListings.expiresAt,
+              ),
             ),
           ),
       );
@@ -52,7 +57,12 @@ function savedEntityExistsFor(
             and(
               eq(ownerProductRegistrations.id, userSavedItems.entityId),
               publishableFeedWhere(ownerProductRegistrations),
-              listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays, now),
+              listingVisibilityWhere(
+                ownerProductRegistrations.publishedAt,
+                expiry.ownerProductVisibilityDays,
+                now,
+                ownerProductRegistrations.expiresAt,
+              ),
             ),
           ),
       );
@@ -132,7 +142,12 @@ export async function assertSaveEntityExists(tx: DbOrTx, entityType: SaveEntityT
             and(
               eq(classifiedListings.id, entityId),
               publishableFeedWhere(classifiedListings),
-              listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
+              listingVisibilityWhere(
+                classifiedListings.publishedAt,
+                expiry.classifiedVisibilityDays,
+                new Date(),
+                classifiedListings.expiresAt,
+              ),
             ),
           )
           .limit(1);
@@ -146,7 +161,12 @@ export async function assertSaveEntityExists(tx: DbOrTx, entityType: SaveEntityT
             and(
               eq(ownerProductRegistrations.id, entityId),
               publishableFeedWhere(ownerProductRegistrations),
-              listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
+              listingVisibilityWhere(
+                ownerProductRegistrations.publishedAt,
+                expiry.ownerProductVisibilityDays,
+                new Date(),
+                ownerProductRegistrations.expiresAt,
+              ),
             ),
           )
           .limit(1);

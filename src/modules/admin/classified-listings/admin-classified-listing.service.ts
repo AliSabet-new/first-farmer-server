@@ -6,6 +6,12 @@ import { normalizeIranPhone } from "@/common/utils/phone";
 import { DBService, dbServiceInstance } from "@/core";
 import { LocationService, locationServiceInstance } from "@modules/location";
 import { classifiedListingServiceInstance } from "@modules/classified-listing/classified-listing.service";
+import {
+  listingVisibilityExpiredWhere,
+  listingVisibilityWhere,
+  withAdminListingVisibilityMeta,
+} from "@modules/listing/listing-feed.utils";
+import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import { videoServiceInstance } from "@modules/video";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
@@ -47,7 +53,9 @@ export class AdminClassifiedListingService {
 
   async find(query: AdminClassifiedListQueryType) {
     const { page, limit, sort, order } = query;
-    const where = this.buildFilters(query);
+    const expirySettings = await platformSettingsServiceInstance.get("listing_expiry");
+    const visibilityDays = expirySettings.classifiedVisibilityDays;
+    const where = this.buildFilters(query, visibilityDays);
     const sortOrder = order === "asc" ? asc(SORT_MAP[sort]) : desc(SORT_MAP[sort]);
 
     const [data, [{ total }]] = await Promise.all([
@@ -76,16 +84,23 @@ export class AdminClassifiedListingService {
       this.db.instance,
       data.map((r) => r.cityId).filter((id): id is number => id != null),
     );
+    const now = new Date();
 
     return {
       data: data.map((row) => {
         const loc = row.cityId != null ? labels.get(row.cityId) : undefined;
-        return enrichListingPromotion({
-          ...row,
-          categoryName: null as string | null,
-          cityName: loc?.cityName ?? null,
-          provinceName: loc?.provinceName ?? null,
-        });
+        return enrichListingPromotion(
+          withAdminListingVisibilityMeta(
+            {
+              ...row,
+              categoryName: null as string | null,
+              cityName: loc?.cityName ?? null,
+              provinceName: loc?.provinceName ?? null,
+            },
+            visibilityDays,
+            now,
+          ),
+        );
       }),
       pagination: AdminUtils.buildPagination(page, limit, total),
     };
@@ -101,20 +116,26 @@ export class AdminClassifiedListingService {
 
     if (!row) throw createError(Errors.NotFound);
 
-    const [media, labels, video] = await Promise.all([
+    const [media, labels, video, expirySettings] = await Promise.all([
       fetchClassifiedMediaList(this.db.instance, id),
       this.location.getLabelsByCityIds(this.db.instance, row.cityId != null ? [row.cityId] : []),
       videoServiceInstance.getForEntity("CLASSIFIED", id),
+      platformSettingsServiceInstance.get("listing_expiry"),
     ]);
 
     const loc = row.cityId != null ? labels.get(row.cityId) : undefined;
-    return enrichListingPromotion({
-      ...row,
-      media,
-      video,
-      cityName: loc?.cityName ?? null,
-      provinceName: loc?.provinceName ?? null,
-    });
+    return enrichListingPromotion(
+      withAdminListingVisibilityMeta(
+        {
+          ...row,
+          media,
+          video,
+          cityName: loc?.cityName ?? null,
+          provinceName: loc?.provinceName ?? null,
+        },
+        expirySettings.classifiedVisibilityDays,
+      ),
+    );
   }
 
   /** Aval-style admin create: show existing ads for a phone before unlocking the form. */
@@ -375,8 +396,26 @@ export class AdminClassifiedListingService {
     return { id, deleted: true };
   }
 
-  private buildFilters(query: AdminClassifiedListQueryType) {
-    const { search, approvalStatus, status, categoryId, cityId, provinceId, userId, listingType } = query;
+  private buildFilters(query: AdminClassifiedListQueryType, visibilityDays: number) {
+    const { search, approvalStatus, status, categoryId, cityId, provinceId, userId, listingType, expiry } =
+      query;
+    const now = new Date();
+    const expiryFilter =
+      expiry === "active"
+        ? listingVisibilityWhere(
+            classifiedListings.publishedAt,
+            visibilityDays,
+            now,
+            classifiedListings.expiresAt,
+          )
+        : expiry === "expired"
+          ? listingVisibilityExpiredWhere(
+              classifiedListings.publishedAt,
+              visibilityDays,
+              now,
+              classifiedListings.expiresAt,
+            )
+          : undefined;
 
     return and(
       isNull(classifiedListings.deletedAt),
@@ -387,6 +426,7 @@ export class AdminClassifiedListingService {
       provinceId ? eq(classifiedListings.provinceId, provinceId) : undefined,
       userId ? eq(classifiedListings.userId, userId) : undefined,
       listingType ? eq(classifiedListings.listingType, listingType) : undefined,
+      expiryFilter,
       buildAdminListingOwnerSearch(search, classifiedListings.title, classifiedListings.description),
     );
   }

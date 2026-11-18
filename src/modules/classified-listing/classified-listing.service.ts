@@ -123,7 +123,12 @@ export class ClassifiedListingService {
 
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),
-      listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
+      listingVisibilityWhere(
+        classifiedListings.publishedAt,
+        expiry.classifiedVisibilityDays,
+        new Date(),
+        classifiedListings.expiresAt,
+      ),
       excludeActivePromotionWhere(classifiedListings, now),
     );
 
@@ -159,7 +164,12 @@ export class ClassifiedListingService {
 
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),
-      listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
+      listingVisibilityWhere(
+        classifiedListings.publishedAt,
+        expiry.classifiedVisibilityDays,
+        new Date(),
+        classifiedListings.expiresAt,
+      ),
       isNotNull(classifiedListings.latitude),
       isNotNull(classifiedListings.longitude),
     );
@@ -215,7 +225,12 @@ export class ClassifiedListingService {
 
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),
-      listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
+      listingVisibilityWhere(
+        classifiedListings.publishedAt,
+        expiry.classifiedVisibilityDays,
+        new Date(),
+        classifiedListings.expiresAt,
+      ),
       activeSpecialSaleWhere(classifiedListings, now),
     );
 
@@ -249,7 +264,12 @@ export class ClassifiedListingService {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),
-      listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
+      listingVisibilityWhere(
+        classifiedListings.publishedAt,
+        expiry.classifiedVisibilityDays,
+        new Date(),
+        classifiedListings.expiresAt,
+      ),
     );
 
     const [{ total }] = await this.db.instance.select({ total: count() }).from(classifiedListings).where(where);
@@ -733,7 +753,12 @@ export class ClassifiedListingService {
 
     const where = mergeWhere(
       publishableFeedWhere(classifiedListings),
-      listingVisibilityWhere(classifiedListings.publishedAt, expiry.classifiedVisibilityDays),
+      listingVisibilityWhere(
+        classifiedListings.publishedAt,
+        expiry.classifiedVisibilityDays,
+        new Date(),
+        classifiedListings.expiresAt,
+      ),
       excludeActiveSpecialSaleWhere(classifiedListings, now),
       ne(classifiedListings.id, excludeId),
       match.categoryId != null ? eq(classifiedListings.categoryId, match.categoryId) : undefined,

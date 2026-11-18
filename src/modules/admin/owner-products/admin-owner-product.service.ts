@@ -13,7 +13,13 @@ import { videoServiceInstance } from "@modules/video";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { OWNER_PRODUCT_ADMIN_LIST_SELECT } from "@modules/owner-product/owner-product.constants";
+import {
+  listingVisibilityExpiredWhere,
+  listingVisibilityWhere,
+  withAdminListingVisibilityMeta,
+} from "@modules/listing/listing-feed.utils";
 import { fetchOwnerProductCoverMap, fetchOwnerProductMediaList } from "@modules/listing/listing-media.utils";
+import { platformSettingsServiceInstance } from "@modules/platform-settings";
 
 import type {
   AdminOwnerProductCreateBodyType,
@@ -50,7 +56,9 @@ export class AdminOwnerProductService {
 
   async find(query: AdminOwnerProductListQueryType) {
     const { page, limit, sort, order } = query;
-    const where = this.buildFilters(query);
+    const expirySettings = await platformSettingsServiceInstance.get("listing_expiry");
+    const visibilityDays = expirySettings.ownerProductVisibilityDays;
+    const where = this.buildFilters(query, visibilityDays);
     const sortOrder = order === "asc" ? asc(SORT_MAP[sort]) : desc(SORT_MAP[sort]);
 
     const [data, [{ total }]] = await Promise.all([
@@ -78,15 +86,22 @@ export class AdminOwnerProductService {
       this.db.instance,
       data.map((r) => r.cityId).filter((id): id is number => id != null),
     );
+    const now = new Date();
 
     return {
       data: data.map((row) => {
         const loc = row.cityId != null ? labels.get(row.cityId) : undefined;
-        return enrichListingPromotion({
-          ...row,
-          cityName: loc?.cityName ?? null,
-          provinceName: loc?.provinceName ?? null,
-        });
+        return enrichListingPromotion(
+          withAdminListingVisibilityMeta(
+            {
+              ...row,
+              cityName: loc?.cityName ?? null,
+              provinceName: loc?.provinceName ?? null,
+            },
+            visibilityDays,
+            now,
+          ),
+        );
       }),
       pagination: AdminUtils.buildPagination(page, limit, total),
     };
@@ -102,20 +117,26 @@ export class AdminOwnerProductService {
 
     if (!row) throw createError(Errors.NotFound);
 
-    const [media, labels, video] = await Promise.all([
+    const [media, labels, video, expirySettings] = await Promise.all([
       fetchOwnerProductMediaList(this.db.instance, id),
       this.location.getLabelsByCityIds(this.db.instance, row.cityId != null ? [row.cityId] : []),
       videoServiceInstance.getForEntity("OWNER_PRODUCT", id),
+      platformSettingsServiceInstance.get("listing_expiry"),
     ]);
 
     const loc = row.cityId != null ? labels.get(row.cityId) : undefined;
-    return enrichListingPromotion({
-      ...row,
-      media,
-      video,
-      cityName: loc?.cityName ?? null,
-      provinceName: loc?.provinceName ?? null,
-    });
+    return enrichListingPromotion(
+      withAdminListingVisibilityMeta(
+        {
+          ...row,
+          media,
+          video,
+          cityName: loc?.cityName ?? null,
+          provinceName: loc?.provinceName ?? null,
+        },
+        expirySettings.ownerProductVisibilityDays,
+      ),
+    );
   }
 
   /** Aval-style admin create: show existing products for a phone before unlocking the form. */
@@ -401,8 +422,25 @@ export class AdminOwnerProductService {
     return { id, deleted: true };
   }
 
-  private buildFilters(query: AdminOwnerProductListQueryType) {
-    const { search, approvalStatus, status, categoryId, cityId, userId } = query;
+  private buildFilters(query: AdminOwnerProductListQueryType, visibilityDays: number) {
+    const { search, approvalStatus, status, categoryId, cityId, userId, expiry } = query;
+    const now = new Date();
+    const expiryFilter =
+      expiry === "active"
+        ? listingVisibilityWhere(
+            ownerProductRegistrations.publishedAt,
+            visibilityDays,
+            now,
+            ownerProductRegistrations.expiresAt,
+          )
+        : expiry === "expired"
+          ? listingVisibilityExpiredWhere(
+              ownerProductRegistrations.publishedAt,
+              visibilityDays,
+              now,
+              ownerProductRegistrations.expiresAt,
+            )
+          : undefined;
 
     return and(
       isNull(ownerProductRegistrations.deletedAt),
@@ -411,6 +449,7 @@ export class AdminOwnerProductService {
       categoryId ? eq(ownerProductRegistrations.categoryId, categoryId) : undefined,
       cityId ? eq(ownerProductRegistrations.cityId, cityId) : undefined,
       userId ? eq(ownerProductRegistrations.userId, userId) : undefined,
+      expiryFilter,
       buildAdminListingOwnerSearch(
         search,
         ownerProductRegistrations.title,

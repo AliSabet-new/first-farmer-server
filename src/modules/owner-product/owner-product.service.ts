@@ -156,7 +156,12 @@ export class OwnerProductService {
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
-      listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
+      listingVisibilityWhere(
+        ownerProductRegistrations.publishedAt,
+        expiry.ownerProductVisibilityDays,
+        new Date(),
+        ownerProductRegistrations.expiresAt,
+      ),
       excludeActivePromotionWhere(ownerProductRegistrations, now),
     );
 
@@ -194,7 +199,12 @@ export class OwnerProductService {
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
-      listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
+      listingVisibilityWhere(
+        ownerProductRegistrations.publishedAt,
+        expiry.ownerProductVisibilityDays,
+        new Date(),
+        ownerProductRegistrations.expiresAt,
+      ),
       isNotNull(ownerProductRegistrations.latitude),
       isNotNull(ownerProductRegistrations.longitude),
       // Candidates for map; final eligibility uses client-synced expiry/effective status.
@@ -278,7 +288,12 @@ export class OwnerProductService {
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
-      listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
+      listingVisibilityWhere(
+        ownerProductRegistrations.publishedAt,
+        expiry.ownerProductVisibilityDays,
+        new Date(),
+        ownerProductRegistrations.expiresAt,
+      ),
       activeSpecialSaleWhere(ownerProductRegistrations, now),
     );
 
@@ -312,7 +327,12 @@ export class OwnerProductService {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
-      listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
+      listingVisibilityWhere(
+        ownerProductRegistrations.publishedAt,
+        expiry.ownerProductVisibilityDays,
+        new Date(),
+        ownerProductRegistrations.expiresAt,
+      ),
     );
 
     const [{ total }] = await this.db.instance.select({ total: count() }).from(ownerProductRegistrations).where(where);
@@ -838,7 +858,12 @@ export class OwnerProductService {
 
     const where = mergeWhere(
       publishableFeedWhere(ownerProductRegistrations),
-      listingVisibilityWhere(ownerProductRegistrations.publishedAt, expiry.ownerProductVisibilityDays),
+      listingVisibilityWhere(
+        ownerProductRegistrations.publishedAt,
+        expiry.ownerProductVisibilityDays,
+        new Date(),
+        ownerProductRegistrations.expiresAt,
+      ),
       excludeActiveSpecialSaleWhere(ownerProductRegistrations, now),
       ne(ownerProductRegistrations.id, excludeId),
       match.categoryId != null ? eq(ownerProductRegistrations.categoryId, match.categoryId) : undefined,
