@@ -31,6 +31,8 @@ export const LISTING_ENTITY_TYPES = [
   "EQUIPMENT_SUPPLIER_LISTING",
   /** Public comments on a service_profiles row (Phase 1 open; later job-gated). */
   "SERVICE_PROFILE",
+  /** Storefront comments on a business_profiles row (goods suppliers). */
+  "BUSINESS",
 ] as const;
 export const PROMOTABLE_ENTITY_TYPES = ["CLASSIFIED", "OWNER_PRODUCT"] as const;
 export type PromotableEntityType = (typeof PROMOTABLE_ENTITY_TYPES)[number];

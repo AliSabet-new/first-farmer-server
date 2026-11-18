@@ -43,6 +43,7 @@ import {
   myBusinessRoutes,
   supplierRoutes,
 } from "@modules/business";
+import { businessReviewRoutes } from "@modules/business/business-review.routes";
 import { productSupplyRoutes } from "@modules/product-supply/product-supply.routes";
 import { inputsSupplyRoutes } from "@modules/inputs-supply/inputs-supply.routes";
 import { equipmentSupplyRoutes } from "@modules/equipment-supply/equipment-supply.routes";
@@ -132,6 +133,7 @@ rootRouter.use("/conversations", conversationRoutes);
 // ─── Business platform (parent + PRODUCT / INPUTS / EQUIPMENT goods suppliers) ─
 rootRouter.use("/business-applications", businessApplicationRoutes);
 rootRouter.use("/businesses", businessCoworkerRoutes);
+rootRouter.use("/businesses", businessReviewRoutes);
 rootRouter.use("/me/business", myBusinessRoutes);
 rootRouter.use("/product-suppliers", supplierRoutes);
 rootRouter.use("/inputs-suppliers", inputsPublicRoutes);
