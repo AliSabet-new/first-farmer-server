@@ -4,7 +4,7 @@ import { categories, cities, ownerProductRegistrations } from "@/config";
 import { DBService, dbServiceInstance } from "@/core";
 import { resolveCategorySubtreeIds } from "@modules/category/category-subtree.utils";
 import { listingVisibilityWhere, mergeWhere, publishableFeedWhere } from "@modules/listing/listing-feed.utils";
-import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import { listingWindowDays, platformSettingsServiceInstance } from "@modules/platform-settings";
 
 import type { ProductAnalyticsQuerySchemaType } from "@modules/product-analytics/product-analytics.dto";
 
@@ -59,7 +59,7 @@ export class ProductAnalyticsService {
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(
         ownerProductRegistrations.publishedAt,
-        expiry.ownerProductVisibilityDays,
+        listingWindowDays(expiry, "ownerProduct"),
         new Date(),
         ownerProductRegistrations.expiresAt,
       ),

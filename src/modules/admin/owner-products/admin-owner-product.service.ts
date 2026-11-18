@@ -19,7 +19,7 @@ import {
   withAdminListingVisibilityMeta,
 } from "@modules/listing/listing-feed.utils";
 import { fetchOwnerProductCoverMap, fetchOwnerProductMediaList } from "@modules/listing/listing-media.utils";
-import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import { listingWindowDays, platformSettingsServiceInstance } from "@modules/platform-settings";
 
 import type {
   AdminOwnerProductCreateBodyType,
@@ -61,7 +61,7 @@ export class AdminOwnerProductService {
   async find(query: AdminOwnerProductListQueryType) {
     const { page, limit, sort, order } = query;
     const expirySettings = await platformSettingsServiceInstance.get("listing_expiry");
-    const visibilityDays = expirySettings.ownerProductVisibilityDays;
+    const visibilityDays = listingWindowDays(expirySettings, "ownerProduct");
     const where = this.buildFilters(query, visibilityDays);
     const sortOrder = order === "asc" ? asc(SORT_MAP[sort]) : desc(SORT_MAP[sort]);
 
@@ -138,7 +138,7 @@ export class AdminOwnerProductService {
           cityName: loc?.cityName ?? null,
           provinceName: loc?.provinceName ?? null,
         },
-        expirySettings.ownerProductVisibilityDays,
+        listingWindowDays(expirySettings, "ownerProduct"),
       ),
     );
   }

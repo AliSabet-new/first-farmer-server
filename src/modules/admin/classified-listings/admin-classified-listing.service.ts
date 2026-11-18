@@ -11,7 +11,7 @@ import {
   listingVisibilityWhere,
   withAdminListingVisibilityMeta,
 } from "@modules/listing/listing-feed.utils";
-import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import { listingWindowDays, platformSettingsServiceInstance } from "@modules/platform-settings";
 import { videoServiceInstance } from "@modules/video";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
@@ -58,7 +58,7 @@ export class AdminClassifiedListingService {
   async find(query: AdminClassifiedListQueryType) {
     const { page, limit, sort, order } = query;
     const expirySettings = await platformSettingsServiceInstance.get("listing_expiry");
-    const visibilityDays = expirySettings.classifiedVisibilityDays;
+    const visibilityDays = listingWindowDays(expirySettings, "classified");
     const where = this.buildFilters(query, visibilityDays);
     const sortOrder = order === "asc" ? asc(SORT_MAP[sort]) : desc(SORT_MAP[sort]);
 
@@ -137,7 +137,7 @@ export class AdminClassifiedListingService {
           cityName: loc?.cityName ?? null,
           provinceName: loc?.provinceName ?? null,
         },
-        expirySettings.classifiedVisibilityDays,
+        listingWindowDays(expirySettings, "classified"),
       ),
     );
   }

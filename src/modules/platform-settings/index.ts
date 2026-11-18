@@ -2,6 +2,9 @@ export { platformSettingsRoutes } from "@modules/platform-settings/platform-sett
 export { platformSettingsServiceInstance } from "@modules/platform-settings/platform-settings.service";
 export {
   filterActiveLandingBanners,
+  listingExpireDays,
+  listingShowDays,
+  listingWindowDays,
   type ListingExpirySettings,
   type PlatformSettingKey,
   type SupplyMarketplaceSettings,

@@ -11,12 +11,11 @@ import type { SAVE_ENTITY_TYPES } from "@/config/schema/enums";
 import type { DbOrTx } from "@/common/types/db.types";
 import { publishableArticleWhere } from "@modules/article/article-feed.utils";
 import { listingVisibilityWhere, publishableFeedWhere } from "@modules/listing/listing-feed.utils";
-import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import { listingWindowDays, platformSettingsServiceInstance } from "@modules/platform-settings";
+import type { ListingExpirySettings } from "@modules/platform-settings";
 import { AppError } from "@/core";
 
 type SaveEntityType = (typeof SAVE_ENTITY_TYPES)[number];
-
-type ListingExpiry = { classifiedVisibilityDays: number; ownerProductVisibilityDays: number };
 
 /**
  * Correlated `EXISTS` condition that is true only while the saved entity is still
@@ -26,7 +25,7 @@ type ListingExpiry = { classifiedVisibilityDays: number; ownerProductVisibilityD
 function savedEntityExistsFor(
   db: DbOrTx,
   entityType: SaveEntityType,
-  expiry: ListingExpiry,
+  expiry: ListingExpirySettings,
   now = new Date(),
 ): SQL {
   switch (entityType) {
@@ -41,7 +40,7 @@ function savedEntityExistsFor(
               publishableFeedWhere(classifiedListings),
               listingVisibilityWhere(
                 classifiedListings.publishedAt,
-                expiry.classifiedVisibilityDays,
+                listingWindowDays(expiry, "classified"),
                 now,
                 classifiedListings.expiresAt,
               ),
@@ -59,7 +58,7 @@ function savedEntityExistsFor(
               publishableFeedWhere(ownerProductRegistrations),
               listingVisibilityWhere(
                 ownerProductRegistrations.publishedAt,
-                expiry.ownerProductVisibilityDays,
+                listingWindowDays(expiry, "ownerProduct"),
                 now,
                 ownerProductRegistrations.expiresAt,
               ),
@@ -112,11 +111,7 @@ export async function buildSavedItemLiveWhere(
   entityType?: SaveEntityType,
   now = new Date(),
 ): Promise<SQL | undefined> {
-  const settings = await platformSettingsServiceInstance.get("listing_expiry");
-  const expiry: ListingExpiry = {
-    classifiedVisibilityDays: settings.classifiedVisibilityDays,
-    ownerProductVisibilityDays: settings.ownerProductVisibilityDays,
-  };
+  const expiry = await platformSettingsServiceInstance.get("listing_expiry");
 
   if (entityType) {
     return savedEntityExistsFor(db, entityType, expiry, now);
@@ -144,7 +139,7 @@ export async function assertSaveEntityExists(tx: DbOrTx, entityType: SaveEntityT
               publishableFeedWhere(classifiedListings),
               listingVisibilityWhere(
                 classifiedListings.publishedAt,
-                expiry.classifiedVisibilityDays,
+                listingWindowDays(expiry, "classified"),
                 new Date(),
                 classifiedListings.expiresAt,
               ),
@@ -163,7 +158,7 @@ export async function assertSaveEntityExists(tx: DbOrTx, entityType: SaveEntityT
               publishableFeedWhere(ownerProductRegistrations),
               listingVisibilityWhere(
                 ownerProductRegistrations.publishedAt,
-                expiry.ownerProductVisibilityDays,
+                listingWindowDays(expiry, "ownerProduct"),
                 new Date(),
                 ownerProductRegistrations.expiresAt,
               ),

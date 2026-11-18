@@ -54,7 +54,7 @@ import {
   publishedWithinWhere,
 } from "@modules/listing/listing-feed.utils";
 import { resolveCategorySubtreeIds } from "@modules/category/category-subtree.utils";
-import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import { listingWindowDays, platformSettingsServiceInstance } from "@modules/platform-settings";
 import { fetchSellerBusinessByUserId } from "@modules/business/seller-badge.utils";
 
 const EXPIRED_PRODUCT_MESSAGE = "مدت نمایش این محصول به پایان رسیده و قابل ویرایش یا ارتقا نیست.";
@@ -144,7 +144,7 @@ export class OwnerProductService {
     return {
       data: packed.map((row) => ({
         ...row,
-        ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays, new Date(), row.expiresAt),
+        ...listingVisibilityMeta(row.publishedAt, listingWindowDays(expiry, "ownerProduct"), new Date(), row.expiresAt),
       })),
       pagination: buildPagePagination(page, limit, total),
     };
@@ -158,7 +158,7 @@ export class OwnerProductService {
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(
         ownerProductRegistrations.publishedAt,
-        expiry.ownerProductVisibilityDays,
+        listingWindowDays(expiry, "ownerProduct"),
         new Date(),
         ownerProductRegistrations.expiresAt,
       ),
@@ -201,7 +201,7 @@ export class OwnerProductService {
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(
         ownerProductRegistrations.publishedAt,
-        expiry.ownerProductVisibilityDays,
+        listingWindowDays(expiry, "ownerProduct"),
         new Date(),
         ownerProductRegistrations.expiresAt,
       ),
@@ -290,7 +290,7 @@ export class OwnerProductService {
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(
         ownerProductRegistrations.publishedAt,
-        expiry.ownerProductVisibilityDays,
+        listingWindowDays(expiry, "ownerProduct"),
         new Date(),
         ownerProductRegistrations.expiresAt,
       ),
@@ -329,7 +329,7 @@ export class OwnerProductService {
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(
         ownerProductRegistrations.publishedAt,
-        expiry.ownerProductVisibilityDays,
+        listingWindowDays(expiry, "ownerProduct"),
         new Date(),
         ownerProductRegistrations.expiresAt,
       ),
@@ -349,7 +349,7 @@ export class OwnerProductService {
     ]);
     return {
       ...packed,
-      ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays, new Date(), row.expiresAt),
+      ...listingVisibilityMeta(row.publishedAt, listingWindowDays(expiry, "ownerProduct"), new Date(), row.expiresAt),
     };
   }
 
@@ -550,7 +550,7 @@ export class OwnerProductService {
     return {
       data: packed.map((row) => ({
         ...row,
-        ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays, new Date(), row.expiresAt),
+        ...listingVisibilityMeta(row.publishedAt, listingWindowDays(expiry, "ownerProduct"), new Date(), row.expiresAt),
       })),
       pagination: buildPagePagination(page, limit, total),
     };
@@ -564,7 +564,7 @@ export class OwnerProductService {
     ]);
     return {
       ...packed,
-      ...listingVisibilityMeta(row.publishedAt, expiry.ownerProductVisibilityDays, new Date(), row.expiresAt),
+      ...listingVisibilityMeta(row.publishedAt, listingWindowDays(expiry, "ownerProduct"), new Date(), row.expiresAt),
     };
   }
 
@@ -806,7 +806,7 @@ export class OwnerProductService {
     explicitExpiresAt?: Date | string | null,
   ) {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
-    if (isListingVisibilityExpired(publishedAt, expiry.ownerProductVisibilityDays, new Date(), explicitExpiresAt)) {
+    if (isListingVisibilityExpired(publishedAt, listingWindowDays(expiry, "ownerProduct"), new Date(), explicitExpiresAt)) {
       throw new AppError(EXPIRED_PRODUCT_MESSAGE, 403);
     }
   }
@@ -860,7 +860,7 @@ export class OwnerProductService {
       publishableFeedWhere(ownerProductRegistrations),
       listingVisibilityWhere(
         ownerProductRegistrations.publishedAt,
-        expiry.ownerProductVisibilityDays,
+        listingWindowDays(expiry, "ownerProduct"),
         new Date(),
         ownerProductRegistrations.expiresAt,
       ),

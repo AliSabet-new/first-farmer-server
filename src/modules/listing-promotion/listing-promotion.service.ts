@@ -9,7 +9,7 @@ import type {
   PromotableEntityType,
 } from "@/config/schema/enums";
 import { isListingVisibilityExpired } from "@modules/listing/listing-feed.utils";
-import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import { listingWindowDays, platformSettingsServiceInstance } from "@modules/platform-settings";
 import type { PromotionFeesSettings } from "@modules/platform-settings/platform-settings.registry";
 import { enrichPromotionFeesSettings } from "@modules/platform-settings/promotion-fees.utils";
 import { walletServiceInstance, WalletService } from "@modules/wallet/wallet.service";
@@ -620,8 +620,7 @@ export class ListingPromotionService {
   ) {
     if (entity !== "CLASSIFIED" && entity !== "OWNER_PRODUCT") return;
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
-    const days =
-      entity === "CLASSIFIED" ? expiry.classifiedVisibilityDays : expiry.ownerProductVisibilityDays;
+    const days = listingWindowDays(expiry, entity === "CLASSIFIED" ? "classified" : "ownerProduct");
     if (isListingVisibilityExpired(publishedAt, days, new Date(), explicitExpiresAt)) {
       throw new AppError(EXPIRED_PROMOTION_MESSAGE[entity] ?? "مدت نمایش به پایان رسیده است.", 403);
     }

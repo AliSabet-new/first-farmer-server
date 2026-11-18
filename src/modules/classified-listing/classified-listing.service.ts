@@ -47,7 +47,7 @@ import {
 } from "@modules/listing/listing-feed.utils";
 import { listingTypeFeedWhere } from "@modules/listing/listing-type.utils";
 import { resolveCategorySubtreeIds } from "@modules/category/category-subtree.utils";
-import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import { listingWindowDays, platformSettingsServiceInstance } from "@modules/platform-settings";
 import { fetchSellerBusinessByUserId } from "@modules/business/seller-badge.utils";
 
 const EXPIRED_LISTING_MESSAGE = "مدت نمایش این آگهی به پایان رسیده و قابل ویرایش یا ارتقا نیست.";
@@ -108,7 +108,7 @@ export class ClassifiedListingService {
         ...row,
         ...listingVisibilityMeta(
           row.publishedAt,
-          expiry.classifiedVisibilityDays,
+          listingWindowDays(expiry, "classified"),
           new Date(),
           rows[index]?.expiresAt,
         ),
@@ -125,7 +125,7 @@ export class ClassifiedListingService {
       publishableFeedWhere(classifiedListings),
       listingVisibilityWhere(
         classifiedListings.publishedAt,
-        expiry.classifiedVisibilityDays,
+        listingWindowDays(expiry, "classified"),
         new Date(),
         classifiedListings.expiresAt,
       ),
@@ -166,7 +166,7 @@ export class ClassifiedListingService {
       publishableFeedWhere(classifiedListings),
       listingVisibilityWhere(
         classifiedListings.publishedAt,
-        expiry.classifiedVisibilityDays,
+        listingWindowDays(expiry, "classified"),
         new Date(),
         classifiedListings.expiresAt,
       ),
@@ -227,7 +227,7 @@ export class ClassifiedListingService {
       publishableFeedWhere(classifiedListings),
       listingVisibilityWhere(
         classifiedListings.publishedAt,
-        expiry.classifiedVisibilityDays,
+        listingWindowDays(expiry, "classified"),
         new Date(),
         classifiedListings.expiresAt,
       ),
@@ -266,7 +266,7 @@ export class ClassifiedListingService {
       publishableFeedWhere(classifiedListings),
       listingVisibilityWhere(
         classifiedListings.publishedAt,
-        expiry.classifiedVisibilityDays,
+        listingWindowDays(expiry, "classified"),
         new Date(),
         classifiedListings.expiresAt,
       ),
@@ -285,7 +285,7 @@ export class ClassifiedListingService {
     ]);
     return {
       ...packed,
-      ...listingVisibilityMeta(row.publishedAt, expiry.classifiedVisibilityDays, new Date(), row.expiresAt),
+      ...listingVisibilityMeta(row.publishedAt, listingWindowDays(expiry, "classified"), new Date(), row.expiresAt),
     };
   }
 
@@ -488,7 +488,7 @@ export class ClassifiedListingService {
         ...row,
         ...listingVisibilityMeta(
           row.publishedAt,
-          expiry.classifiedVisibilityDays,
+          listingWindowDays(expiry, "classified"),
           new Date(),
           rows[index]?.expiresAt,
         ),
@@ -505,7 +505,7 @@ export class ClassifiedListingService {
     ]);
     return {
       ...packed,
-      ...listingVisibilityMeta(row.publishedAt, expiry.classifiedVisibilityDays, new Date(), row.expiresAt),
+      ...listingVisibilityMeta(row.publishedAt, listingWindowDays(expiry, "classified"), new Date(), row.expiresAt),
     };
   }
 
@@ -699,7 +699,7 @@ export class ClassifiedListingService {
     explicitExpiresAt?: Date | string | null,
   ) {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
-    if (isListingVisibilityExpired(publishedAt, expiry.classifiedVisibilityDays, new Date(), explicitExpiresAt)) {
+    if (isListingVisibilityExpired(publishedAt, listingWindowDays(expiry, "classified"), new Date(), explicitExpiresAt)) {
       throw new AppError(EXPIRED_LISTING_MESSAGE, 403);
     }
   }
@@ -755,7 +755,7 @@ export class ClassifiedListingService {
       publishableFeedWhere(classifiedListings),
       listingVisibilityWhere(
         classifiedListings.publishedAt,
-        expiry.classifiedVisibilityDays,
+        listingWindowDays(expiry, "classified"),
         new Date(),
         classifiedListings.expiresAt,
       ),

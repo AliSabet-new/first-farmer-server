@@ -24,14 +24,48 @@ export const PLATFORM_SETTING_KEYS = [
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number];
 
-export const ListingExpirySettingsSchema = z.object({
+/**
+ * نمایش (visibility) = how long the listing stays in public feeds.
+ * انقضا (expire) = when the red expired mark applies (and feed cutoff uses min of both).
+ * Legacy `*PurgeDays` is accepted and mapped to `*ExpireDays`.
+ */
+export const ListingExpirySettingsSchema = z.preprocess((raw) => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const value = raw as Record<string, unknown>;
+  return {
+    ...value,
+    classifiedExpireDays:
+      value.classifiedExpireDays ?? value.classifiedPurgeDays ?? value.classifiedVisibilityDays ?? 30,
+    ownerProductExpireDays:
+      value.ownerProductExpireDays ?? value.ownerProductPurgeDays ?? value.ownerProductVisibilityDays ?? 30,
+  };
+}, z.object({
   classifiedVisibilityDays: z.coerce.number().int().min(1).max(365).default(30),
-  classifiedPurgeDays: z.coerce.number().int().min(1).max(365).default(30),
+  classifiedExpireDays: z.coerce.number().int().min(1).max(365).default(30),
   ownerProductVisibilityDays: z.coerce.number().int().min(1).max(365).default(30),
-  ownerProductPurgeDays: z.coerce.number().int().min(1).max(365).default(30),
-});
+  ownerProductExpireDays: z.coerce.number().int().min(1).max(365).default(30),
+}));
 
 export type ListingExpirySettings = z.infer<typeof ListingExpirySettingsSchema>;
+
+/** Day window for public feed visibility. */
+export const listingShowDays = (
+  settings: ListingExpirySettings,
+  kind: "classified" | "ownerProduct",
+) =>
+  kind === "classified" ? settings.classifiedVisibilityDays : settings.ownerProductVisibilityDays;
+
+/** Day window for expired badge (and feed cutoff via min with show days). */
+export const listingExpireDays = (
+  settings: ListingExpirySettings,
+  kind: "classified" | "ownerProduct",
+) => (kind === "classified" ? settings.classifiedExpireDays : settings.ownerProductExpireDays);
+
+/** Effective public window = earlier of show vs expire. */
+export const listingWindowDays = (
+  settings: ListingExpirySettings,
+  kind: "classified" | "ownerProduct",
+) => Math.min(listingShowDays(settings, kind), listingExpireDays(settings, kind));
 
 export const PromotionFeeQuoteSchema = z
   .object({
