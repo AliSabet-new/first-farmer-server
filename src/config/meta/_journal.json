@@ -855,6 +855,13 @@
       "when": 1789800000000,
       "tag": "0122_greenhouse_supply_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "5",
+      "when": 1789900000000,
+      "tag": "0123_greenhouse_nursery_fields",
+      "breakpoints": true
     }
   ]
 }
