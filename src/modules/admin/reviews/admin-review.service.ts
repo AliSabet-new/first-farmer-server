@@ -8,6 +8,7 @@ import {
   users,
 } from "@/config";
 import { createError, Errors, patchPayload } from "@/common";
+import { persianLike } from "@/common/utils/persian-search.utils";
 import { DBService, dbServiceInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
@@ -209,7 +210,7 @@ export class AdminReviewService {
       entityType ? eq(listingReviews.entityType, entityType) : undefined,
       entityId ? eq(listingReviews.entityId, entityId) : undefined,
       userId ? eq(listingReviews.userId, userId) : undefined,
-      search ? or(like(listingReviews.body, `%${search}%`)) : undefined,
+      search ? persianLike(listingReviews.body, search) : undefined,
     );
   }
 

@@ -4,6 +4,7 @@ import type { AnyColumn } from "drizzle-orm";
 import { serviceProfiles, serviceTrustVerifications, users } from "@/config";
 import { createError, createErrorWithMessage, Errors, parseJsonArray } from "@/common";
 import type { UploadedFileDetails } from "@/common/types/express";
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { withDocumentUrls, toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
@@ -161,10 +162,11 @@ export class ServiceTrustService {
       status ? eq(serviceTrustVerifications.status, status) : undefined,
       search
         ? or(
-            like(serviceProfiles.name, `%${search}%`),
+            persianContainsWhere(
+              [serviceProfiles.name, users.firstName, users.lastName],
+              search,
+            ),
             like(users.phone, `%${search}%`),
-            like(users.firstName, `%${search}%`),
-            like(users.lastName, `%${search}%`),
           )
         : undefined,
     );

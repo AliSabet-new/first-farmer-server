@@ -1,5 +1,10 @@
-import { and, eq, gte, inArray, isNull, isNotNull, like, lt, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import type { MySqlColumn } from "drizzle-orm/mysql-core";
+
+import {
+  persianLike,
+  persianWordSearchWhere,
+} from "@/common/utils/persian-search.utils";
 
 export const PUBLISHED_WITHIN = ["today", "yesterday", "older"] as const;
 export type PublishedWithin = (typeof PUBLISHED_WITHIN)[number];
@@ -37,24 +42,16 @@ export function publishableFeedWhere(cols: PublishableCols, now = new Date()) {
 export function listingSearchWhere(titleCol: MySqlColumn, search?: string) {
   const term = search?.trim();
   if (!term) return undefined;
-  return like(titleCol, `%${term}%`);
-}
-
-function escapeMysqlRegexp(value: string) {
-  return value.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+  return persianLike(titleCol, term);
 }
 
 /**
  * Match the term as its own word. «جو» hits «فروش جو» and «جو دیم», and skips «بزرجو».
  * Letters and digits (including Persian) stay inside the word; spaces, punctuation, and ZWNJ split words.
+ * آ/ا and other Persian letter shapes are folded so variants match.
  */
 export function listingWordSearchWhere(titleCol: MySqlColumn, search?: string) {
-  const term = search?.trim();
-  if (!term) return undefined;
-  const escaped = escapeMysqlRegexp(term);
-  const boundary = "[^\\p{L}\\p{N}_]";
-  const pattern = `(^|${boundary})${escaped}(${boundary}|$)`;
-  return sql`${titleCol} REGEXP ${pattern}`;
+  return persianWordSearchWhere(titleCol, search);
 }
 
 /** Match listings in any of the resolved category ids (parent + descendants). */

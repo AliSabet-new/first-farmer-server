@@ -1,6 +1,7 @@
 import type { AnyColumn } from "drizzle-orm";
 import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
 
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { categories } from "@/config";
 import { createError, createErrorWithMessage, Errors, patchPayload } from "@/common";
 import type { DbOrTx } from "@/common/types/db.types";
@@ -164,7 +165,7 @@ export class AdminCategoryService {
       parentId ? eq(categories.parentId, parentId) : undefined,
       root === true ? isNull(categories.parentId) : undefined,
       root === false ? categories.parentId : undefined,
-      search ? or(like(categories.name, `%${search}%`), like(categories.slug, `%${search}%`)) : undefined,
+      persianContainsWhere([categories.name, categories.slug], search),
     );
   }
 

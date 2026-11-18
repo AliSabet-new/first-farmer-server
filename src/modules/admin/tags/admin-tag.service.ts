@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, like, ne, or, sql } from "drizzle-orm";
 
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { tags } from "@/config";
 import { createError, Errors, patchPayload } from "@/common";
 import type { DbOrTx } from "@/common/types/db.types";
@@ -38,9 +39,7 @@ export class AdminTagService {
     const { page, limit, sort, order, search } = query;
     const where = and(
       eq(tags.scope, CONTENT_SCOPE),
-      search?.trim()
-        ? or(like(tags.name, `%${search.trim()}%`), like(tags.slug, `%${search.trim()}%`))
-        : undefined,
+      persianContainsWhere([tags.name, tags.slug], search),
     );
 
     // Keep sortOrder stable for 7-item partitions regardless client query order.

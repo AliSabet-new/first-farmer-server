@@ -1,5 +1,6 @@
 import { and, count, desc, eq, gte, isNull, like, lte, or, sql, type SQL } from "drizzle-orm";
 
+import { persianContainsWhere, persianLike } from "@/common/utils/persian-search.utils";
 import {
   invoices,
   payments,
@@ -164,8 +165,7 @@ export class AdminBillingService {
             like(payments.resNum, `%${query.search.trim()}%`),
             like(payments.rrn, `%${query.search.trim()}%`),
             like(users.phone, `%${query.search.trim()}%`),
-            like(users.firstName, `%${query.search.trim()}%`),
-            like(users.lastName, `%${query.search.trim()}%`),
+            persianContainsWhere([users.firstName, users.lastName], query.search),
           )
         : undefined,
     ].filter(Boolean) as SQL[];
@@ -246,10 +246,9 @@ export class AdminBillingService {
       search
         ? or(
             like(walletTransactions.referenceCode, `%${search}%`),
-            like(walletTransactions.description, `%${search}%`),
+            persianLike(walletTransactions.description, search),
             like(users.phone, `%${search}%`),
-            like(users.firstName, `%${search}%`),
-            like(users.lastName, `%${search}%`),
+            persianContainsWhere([users.firstName, users.lastName], search),
           )
         : undefined,
     ].filter(Boolean) as SQL[];
@@ -338,10 +337,9 @@ export class AdminBillingService {
       search
         ? or(
             like(walletHolds.referenceId, `%${search}%`),
-            like(walletHolds.description, `%${search}%`),
+            persianLike(walletHolds.description, search),
             like(users.phone, `%${search}%`),
-            like(users.firstName, `%${search}%`),
-            like(users.lastName, `%${search}%`),
+            persianContainsWhere([users.firstName, users.lastName], search),
           )
         : undefined,
     ].filter(Boolean) as SQL[];
@@ -417,11 +415,10 @@ export class AdminBillingService {
       search
         ? or(
             like(invoices.publicId, `%${search}%`),
-            like(invoices.title, `%${search}%`),
+            persianLike(invoices.title, search),
             like(invoices.sourceId, `%${search}%`),
             like(users.phone, `%${search}%`),
-            like(users.firstName, `%${search}%`),
-            like(users.lastName, `%${search}%`),
+            persianContainsWhere([users.firstName, users.lastName], search),
           )
         : undefined,
     ].filter(Boolean) as SQL[];

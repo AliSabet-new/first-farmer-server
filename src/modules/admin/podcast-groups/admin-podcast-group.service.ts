@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, isNull, like, ne, or, sql } from "drizzle-orm";
 
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { articles, podcastGroups } from "@/config";
 import { createError, Errors, patchPayload } from "@/common";
 import { DBService, dbServiceInstance } from "@/core";
@@ -28,12 +29,7 @@ export class AdminPodcastGroupService {
     const { page, limit, sort, order, search } = query;
     const where = and(
       isNull(podcastGroups.deletedAt),
-      search?.trim()
-        ? or(
-            like(podcastGroups.title, `%${search.trim()}%`),
-            like(podcastGroups.slug, `%${search.trim()}%`),
-          )
-        : undefined,
+      persianContainsWhere([podcastGroups.title, podcastGroups.slug], search),
     );
     const orderBy = order === "asc" ? asc(SORT_MAP[sort]) : desc(SORT_MAP[sort]);
 

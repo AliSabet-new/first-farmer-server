@@ -1,7 +1,8 @@
-import { and, asc, eq, inArray, like, or } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { cities, provinces } from "@/config";
 import { toPositiveInt } from "@/common/utils/coerce-id";
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { ErrorDefinitions } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 
@@ -182,7 +183,7 @@ export class LocationService {
     const where = and(
       eq(cities.isActive, true),
       eq(provinces.isActive, true),
-      term ? or(like(cities.name, `%${term}%`), like(provinces.name, `%${term}%`)) : undefined,
+      persianContainsWhere([cities.name, provinces.name], term),
     );
 
     const rows = await tx

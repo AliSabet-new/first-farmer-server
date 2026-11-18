@@ -1,3 +1,4 @@
+import { foldPersianForSearch } from "@/common/utils/persian-search.utils";
 import type { SearchSuggestionsSettings } from "@modules/platform-settings/platform-settings.registry";
 
 export function normalizeSearchTerm(term: string) {
@@ -5,7 +6,7 @@ export function normalizeSearchTerm(term: string) {
 }
 
 export function normalizeSearchTermKey(term: string) {
-  return normalizeSearchTerm(term).toLocaleLowerCase("fa-IR");
+  return foldPersianForSearch(normalizeSearchTerm(term));
 }
 
 export function buildSearchSuggestionsList(

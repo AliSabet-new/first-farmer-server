@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 
 import {
   businessProfiles,
@@ -14,6 +14,13 @@ import {
 } from "@/config";
 import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
+import {
+  escapeLikePattern,
+  foldPersianForSearch,
+  persianFoldedLikePattern,
+  persianLike,
+  sqlFoldPersianColumn,
+} from "@/common/utils/persian-search.utils";
 import { publicReviewPhoneTail } from "@/common/utils/phone";
 import type { APPROVAL_STATUSES, BusinessKind, EquipmentActivityCategory, InputsActivityCategory } from "@/config/schema/enums";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -246,7 +253,7 @@ export class SupplierListingService {
       .where(
         and(
           publishableFeedWhere(listings),
-          like(listings.title, `%${needle}%`),
+          persianLike(listings.title, needle),
           eq(businessProfiles.status, "ACTIVE"),
           isNull(businessProfiles.deletedAt),
           eq(child.status, "ACTIVE"),
@@ -287,7 +294,7 @@ export class SupplierListingService {
         AND listing.approval_status = 'APPROVED'
         AND listing.deleted_at IS NULL
         AND (listing.published_at IS NULL OR listing.published_at <= CURRENT_TIMESTAMP(3))
-        AND listing.title LIKE ${`%${needle}%`}
+        AND ${sqlFoldPersianColumn(sql`listing.title`)} LIKE ${persianFoldedLikePattern(needle)}
     )`;
     const listingCountExpr = sql<number>`(
       SELECT COUNT(*) FROM ${sql.raw(listingsTable)} AS listing
@@ -316,13 +323,13 @@ export class SupplierListingService {
           isNull(businessProfiles.deletedAt),
           eq(child.status, "ACTIVE"),
           gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
-          or(like(child.name, `%${needle}%`), listingTitleExists),
+          or(persianLike(child.name, needle), listingTitleExists),
         ),
       )
       .orderBy(
         desc(sql<number>`CASE
-          WHEN ${child.name} LIKE ${`${needle}%`} THEN 3
-          WHEN ${child.name} LIKE ${`%${needle}%`} THEN 2
+          WHEN ${sqlFoldPersianColumn(child.name)} LIKE ${`${escapeLikePattern(foldPersianForSearch(needle))}%`} THEN 3
+          WHEN ${sqlFoldPersianColumn(child.name)} LIKE ${persianFoldedLikePattern(needle)} THEN 2
           ELSE 1
         END`),
         desc(businessProfiles.trustLevel),
@@ -694,7 +701,7 @@ export class SupplierListingService {
     const where = and(
       isNull(listings.deletedAt),
       approvalStatus ? eq(listings.approvalStatus, approvalStatus) : undefined,
-      needle ? like(listings.title, `%${needle}%`) : undefined,
+      needle ? persianLike(listings.title, needle) : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([

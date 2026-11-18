@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, inArray, isNull, like, or } from "drizzle-orm";
 
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { articles, podcastGroups, users } from "@/config";
 import { assertFound, createError, createErrorWithMessage, Errors, patchPayload } from "@/common";
 import type { DbOrTx } from "@/common/types/db.types";
@@ -336,9 +337,7 @@ export class AdminArticleService {
       status ? eq(articles.status, status) : undefined,
       tagServiceInstance.articleTagFilter(tag),
       authorUserId ? eq(articles.authorUserId, authorUserId) : undefined,
-      search
-        ? or(like(articles.title, `%${search}%`), like(articles.excerpt, `%${search}%`), like(articles.body, `%${search}%`))
-        : undefined,
+      persianContainsWhere([articles.title, articles.excerpt, articles.body], search),
     );
   }
 

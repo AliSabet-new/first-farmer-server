@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { articleTags, articles, tags, videoTags, videos } from "@/config";
 import type { DbOrTx } from "@/common/types/db.types";
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 
 import { slugifyTagName, type TagRecord } from "@modules/tag/tag.utils";
@@ -28,7 +29,7 @@ export class TagService {
       .where(
         and(
           eq(tags.scope, CONTENT_SCOPE),
-          search?.trim() ? or(like(tags.name, `%${search.trim()}%`), like(tags.slug, `%${search.trim()}%`)) : undefined,
+          persianContainsWhere([tags.name, tags.slug], search),
         ),
       )
       .orderBy(asc(tags.sortOrder), desc(tags.isBold), asc(tags.name))

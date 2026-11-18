@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, gt, isNull, like, or } from "drizzle-orm";
 
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { events, eventMedia } from "@/config";
 import { assertFound, createError, Errors, patchPayload } from "@/common";
 import { DBService, dbServiceInstance, AppError } from "@/core";
@@ -192,13 +193,7 @@ export class AdminEventService {
       isNull(events.deletedAt),
       category ? eq(events.category, category) : undefined,
       upcomingOnly ? gt(events.startsAt, new Date()) : undefined,
-      search
-        ? or(
-            like(events.title, `%${search}%`),
-            like(events.description, `%${search}%`),
-            like(events.location, `%${search}%`),
-          )
-        : undefined,
+      persianContainsWhere([events.title, events.description, events.location], search),
     );
   }
 

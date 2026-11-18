@@ -1,6 +1,7 @@
 import { and, count, desc, eq, gte, like, lte, or, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/mysql-core";
 
+import { persianContainsWhere, persianLike } from "@/common/utils/persian-search.utils";
 import { listingPromotionRecords, users } from "@/config";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { AdminUtils } from "@modules/admin/admin.utils";
@@ -29,9 +30,8 @@ export class AdminListingPromotionService {
       search
         ? or(
             like(owner.phone, `%${search}%`),
-            like(owner.firstName, `%${search}%`),
-            like(owner.lastName, `%${search}%`),
-            like(listingPromotionRecords.promotionStyleBadge, `%${search}%`),
+            persianContainsWhere([owner.firstName, owner.lastName], search),
+            persianLike(listingPromotionRecords.promotionStyleBadge, search),
           )
         : undefined,
     ].filter(Boolean) as SQL[];

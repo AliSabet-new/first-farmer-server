@@ -1,8 +1,13 @@
-import { and, count, desc, eq, gte, isNull, like, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
 
 import { cities, serviceOfferings, serviceProfiles } from "@/config";
 import { ErrorDefinitions, parseStringArray } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
+import {
+  persianFoldedLikePattern,
+  persianLike,
+  sqlFoldPersianColumn,
+} from "@/common/utils/persian-search.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance } from "@modules/location";
 import {
@@ -52,13 +57,14 @@ export class ServiceDirectoryService {
   async listProviders(query: PublicServiceProviderQuerySchemaType) {
     const { page, limit, category, cityId, provinceId, search, sort } = query;
     const needle = search?.trim();
-    const nameMatch = needle ? like(serviceProfiles.name, `%${needle}%`) : undefined;
+    const nameMatch = needle ? persianLike(serviceProfiles.name, needle) : undefined;
+    const ghPattern = needle ? persianFoldedLikePattern(needle) : undefined;
     const greenhouseSearch =
-      needle && category === "GREENHOUSE"
+      needle && category === "GREENHOUSE" && ghPattern
         ? sql`(
-            ${serviceProfiles.name} LIKE ${`%${needle}%`}
-            OR ${serviceProfiles.description} LIKE ${`%${needle}%`}
-            OR CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE ${`%${needle}%`}
+            ${persianLike(serviceProfiles.name, needle)}
+            OR ${persianLike(serviceProfiles.description, needle)}
+            OR ${persianLike(sql`CAST(${serviceProfiles.specialtyPayload} AS CHAR)`, needle)}
             OR EXISTS (
               SELECT 1 FROM greenhouse_inventory_items gi
               WHERE gi.service_profile_id = ${serviceProfiles.id}
@@ -66,7 +72,8 @@ export class ServiceDirectoryService {
                 AND gi.visibility = 'PUBLIC'
                 AND gi.listing_status = 'ACTIVE'
                 AND (gi.quantity - gi.reserved_quantity) > 0
-                AND (gi.crop LIKE ${`%${needle}%`} OR IFNULL(gi.variety, '') LIKE ${`%${needle}%`})
+                AND (${sqlFoldPersianColumn(sql`gi.crop`)} LIKE ${ghPattern}
+                  OR ${sqlFoldPersianColumn(sql`IFNULL(gi.variety, '')`)} LIKE ${ghPattern})
             )
             OR EXISTS (
               SELECT 1 FROM greenhouse_capacity_pools gp
@@ -75,7 +82,7 @@ export class ServiceDirectoryService {
                 AND gp.visibility = 'PUBLIC'
                 AND gp.status = 'OPEN'
                 AND (gp.total_amount - gp.reserved_amount) > 0
-                AND IFNULL(gp.crop, '') LIKE ${`%${needle}%`}
+                AND ${sqlFoldPersianColumn(sql`IFNULL(gp.crop, '')`)} LIKE ${ghPattern}
             )
           )`
         : nameMatch;
@@ -84,18 +91,18 @@ export class ServiceDirectoryService {
         ? and(
             query.crop
               ? sql`(
-                  CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE ${`%${query.crop}%`}
+                  ${persianLike(sql`CAST(${serviceProfiles.specialtyPayload} AS CHAR)`, query.crop)}
                   OR EXISTS (
                     SELECT 1 FROM greenhouse_inventory_items gi
                     WHERE gi.service_profile_id = ${serviceProfiles.id}
                       AND gi.deleted_at IS NULL AND gi.visibility = 'PUBLIC'
-                      AND gi.crop LIKE ${`%${query.crop}%`}
+                      AND ${sqlFoldPersianColumn(sql`gi.crop`)} LIKE ${persianFoldedLikePattern(query.crop)}
                   )
                   OR EXISTS (
                     SELECT 1 FROM greenhouse_capacity_pools gp
                     WHERE gp.service_profile_id = ${serviceProfiles.id}
                       AND gp.deleted_at IS NULL AND gp.visibility = 'PUBLIC'
-                      AND gp.crop LIKE ${`%${query.crop}%`}
+                      AND ${sqlFoldPersianColumn(sql`gp.crop`)} LIKE ${persianFoldedLikePattern(query.crop)}
                   )
                 )`
               : undefined,
@@ -107,7 +114,7 @@ export class ServiceDirectoryService {
                 )`
               : undefined,
             query.growingSystem
-              ? sql`CAST(${serviceProfiles.specialtyPayload} AS CHAR) LIKE ${`%${query.growingSystem}%`}`
+              ? persianLike(sql`CAST(${serviceProfiles.specialtyPayload} AS CHAR)`, query.growingSystem)
               : undefined,
             query.hasStock
               ? sql`EXISTS (

@@ -12,6 +12,7 @@ import {
 } from "@/config";
 import { createError, createErrorWithMessage, Errors, parseJsonArray } from "@/common";
 import type { UploadedFileDetails } from "@/common/types/express";
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { withDocumentUrls, toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
@@ -257,12 +258,17 @@ export class SupplierTrustService {
       kind ? eq(supplierTrustVerifications.kind, kind) : undefined,
       search
         ? or(
-            like(productBusinessProfiles.name, `%${search}%`),
-            like(inputsBusinessProfiles.name, `%${search}%`),
-            like(equipmentBusinessProfiles.name, `%${search}%`),
+            persianContainsWhere(
+              [
+                productBusinessProfiles.name,
+                inputsBusinessProfiles.name,
+                equipmentBusinessProfiles.name,
+                users.firstName,
+                users.lastName,
+              ],
+              search,
+            ),
             like(users.phone, `%${search}%`),
-            like(users.firstName, `%${search}%`),
-            like(users.lastName, `%${search}%`),
           )
         : undefined,
     );
@@ -338,9 +344,14 @@ export class SupplierTrustService {
       isNull(businessProfiles.deletedAt),
       needle
         ? or(
-            like(productBusinessProfiles.name, `%${needle}%`),
-            like(inputsBusinessProfiles.name, `%${needle}%`),
-            like(equipmentBusinessProfiles.name, `%${needle}%`),
+            persianContainsWhere(
+              [
+                productBusinessProfiles.name,
+                inputsBusinessProfiles.name,
+                equipmentBusinessProfiles.name,
+              ],
+              needle,
+            ),
             like(users.phone, `%${needle}%`),
             like(businessProfiles.contactPhone, `%${needle}%`),
             like(businessProfiles.supportPhone, `%${needle}%`),

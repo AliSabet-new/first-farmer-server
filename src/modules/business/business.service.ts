@@ -22,6 +22,14 @@ import {
 } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
+import {
+  escapeLikePattern,
+  foldPersianForSearch,
+  persianContainsWhere,
+  persianLike,
+  persianFoldedLikePattern,
+  sqlFoldPersianColumn,
+} from "@/common/utils/persian-search.utils";
 import { slugify } from "@/common/utils/slug";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance, type ResolvedCity } from "@modules/location";
@@ -606,12 +614,12 @@ export class BusinessService {
             AND listing.approval_status = 'APPROVED'
             AND listing.deleted_at IS NULL
             AND (listing.published_at IS NULL OR listing.published_at <= CURRENT_TIMESTAMP(3))
-            AND listing.title LIKE ${`%${needle}%`}
+            AND ${sqlFoldPersianColumn(sql`listing.title`)} LIKE ${persianFoldedLikePattern(needle)}
         )`
       : undefined;
 
     const searchWhere = needle
-      ? or(like(child.name, `%${needle}%`), listingTitleExists!)
+      ? or(persianLike(child.name, needle), listingTitleExists!)
       : undefined;
 
     // Public catalog only after admin approval raised trust (registration alone stays PENDING).
@@ -639,10 +647,13 @@ export class BusinessService {
       ELSE 0
     END`);
     const trustLane = desc(businessProfiles.trustLevel);
+    const foldedPrefix = needle
+      ? `${escapeLikePattern(foldPersianForSearch(needle))}%`
+      : undefined;
     const searchRelevance = needle
       ? desc(sql<number>`CASE
-          WHEN ${child.name} LIKE ${`${needle}%`} THEN 3
-          WHEN ${child.name} LIKE ${`%${needle}%`} THEN 2
+          WHEN ${sqlFoldPersianColumn(child.name)} LIKE ${foldedPrefix} THEN 3
+          WHEN ${sqlFoldPersianColumn(child.name)} LIKE ${persianFoldedLikePattern(needle)} THEN 2
           WHEN ${listingTitleExists} THEN 1
           ELSE 0
         END`)
@@ -1062,7 +1073,7 @@ export class BusinessService {
       status ? eq(businessApplications.status, status) : undefined,
       needle
         ? or(
-            like(businessApplications.displayName, `%${needle}%`),
+            persianLike(businessApplications.displayName, needle),
             like(businessApplications.contactPhone, `%${needle}%`),
             like(users.phone, `%${needle}%`),
           )
@@ -1326,10 +1337,15 @@ export class BusinessService {
       status ? eq(businessProfiles.status, status) : undefined,
       needle
         ? or(
-            like(productBusinessProfiles.name, `%${needle}%`),
-            like(inputsBusinessProfiles.name, `%${needle}%`),
-            like(equipmentBusinessProfiles.name, `%${needle}%`),
-            like(businessProfiles.slug, `%${needle}%`),
+            persianContainsWhere(
+              [
+                productBusinessProfiles.name,
+                inputsBusinessProfiles.name,
+                equipmentBusinessProfiles.name,
+                businessProfiles.slug,
+              ],
+              needle,
+            ),
             like(users.phone, `%${needle}%`),
             like(businessProfiles.contactPhone, `%${needle}%`),
             like(businessProfiles.supportPhone, `%${needle}%`),

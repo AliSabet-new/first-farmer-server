@@ -5,6 +5,7 @@ import { ErrorDefinitions, patchPayload, parseStringArray, toDecimalString } fro
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import { slugify } from "@/common/utils/slug";
+import { persianLike } from "@/common/utils/persian-search.utils";
 import { normalizeIranPhone } from "@/common/utils/phone";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance, type ResolvedCity } from "@modules/location";
@@ -480,7 +481,7 @@ export class ServiceApplicationService {
       status ? eq(serviceApplications.status, status) : undefined,
       needle
         ? or(
-            like(serviceApplications.displayName, `%${needle}%`),
+            persianLike(serviceApplications.displayName, needle),
             like(serviceApplications.contactPhone, `%${needle}%`),
             like(users.phone, `%${needle}%`),
           )

@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 
 import { marketHubs, marketHubTrackedItems, marketPriceSnapshots, priceCommodities, priceCommodityVariants } from "@/config";
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { slugify } from "@/common/utils/slug";
 import { createError, createErrorWithMessage, Errors, patchPayload, toDecimalString } from "@/common";
 import { DBService, dbServiceInstance } from "@/core";
@@ -195,7 +196,10 @@ export class AdminMarketPriceService {
     const filters = [isNull(priceCommodities.deletedAt)];
 
     if (parentId != null) filters.push(eq(priceCommodities.parentId, parentId));
-    if (q) filters.push(or(like(priceCommodities.name, `%${q}%`), like(priceCommodities.slug, `%${q}%`))!);
+    if (q) {
+      const nameSlug = persianContainsWhere([priceCommodities.name, priceCommodities.slug], q);
+      if (nameSlug) filters.push(nameSlug);
+    }
 
     const where = and(...filters);
 

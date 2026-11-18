@@ -3,6 +3,7 @@ import { and, count, desc, eq, inArray, isNull, like, or } from "drizzle-orm";
 import { auditLogs, serviceApplications, serviceOfferings, serviceProfiles, users } from "@/config";
 import { ErrorDefinitions, parseStringArray, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
@@ -358,8 +359,10 @@ export class ServiceProfileService {
       status ? eq(serviceProfiles.status, status) : undefined,
       needle
         ? or(
-            like(serviceProfiles.name, `%${needle}%`),
-            like(serviceProfiles.slug, `%${needle}%`),
+            persianContainsWhere(
+              [serviceProfiles.name, serviceProfiles.slug],
+              needle,
+            ),
             like(serviceProfiles.contactPhone, `%${needle}%`),
             like(users.phone, `%${needle}%`),
           )

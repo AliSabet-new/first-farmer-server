@@ -1,8 +1,9 @@
-import { and, asc, count, desc, eq, isNull, like, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, sql } from "drizzle-orm";
 
 import { serviceOfferings, serviceOfferingMedia, servicePresence, serviceProfiles } from "@/config";
 import { ErrorDefinitions, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
+import { persianLike } from "@/common/utils/persian-search.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { getServiceCategoryConfig } from "@/config/schema/service-category.registry";
 import type { ServiceCategory } from "@/config/schema/enums";
@@ -166,7 +167,7 @@ export class ServiceOfferingService {
       cityId ? eq(serviceProfiles.cityId, cityId) : undefined,
       provinceId ? eq(serviceProfiles.provinceId, provinceId) : undefined,
       pricingBasis ? eq(serviceOfferings.pricingBasis, pricingBasis) : undefined,
-      needle ? like(serviceOfferings.title, `%${needle}%`) : undefined,
+      needle ? persianLike(serviceOfferings.title, needle) : undefined,
       geoFilter
         ? and(
             sql`COALESCE(${servicePresence.latitude}, ${serviceProfiles.latitude}) BETWEEN ${geoFilter.minLat} AND ${geoFilter.maxLat}`,

@@ -5,6 +5,7 @@ import { businessProfiles, cities, provinces, users } from "@/config";
 import { ErrorDefinitions, patchPayload, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
 import type { UploadedFileDetails } from "@/common/types/express";
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
 import {
   GOODS_BUSINESS_KINDS,
@@ -1400,11 +1401,11 @@ export class SupplyRequestService {
         : eq(t.requests.visibility, "OPEN"),
       needle
         ? or(
-            like(t.requests.title, `%${needle}%`),
-            like(t.requests.productType, `%${needle}%`),
+            persianContainsWhere(
+              [t.requests.title, t.requests.productType, users.firstName, users.lastName],
+              needle,
+            ),
             like(users.phone, `%${needle}%`),
-            like(users.firstName, `%${needle}%`),
-            like(users.lastName, `%${needle}%`),
           )
         : undefined,
     );

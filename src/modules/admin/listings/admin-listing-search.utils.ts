@@ -1,6 +1,7 @@
 import { like, or, type SQL } from "drizzle-orm";
 import type { MySqlColumn } from "drizzle-orm/mysql-core";
 
+import { foldPersianForSearch, persianLike } from "@/common/utils/persian-search.utils";
 import { toLatinDigits } from "@/common/utils/phone";
 import { users } from "@/config";
 
@@ -15,13 +16,16 @@ export function buildAdminListingOwnerSearch(
   const latin = toLatinDigits(search.trim());
   if (!latin) return undefined;
 
+  const folded = foldPersianForSearch(latin);
+  if (!folded) return undefined;
+
   const digitsOnly = latin.replace(/\D/g, "");
   const phoneNeedle =
     digitsOnly.length >= 3 && /^[\d\s+\-()]+$/.test(latin) ? digitsOnly : latin;
 
   return or(
-    like(titleCol, `%${latin}%`),
-    like(descriptionCol, `%${latin}%`),
+    persianLike(titleCol, latin),
+    persianLike(descriptionCol, latin),
     like(users.phone, `%${phoneNeedle}%`),
   );
 }

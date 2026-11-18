@@ -2,6 +2,7 @@ export { FileHelpers, fileHelpers } from "@/common/utils/file-helpers";
 export { generateRandomCode } from "@/common/utils/random";
 export { formatOtpWaitMessage } from "@/common/utils/otp-format";
 export * from "@/common/utils/phone";
+export * from "@/common/utils/persian-search.utils";
 export * from "@/common/utils/slug";
 export * from "@/common/utils/coerce-id";
 export * from "@/common/utils/public-storage-path.utils";

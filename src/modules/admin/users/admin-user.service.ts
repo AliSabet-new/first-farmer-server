@@ -8,6 +8,7 @@ import {
   OTP_EXPIRY_MS,
   patchPayload,
 } from "@/common";
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { toLatinDigits } from "@/common/utils/phone";
 import { AppError, DBService, dbServiceInstance, JwtUtil, jwtUtilInstance } from "@/core";
 
@@ -355,10 +356,10 @@ export class AdminUserService {
       normalizedSearch
         ? or(
             like(users.phone, `%${normalizedSearch}%`),
-            like(users.firstName, `%${normalizedSearch}%`),
-            like(users.lastName, `%${normalizedSearch}%`),
-            like(users.username, `%${normalizedSearch}%`),
-            like(users.email, `%${normalizedSearch}%`),
+            persianContainsWhere(
+              [users.firstName, users.lastName, users.username, users.email],
+              normalizedSearch,
+            ),
           )
         : undefined,
     );

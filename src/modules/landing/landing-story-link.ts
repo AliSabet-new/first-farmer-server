@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, isNull, like, or } from "drizzle-orm";
 
 import { toPublicStoragePath } from "@/common/utils/public-storage-path.utils";
+import { persianContainsWhere, persianLike } from "@/common/utils/persian-search.utils";
 import { toLatinDigits } from "@/common/utils/phone";
 import {
   businessProfiles,
@@ -81,7 +82,6 @@ type SupplierRow = {
 
 async function loadSuppliers(ids: number[] | null, needle: string, limit: number): Promise<SupplierRow[]> {
   const db = dbServiceInstance.instance;
-  const nameLike = needle ? `%${needle}%` : null;
   const queries = [
     db
       .select({
@@ -99,7 +99,7 @@ async function loadSuppliers(ids: number[] | null, needle: string, limit: number
           gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
           eq(productBusinessProfiles.status, "ACTIVE"),
           ids ? inArray(businessProfiles.id, ids) : undefined,
-          nameLike ? like(productBusinessProfiles.name, nameLike) : undefined,
+          needle ? persianLike(productBusinessProfiles.name, needle) : undefined,
         ),
       )
       .orderBy(desc(businessProfiles.id))
@@ -120,7 +120,7 @@ async function loadSuppliers(ids: number[] | null, needle: string, limit: number
           gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
           eq(inputsBusinessProfiles.status, "ACTIVE"),
           ids ? inArray(businessProfiles.id, ids) : undefined,
-          nameLike ? like(inputsBusinessProfiles.name, nameLike) : undefined,
+          needle ? persianLike(inputsBusinessProfiles.name, needle) : undefined,
         ),
       )
       .orderBy(desc(businessProfiles.id))
@@ -141,7 +141,7 @@ async function loadSuppliers(ids: number[] | null, needle: string, limit: number
           gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
           eq(equipmentBusinessProfiles.status, "ACTIVE"),
           ids ? inArray(businessProfiles.id, ids) : undefined,
-          nameLike ? like(equipmentBusinessProfiles.name, nameLike) : undefined,
+          needle ? persianLike(equipmentBusinessProfiles.name, needle) : undefined,
         ),
       )
       .orderBy(desc(businessProfiles.id))
@@ -189,9 +189,10 @@ async function loadProfiles(ids: number[] | null, needle: string, limit: number,
         ids ? inArray(users.id, ids) : undefined,
         needle
           ? or(
-              like(users.firstName, `%${needle}%`),
-              like(users.lastName, `%${needle}%`),
-              like(users.username, `%${needle}%`),
+              persianContainsWhere(
+                [users.firstName, users.lastName, users.username],
+                needle,
+              ),
               like(users.phone, `%${needle}%`),
             )
           : undefined,
@@ -226,7 +227,7 @@ async function loadServices(ids: number[] | null, needle: string, limit: number)
         eq(serviceProfiles.status, "ACTIVE"),
         isNull(serviceProfiles.deletedAt),
         ids ? inArray(serviceProfiles.id, ids) : undefined,
-        needle ? like(serviceProfiles.name, `%${needle}%`) : undefined,
+        needle ? persianLike(serviceProfiles.name, needle) : undefined,
       ),
     )
     .orderBy(desc(serviceProfiles.id))
@@ -259,7 +260,7 @@ async function loadProducts(ids: number[] | null, needle: string, limit: number)
         eq(ownerProductRegistrations.approvalStatus, "APPROVED"),
         isNull(ownerProductRegistrations.deletedAt),
         ids ? inArray(ownerProductRegistrations.id, ids) : undefined,
-        needle ? like(ownerProductRegistrations.title, `%${needle}%`) : undefined,
+        needle ? persianLike(ownerProductRegistrations.title, needle) : undefined,
       ),
     )
     .orderBy(desc(ownerProductRegistrations.id))
@@ -293,7 +294,7 @@ async function loadAds(ids: number[] | null, needle: string, limit: number) {
         eq(classifiedListings.approvalStatus, "APPROVED"),
         isNull(classifiedListings.deletedAt),
         ids ? inArray(classifiedListings.id, ids) : undefined,
-        needle ? like(classifiedListings.title, `%${needle}%`) : undefined,
+        needle ? persianLike(classifiedListings.title, needle) : undefined,
       ),
     )
     .orderBy(desc(classifiedListings.id))

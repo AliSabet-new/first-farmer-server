@@ -1,5 +1,6 @@
 import { and, desc, eq, isNull, like, or, sql } from "drizzle-orm";
 
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { toLatinDigits, normalizeIranPhone } from "@/common/utils/phone";
 import { notifications, users, webPushSubscriptions } from "@/config";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -100,9 +101,7 @@ export class AdminWebPushService {
     if (!needle) return undefined;
     return or(
       like(users.phone, `%${needle}%`),
-      like(users.firstName, `%${needle}%`),
-      like(users.lastName, `%${needle}%`),
-      like(users.username, `%${needle}%`),
+      persianContainsWhere([users.firstName, users.lastName, users.username], needle),
     );
   }
 

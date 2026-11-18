@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, or } from "drizzle-orm";
 
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { notifications } from "@/config";
 import { Errors, createError, patchPayload } from "@/common";
 import { DBService, dbServiceInstance } from "@/core";
@@ -124,9 +125,7 @@ export class AdminNotificationService {
       userId ? eq(notifications.userId, userId) : undefined,
       scope === "private" ? isNotNull(notifications.userId) : undefined,
       scope === "public" ? isNull(notifications.userId) : undefined,
-      search
-        ? or(like(notifications.title, `%${search}%`), like(notifications.message, `%${search}%`))
-        : undefined,
+      persianContainsWhere([notifications.title, notifications.message], search),
     );
 
     const rows = await this.db.instance
@@ -176,9 +175,7 @@ export class AdminNotificationService {
       userId ? eq(notifications.userId, userId) : undefined,
       scope === "private" ? isNotNull(notifications.userId) : undefined,
       scope === "public" ? isNull(notifications.userId) : undefined,
-      search
-        ? or(like(notifications.title, `%${search}%`), like(notifications.message, `%${search}%`))
-        : undefined,
+      persianContainsWhere([notifications.title, notifications.message], search),
     );
   }
 

@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, like, or } from "drizzle-orm";
 
+import { persianLike } from "@/common/utils/persian-search.utils";
 import { reports, users } from "@/config";
 import { createError, Errors, patchPayload } from "@/common";
 import { DBService, dbServiceInstance } from "@/core";
@@ -142,7 +143,7 @@ export class AdminReportService {
       status ? eq(reports.status, status) : undefined,
       entityType ? eq(reports.entityType, entityType) : undefined,
       reporterUserId ? eq(reports.reporterUserId, reporterUserId) : undefined,
-      search ? or(like(reports.description, `%${search}%`)) : undefined,
+      search ? persianLike(reports.description, search) : undefined,
     );
   }
 

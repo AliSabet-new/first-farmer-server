@@ -1,11 +1,12 @@
 import { randomUUID } from "crypto";
 
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, like, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 
 import { users, videos } from "@/config";
 import { AppError } from "@/core";
 import { DBService, dbServiceInstance } from "@/core";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
+import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { resolveArvanVodChannelId } from "@/common/constants";
 import type { DbOrTx } from "@/common/types/db.types";
 import { type WebSocketGateway, webSocketGatewayInstance } from "@/gateway";
@@ -726,7 +727,7 @@ export class VideoService {
         ? and(eq(videos.entityType, "NONE"), isNotNull(videos.publishedAt), lte(videos.publishedAt, now))
         : undefined,
       tagServiceInstance.videoTagsFilter(tagSlugs),
-      search?.trim() ? or(like(videos.title, `%${search.trim()}%`), like(videos.description, `%${search.trim()}%`)) : undefined,
+      persianContainsWhere([videos.title, videos.description], search),
     );
 
     const orderBy = adminQueueOrder

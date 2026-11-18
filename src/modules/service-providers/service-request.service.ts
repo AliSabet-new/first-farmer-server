@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, like, lte, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
 
 import {
@@ -14,6 +14,7 @@ import {
 } from "@/config";
 import { ErrorDefinitions, Errors, createError, parseStringArray, toDecimalString } from "@/common";
 import { buildPagePagination } from "@/common/dto/pagination-query.dto";
+import { persianLike } from "@/common/utils/persian-search.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
@@ -1157,7 +1158,7 @@ export class ServiceRequestService {
       category ? eq(serviceRequests.category, category) : undefined,
       status ? eq(serviceRequests.status, status) : undefined,
       approvalStatus ? eq(serviceRequests.approvalStatus, approvalStatus) : undefined,
-      needle ? like(serviceRequests.title, `%${needle}%`) : undefined,
+      needle ? persianLike(serviceRequests.title, needle) : undefined,
     );
 
     const [rows, [{ total }]] = await Promise.all([

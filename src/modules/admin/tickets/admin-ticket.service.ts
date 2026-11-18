@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
 
 import { ticketMessages, tickets, users } from "@/config";
 import { createError, createErrorWithMessage, Errors, patchPayload } from "@/common";
+import { persianLike } from "@/common/utils/persian-search.utils";
 import { DBService, dbServiceInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
@@ -124,7 +125,9 @@ export class AdminTicketService {
       status ? eq(tickets.status, status) : undefined,
       userId ? eq(tickets.userId, userId) : undefined,
       assignedToId ? eq(tickets.assignedToId, assignedToId) : undefined,
-      search ? or(like(tickets.subject, `%${search}%`), like(tickets.ticketNumber, `%${search}%`)) : undefined,
+      search
+        ? or(persianLike(tickets.subject, search), like(tickets.ticketNumber, `%${search}%`))
+        : undefined,
     );
   }
 

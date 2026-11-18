@@ -1,6 +1,7 @@
 import { and, desc, eq, isNull, like, ne, or } from "drizzle-orm";
 
 import { blockedPhones, users } from "@/config";
+import { persianLike } from "@/common/utils/persian-search.utils";
 import { normalizeIranPhone, toLatinDigits } from "@/common/utils/phone";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
@@ -46,7 +47,7 @@ export class BlockedPhoneService {
           term
             ? or(
                 digits ? like(blockedPhones.phone, `%${digits}%`) : undefined,
-                like(blockedPhones.note, `%${term}%`),
+                persianLike(blockedPhones.note, term),
               )
             : undefined,
         ),

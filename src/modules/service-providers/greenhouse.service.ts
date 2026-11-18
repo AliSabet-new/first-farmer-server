@@ -6,6 +6,11 @@ import {
   serviceProfiles,
 } from "@/config";
 import { parseStringArray, toDecimalString } from "@/common";
+import {
+  persianFoldedLikePattern,
+  persianLike,
+  sqlFoldPersianColumn,
+} from "@/common/utils/persian-search.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { toStoredPublicPath } from "@modules/business/business-child-media.utils";
 import { locationServiceInstance } from "@modules/location";
@@ -574,8 +579,8 @@ export class GreenhouseLedgerService {
           eq(serviceProfiles.status, "ACTIVE"),
           isNull(serviceProfiles.deletedAt),
           sql`(
-            ${greenhouseInventoryItems.crop} LIKE ${`%${needle}%`}
-            OR IFNULL(${greenhouseInventoryItems.variety}, '') LIKE ${`%${needle}%`}
+            ${persianLike(greenhouseInventoryItems.crop, needle)}
+            OR ${persianLike(sql`IFNULL(${greenhouseInventoryItems.variety}, '')`, needle)}
           )`,
           sql`(${greenhouseInventoryItems.quantity} - ${greenhouseInventoryItems.reservedQuantity}) > 0`,
         ),
@@ -618,7 +623,7 @@ export class GreenhouseLedgerService {
           isNull(serviceProfiles.deletedAt),
           sql`CAST(${serviceProfiles.categories} AS CHAR) LIKE ${"%GREENHOUSE%"}`,
           sql`(
-            ${serviceProfiles.name} LIKE ${`%${needle}%`}
+            ${persianLike(serviceProfiles.name, needle)}
             OR EXISTS (
               SELECT 1 FROM greenhouse_inventory_items gi
               WHERE gi.service_profile_id = ${serviceProfiles.id}
@@ -626,7 +631,8 @@ export class GreenhouseLedgerService {
                 AND gi.visibility = 'PUBLIC'
                 AND gi.listing_status = 'ACTIVE'
                 AND (gi.quantity - gi.reserved_quantity) > 0
-                AND (gi.crop LIKE ${`%${needle}%`} OR IFNULL(gi.variety, '') LIKE ${`%${needle}%`})
+                AND (${sqlFoldPersianColumn(sql`gi.crop`)} LIKE ${persianFoldedLikePattern(needle)}
+                  OR ${sqlFoldPersianColumn(sql`IFNULL(gi.variety, '')`)} LIKE ${persianFoldedLikePattern(needle)})
             )
             OR EXISTS (
               SELECT 1 FROM greenhouse_capacity_pools gp
@@ -635,7 +641,7 @@ export class GreenhouseLedgerService {
                 AND gp.visibility = 'PUBLIC'
                 AND gp.status = 'OPEN'
                 AND (gp.total_amount - gp.reserved_amount) > 0
-                AND IFNULL(gp.crop, '') LIKE ${`%${needle}%`}
+                AND ${sqlFoldPersianColumn(sql`IFNULL(gp.crop, '')`)} LIKE ${persianFoldedLikePattern(needle)}
             )
           )`,
         ),
