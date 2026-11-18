@@ -32,7 +32,11 @@ import { resolveOrCreateListingOwner } from "@modules/admin/listings/admin-listi
 import { assertPhoneNotBlocked } from "@modules/blocked-phone/blocked-phone.service";
 import { buildAdminListingOwnerSearch } from "@modules/admin/listings/admin-listing-search.utils";
 import { adminListingQueueOrder } from "@modules/admin/listings/admin-listing-order.utils";
-import { adminActivePromotionOrder, enrichListingPromotion } from "@modules/listing-promotion";
+import {
+  adminActivePromotionOrder,
+  enrichListingPromotion,
+  expiredTimedPromotionClearPatch,
+} from "@modules/listing-promotion";
 import {
   notifyAdminListingChanged,
   notifyAdminListingCreated,
@@ -243,6 +247,8 @@ export class AdminClassifiedListingService {
         firstMessage: classifiedListings.firstMessage,
         userId: classifiedListings.userId,
         title: classifiedListings.title,
+        promotionTier: classifiedListings.promotionTier,
+        promotionUntil: classifiedListings.promotionUntil,
       })
       .from(classifiedListings)
       .where(eq(classifiedListings.id, id))
@@ -295,6 +301,15 @@ export class AdminClassifiedListingService {
       publishedAt: publishedAtPatch,
       expiresAt: data.expiresAt,
     });
+
+    // Bring-to-top (publishedAt bump) must not revive an expired upgrade — detach it.
+    if (publishedAtPatch != null) {
+      const expiredPromoClear = expiredTimedPromotionClearPatch(
+        before?.promotionTier,
+        before?.promotionUntil,
+      );
+      if (expiredPromoClear) Object.assign(payload, expiredPromoClear);
+    }
 
     if (Object.keys(payload).length > 0) {
       await this.db.instance.update(classifiedListings).set(payload).where(eq(classifiedListings.id, id));

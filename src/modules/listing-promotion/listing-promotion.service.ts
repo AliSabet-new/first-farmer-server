@@ -18,6 +18,7 @@ import type { PromotionPaymentMetadata } from "@modules/payment/payment.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import {
   addDays,
+  isPromotionUntilActive,
   PROMOTION_PIN_DAYS,
   PROMOTION_TIER,
   PROMOTION_TYPE_TO_TIER,
@@ -506,7 +507,13 @@ export class ListingPromotionService {
       updatedAt: now,
     };
 
-    if (currentTier < nextTier) {
+    const pinExpired = !isPromotionUntilActive(listing.promotionUntil, now);
+    const renewExpiredSameTier =
+      pinExpired &&
+      ((body.type === "UPGRADE" && currentTier === PROMOTION_TIER.UPGRADE) ||
+        (body.type === "QUICK_SALE" && currentTier === PROMOTION_TIER.QUICK_SALE));
+
+    if (currentTier < nextTier || renewExpiredSameTier) {
       update.promotionTier = nextTier;
 
       if (nextTier === PROMOTION_TIER.UPGRADE) {

@@ -93,14 +93,43 @@ export function shouldShowUpgradeBadge(row: PromotionListingRow, now = new Date(
   return true;
 }
 
+/**
+ * UPGRADE badge/text is active only while promotionUntil is in the future.
+ * Do NOT fall back to a fresh publishedAt — bumping “bring to top” must not
+ * re-attach an expired upgrade.
+ */
 export function shouldShowUpgradedLabel(row: PromotionListingRow, now = new Date()): boolean {
   const tier = row.promotionTier ?? PROMOTION_TIER.NONE;
-  if (tier !== PROMOTION_TIER.UPGRADE && tier !== PROMOTION_TIER.QUICK_SALE) return false;
-  if (isPromotionUntilActive(row.promotionUntil, now)) {
-    return tier === PROMOTION_TIER.UPGRADE;
+  if (tier !== PROMOTION_TIER.UPGRADE) return false;
+  return isPromotionUntilActive(row.promotionUntil, now);
+}
+
+/** Fields to detach a timed promotion whose window has ended (does not touch publishedAt/discount). */
+export function expiredTimedPromotionClearPatch(
+  tier: number | null | undefined,
+  until: Date | null | undefined,
+  now = new Date(),
+): {
+  promotionTier: typeof PROMOTION_TIER.NONE;
+  promotionUntil: null;
+  promotionDiscountPercent: null;
+  promotionStyleBadge: null;
+} | null {
+  const current = tier ?? PROMOTION_TIER.NONE;
+  if (
+    current !== PROMOTION_TIER.UPGRADE &&
+    current !== PROMOTION_TIER.QUICK_SALE &&
+    current !== PROMOTION_TIER.SPECIAL_SALE
+  ) {
+    return null;
   }
-  if (!row.publishedAt) return tier === PROMOTION_TIER.UPGRADE;
-  return now.getTime() - row.publishedAt.getTime() <= MS_DAY;
+  if (isPromotionUntilActive(until, now)) return null;
+  return {
+    promotionTier: PROMOTION_TIER.NONE,
+    promotionUntil: null,
+    promotionDiscountPercent: null,
+    promotionStyleBadge: null,
+  };
 }
 
 export type EnrichedListingPromotion<T extends PromotionListingRow = PromotionListingRow> = T & {
@@ -133,7 +162,8 @@ export function enrichListingPromotion<T extends PromotionListingRow>(
         ? PROMOTION_TIER_LABELS[PROMOTION_TIER.UPGRADE]
         : null,
     promotionIsSpecialSale: isActiveSpecialSale(row, now),
-    promotionIsQuickSale: tier === PROMOTION_TIER.QUICK_SALE,
+    promotionIsQuickSale:
+      tier === PROMOTION_TIER.QUICK_SALE && isPromotionUntilActive(row.promotionUntil, now),
     promotionStyleBadge:
       isActiveSpecialSale(row, now) && row.promotionStyleBadge ? row.promotionStyleBadge : null,
   };
