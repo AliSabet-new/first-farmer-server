@@ -62,13 +62,19 @@ export class ServiceDirectoryService {
             OR EXISTS (
               SELECT 1 FROM greenhouse_inventory_items gi
               WHERE gi.service_profile_id = ${serviceProfiles.id}
-                AND gi.deleted_at IS NULL AND gi.visibility = 'PUBLIC'
+                AND gi.deleted_at IS NULL
+                AND gi.visibility = 'PUBLIC'
+                AND gi.listing_status = 'ACTIVE'
+                AND (gi.quantity - gi.reserved_quantity) > 0
                 AND (gi.crop LIKE ${`%${needle}%`} OR IFNULL(gi.variety, '') LIKE ${`%${needle}%`})
             )
             OR EXISTS (
               SELECT 1 FROM greenhouse_capacity_pools gp
               WHERE gp.service_profile_id = ${serviceProfiles.id}
-                AND gp.deleted_at IS NULL AND gp.visibility = 'PUBLIC'
+                AND gp.deleted_at IS NULL
+                AND gp.visibility = 'PUBLIC'
+                AND gp.status = 'OPEN'
+                AND (gp.total_amount - gp.reserved_amount) > 0
                 AND IFNULL(gp.crop, '') LIKE ${`%${needle}%`}
             )
           )`
@@ -216,7 +222,10 @@ export class ServiceDirectoryService {
     );
     const greenhouseSummaries =
       category === "GREENHOUSE"
-        ? await greenhouseLedgerServiceInstance.summariesForProfiles(rows.map((row) => row.id))
+        ? await greenhouseLedgerServiceInstance.summariesForProfiles(
+            rows.map((row) => row.id),
+            { search: needle },
+          )
         : null;
 
     return {
@@ -224,6 +233,7 @@ export class ServiceDirectoryService {
         const location = row.cityId != null ? labels.get(row.cityId) : undefined;
         const logoPath = toStoredPublicPath(row.logoPath);
         const categories = parseStringArray(row.categories) as ServiceCategory[];
+        const greenhouseCard = greenhouseSummaries?.get(row.id) ?? null;
         return {
           id: row.id,
           slug: row.slug,
@@ -244,7 +254,8 @@ export class ServiceDirectoryService {
           provinceName: location?.provinceName ?? null,
           locationLabel: location?.label ?? null,
           kind: "SERVICE" as const,
-          greenhouseCard: greenhouseSummaries?.get(row.id) ?? null,
+          greenhouseCard,
+          matchedListingTitles: greenhouseCard?.matchedTitles ?? [],
         };
       }),
       pagination: buildPagePagination(page, limit, total),

@@ -64,6 +64,15 @@ export const PublicServiceProviderQuerySchema = PaginationQuerySchema.extend({
 });
 export type PublicServiceProviderQuerySchemaType = z.infer<typeof PublicServiceProviderQuerySchema>;
 
+export const PublicServiceSuggestQuerySchema = z.object({
+  q: z.string().trim().min(1).max(100),
+  category: z.enum(SERVICE_CATEGORIES).optional(),
+  limit: z.coerce.number().int().min(1).max(8).optional(),
+});
+export type PublicServiceSuggestQuerySchemaType = z.infer<
+  typeof PublicServiceSuggestQuerySchema
+>;
+
 /* ─── Offerings ──────────────────────────────────────────────────────────── */
 
 export const CreateServiceOfferingSchema = z.object({

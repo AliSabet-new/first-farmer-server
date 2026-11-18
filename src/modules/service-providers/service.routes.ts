@@ -21,6 +21,7 @@ import {
   PatchServiceRequestStatusSchema,
   PublicServiceOfferingQuerySchema,
   PublicServiceProviderQuerySchema,
+  PublicServiceSuggestQuerySchema,
   PublicAvailabilityQuerySchema,
   QuoteIdParamSchema,
   ServiceCategoryParamSchema,
@@ -56,6 +57,11 @@ directoryRouter.get(
   c.listPublicAvailability,
 );
 directoryRouter.get("/", validate({ query: PublicServiceProviderQuerySchema }), c.listProviders);
+directoryRouter.get(
+  "/search-suggest",
+  validate({ query: PublicServiceSuggestQuerySchema }),
+  c.suggestProviders,
+);
 directoryRouter.get(
   "/:slug/reviews",
   validate({ params: ServiceProfileReviewParamsSchema }),

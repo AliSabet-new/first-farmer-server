@@ -35,6 +35,7 @@ import type {
   PatchServiceProfileSchemaType,
   PatchMyBusinessSchemaType,
   PublicSupplierQuerySchemaType,
+  PublicSupplierSuggestQuerySchemaType,
   SubmitBusinessApplicationSchemaType,
   UpdateBusinessApplicationSchemaType,
 } from "@modules/business/business.dto";
@@ -160,13 +161,43 @@ export class BusinessController {
     res.json(ApiResponse.success(data, "وثیقه قفل شد"));
   });
 
+  suggestSuppliers = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as PublicSupplierSuggestQuerySchemaType;
+    const data = await supplierListingServiceInstance.suggestForFeed("PRODUCT", query.q, {
+      listings: query.limit ?? 4,
+      suppliers: 3,
+    });
+    res.json(ApiResponse.success(data, "پیشنهاد جستجوی تأمین‌کنندگان محصول"));
+  });
+
+  suggestInputs = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as PublicSupplierSuggestQuerySchemaType;
+    const data = await supplierListingServiceInstance.suggestForFeed("INPUTS", query.q, {
+      listings: query.limit ?? 4,
+      suppliers: 3,
+    });
+    res.json(ApiResponse.success(data, "پیشنهاد جستجوی تأمین‌کنندگان نهاده"));
+  });
+
+  suggestEquipment = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as PublicSupplierSuggestQuerySchemaType;
+    const data = await supplierListingServiceInstance.suggestForFeed("EQUIPMENT", query.q, {
+      listings: query.limit ?? 4,
+      suppliers: 3,
+    });
+    res.json(ApiResponse.success(data, "پیشنهاد جستجوی تأمین‌کنندگان تجهیزات"));
+  });
+
   listSuppliers = catchAsync(async (req, res) => {
     const query = req.validatedQuery as PublicSupplierQuerySchemaType;
     const data = await this.service.listPublic("PRODUCT", query);
-    const { previews, counts } = await supplierListingServiceInstance.listPublicPreviews(
-      "PRODUCT",
-      data.data.map((row) => row.id),
-    );
+    const { previews, counts, matchedTitles } =
+      await supplierListingServiceInstance.listPublicPreviews(
+        "PRODUCT",
+        data.data.map((row) => row.id),
+        3,
+        { search: query.search },
+      );
     res.json(
       ApiResponse.success(
         {
@@ -175,6 +206,7 @@ export class BusinessController {
             ...row,
             products: previews.get(row.id) ?? [],
             productsCount: counts.get(row.id) ?? 0,
+            matchedListingTitles: matchedTitles.get(row.id) ?? [],
           })),
         },
         "فهرست تامین‌کنندگان محصول",
@@ -185,10 +217,13 @@ export class BusinessController {
   listInputs = catchAsync(async (req, res) => {
     const query = req.validatedQuery as PublicSupplierQuerySchemaType;
     const data = await this.service.listPublic("INPUTS", query);
-    const { previews, counts } = await supplierListingServiceInstance.listPublicPreviews(
-      "INPUTS",
-      data.data.map((row) => row.id),
-    );
+    const { previews, counts, matchedTitles } =
+      await supplierListingServiceInstance.listPublicPreviews(
+        "INPUTS",
+        data.data.map((row) => row.id),
+        3,
+        { search: query.search },
+      );
     res.json(
       ApiResponse.success(
         {
@@ -197,6 +232,7 @@ export class BusinessController {
             ...row,
             products: previews.get(row.id) ?? [],
             productsCount: counts.get(row.id) ?? 0,
+            matchedListingTitles: matchedTitles.get(row.id) ?? [],
           })),
         },
         "فهرست تامین‌کنندگان نهاده",
@@ -216,10 +252,13 @@ export class BusinessController {
   listEquipment = catchAsync(async (req, res) => {
     const query = req.validatedQuery as PublicSupplierQuerySchemaType;
     const data = await this.service.listPublic("EQUIPMENT", query);
-    const { previews, counts } = await supplierListingServiceInstance.listPublicPreviews(
-      "EQUIPMENT",
-      data.data.map((row) => row.id),
-    );
+    const { previews, counts, matchedTitles } =
+      await supplierListingServiceInstance.listPublicPreviews(
+        "EQUIPMENT",
+        data.data.map((row) => row.id),
+        3,
+        { search: query.search },
+      );
     res.json(
       ApiResponse.success(
         {
@@ -228,6 +267,7 @@ export class BusinessController {
             ...row,
             products: previews.get(row.id) ?? [],
             productsCount: counts.get(row.id) ?? 0,
+            matchedListingTitles: matchedTitles.get(row.id) ?? [],
           })),
         },
         "فهرست تأمین‌کنندگان تجهیزات",

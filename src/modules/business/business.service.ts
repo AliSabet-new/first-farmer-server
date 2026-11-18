@@ -598,6 +598,22 @@ export class BusinessService {
 
     const roleWhere = roleCandidates ? supplierRoleMembershipWhere(child.roles, roleCandidates) : undefined;
 
+    const listingTitleExists = needle
+      ? sql`EXISTS (
+          SELECT 1 FROM ${sql.raw(listingsTable)} AS listing
+          WHERE listing.business_id = ${businessProfiles.id}
+            AND listing.status = 'ACTIVE'
+            AND listing.approval_status = 'APPROVED'
+            AND listing.deleted_at IS NULL
+            AND (listing.published_at IS NULL OR listing.published_at <= CURRENT_TIMESTAMP(3))
+            AND listing.title LIKE ${`%${needle}%`}
+        )`
+      : undefined;
+
+    const searchWhere = needle
+      ? or(like(child.name, `%${needle}%`), listingTitleExists!)
+      : undefined;
+
     // Public catalog only after admin approval raised trust (registration alone stays PENDING).
     const where = and(
       eq(businessProfiles.status, "ACTIVE"),
@@ -609,7 +625,7 @@ export class BusinessService {
       verifiedOnly ? gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED) : undefined,
       roleWhere,
       hasProductsOnly ? hasProductsExists : undefined,
-      needle ? like(child.name, `%${needle}%`) : undefined,
+      searchWhere,
     );
 
     // Hard lanes:
@@ -623,16 +639,30 @@ export class BusinessService {
       ELSE 0
     END`);
     const trustLane = desc(businessProfiles.trustLevel);
-    const orderBy =
+    const searchRelevance = needle
+      ? desc(sql<number>`CASE
+          WHEN ${child.name} LIKE ${`${needle}%`} THEN 3
+          WHEN ${child.name} LIKE ${`%${needle}%`} THEN 2
+          WHEN ${listingTitleExists} THEN 1
+          ELSE 0
+        END`)
+      : undefined;
+    const sortOrder =
       sort === "rating"
-        ? [catalogLane, trustLane, desc(businessProfiles.trustScore), desc(businessProfiles.id)]
+        ? [desc(businessProfiles.trustScore), desc(businessProfiles.id)]
         : sort === "products"
-          ? [catalogLane, trustLane, desc(listingCountExpr), desc(businessProfiles.id)]
+          ? [desc(listingCountExpr), desc(businessProfiles.id)]
           : sort === "experience"
-            ? [catalogLane, trustLane, desc(child.yearsOfExperience), desc(businessProfiles.id)]
+            ? [desc(child.yearsOfExperience), desc(businessProfiles.id)]
             : sort === "newest"
-              ? [catalogLane, trustLane, desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
-              : [catalogLane, trustLane, desc(supplierDiscoveryScore(goodsKind)), desc(businessProfiles.id)];
+              ? [desc(businessProfiles.publishedAt), desc(businessProfiles.id)]
+              : [desc(supplierDiscoveryScore(goodsKind)), desc(businessProfiles.id)];
+    const orderBy = [
+      catalogLane,
+      trustLane,
+      ...(searchRelevance ? [searchRelevance] : []),
+      ...sortOrder,
+    ];
 
     const base = this.db.instance
       .select({

@@ -13,6 +13,7 @@ import {
   PatchServiceProfileSchema,
   PatchMyBusinessSchema,
   PublicSupplierQuerySchema,
+  PublicSupplierSuggestQuerySchema,
   SubmitBusinessApplicationSchema,
   UpdateBusinessApplicationSchema,
 } from "@modules/business/business.dto";
@@ -126,14 +127,29 @@ meRouter.post(
 );
 
 const supplierRouter = Router();
+supplierRouter.get(
+  "/search-suggest",
+  validate({ query: PublicSupplierSuggestQuerySchema }),
+  businessControllerInstance.suggestSuppliers,
+);
 supplierRouter.get("/", validate({ query: PublicSupplierQuerySchema }), businessControllerInstance.listSuppliers);
 supplierRouter.get("/:slug", validate({ params: BusinessSlugParamSchema }), businessControllerInstance.getSupplier);
 
 const inputsPublicRouter = Router();
+inputsPublicRouter.get(
+  "/search-suggest",
+  validate({ query: PublicSupplierSuggestQuerySchema }),
+  businessControllerInstance.suggestInputs,
+);
 inputsPublicRouter.get("/", validate({ query: PublicSupplierQuerySchema }), businessControllerInstance.listInputs);
 inputsPublicRouter.get("/:slug", validate({ params: BusinessSlugParamSchema }), businessControllerInstance.getInputsBusiness);
 
 const equipmentPublicRouter = Router();
+equipmentPublicRouter.get(
+  "/search-suggest",
+  validate({ query: PublicSupplierSuggestQuerySchema }),
+  businessControllerInstance.suggestEquipment,
+);
 equipmentPublicRouter.get("/", validate({ query: PublicSupplierQuerySchema }), businessControllerInstance.listEquipment);
 equipmentPublicRouter.get("/:slug", validate({ params: BusinessSlugParamSchema }), businessControllerInstance.getEquipmentBusiness);
 

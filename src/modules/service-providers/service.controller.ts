@@ -25,6 +25,7 @@ import type {
   PatchServiceRequestStatusSchemaType,
   PublicServiceOfferingQuerySchemaType,
   PublicServiceProviderQuerySchemaType,
+  PublicServiceSuggestQuerySchemaType,
   PublicAvailabilityQuerySchemaType,
   RescheduleWindowSchemaType,
   ServiceMarkersQuerySchemaType,
@@ -60,6 +61,24 @@ export class ServiceProvidersController {
     const query = req.validatedQuery as PublicServiceProviderQuerySchemaType;
     const data = await serviceDirectoryServiceInstance.listProviders(query);
     res.json(ApiResponse.success(data));
+  });
+
+  suggestProviders = catchAsync(async (req, res) => {
+    const query = req.validatedQuery as PublicServiceSuggestQuerySchemaType;
+    if (query.category && query.category !== "GREENHOUSE") {
+      res.json(
+        ApiResponse.success(
+          { offerings: [], providers: [] },
+          "پیشنهاد جستجوی خدمات‌دهندگان",
+        ),
+      );
+      return;
+    }
+    const data = await greenhouseLedgerServiceInstance.suggestForDirectory(query.q, {
+      offerings: query.limit ?? 4,
+      providers: 3,
+    });
+    res.json(ApiResponse.success(data, "پیشنهاد جستجوی گلخانه"));
   });
 
   getProvider = catchAsync(async (req, res) => {

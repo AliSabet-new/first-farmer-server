@@ -1,7 +1,8 @@
-import { and, asc, count, desc, eq, gte, inArray, isNull, like } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, like, or, sql } from "drizzle-orm";
 
 import {
   businessProfiles,
+  cities,
   equipmentSupplierListingMedia,
   equipmentSupplierListings,
   inputsSupplierListingMedia,
@@ -28,7 +29,12 @@ import { TRUST_LEVEL } from "@modules/business/supplier-trust.constants";
 import { locationServiceInstance } from "@modules/location";
 import { publishableFeedWhere } from "@modules/listing/listing-feed.utils";
 import { pickEquipmentListingSpecs, pickInputsListingSpecs } from "@modules/supply/listing-specs";
-import { supplierListingStack, supplyStack } from "@modules/supply/supply-kind.utils";
+import {
+  childBusinessProfileTable,
+  supplierListingStack,
+  supplierListingsTableName,
+  supplyStack,
+} from "@modules/supply/supply-kind.utils";
 import type {
   CreateEquipmentListingSchemaType,
   CreateInputsListingSchemaType,
@@ -157,12 +163,19 @@ export class SupplierListingService {
     return this.packListCards(kind, visible.rows, visible.buyLinkIds);
   }
 
-  async listPublicPreviews(kind: BusinessKind, businessIds: number[], perBusiness = 3) {
+  async listPublicPreviews(
+    kind: BusinessKind,
+    businessIds: number[],
+    perBusiness = 3,
+    options?: { search?: string },
+  ) {
     const empty = {
       previews: new Map<number, Awaited<ReturnType<SupplierListingService["packListCards"]>>>(),
       counts: new Map<number, number>(),
+      matchedTitles: new Map<number, string[]>(),
     };
     if (businessIds.length === 0) return empty;
+    const needle = options?.search?.trim().toLowerCase() ?? "";
     const { listings } = stack(kind);
     const rows = await this.db.instance
       .select(this.listingCardColumns(kind, listings))
@@ -179,12 +192,162 @@ export class SupplierListingService {
     }
     const previews = new Map<number, typeof packed>();
     const counts = new Map<number, number>();
+    const matchedTitles = new Map<number, string[]>();
     for (const id of businessIds) {
       const all = grouped.get(id) ?? [];
+      const matched = needle
+        ? all.filter((item) => item.title.toLowerCase().includes(needle))
+        : [];
+      const rest = needle
+        ? all.filter((item) => !item.title.toLowerCase().includes(needle))
+        : all;
+      const ordered = needle ? [...matched, ...rest] : all;
       counts.set(id, all.length);
-      previews.set(id, all.slice(0, perBusiness));
+      previews.set(id, ordered.slice(0, perBusiness));
+      if (matched.length > 0) {
+        matchedTitles.set(
+          id,
+          [...new Set(matched.map((item) => item.title))].slice(0, 2),
+        );
+      }
     }
-    return { previews, counts };
+    return { previews, counts, matchedTitles };
+  }
+
+  async suggestForFeed(
+    kind: BusinessKind,
+    search: string,
+    limits: { listings?: number; suppliers?: number } = {},
+  ) {
+    const needle = search.trim();
+    const listingLimit = Math.min(Math.max(limits.listings ?? 4, 1), 8);
+    const supplierLimit = Math.min(Math.max(limits.suppliers ?? 3, 1), 6);
+    if (needle.length < 2) {
+      return { listings: [] as const, suppliers: [] as const };
+    }
+
+    const { listings } = stack(kind);
+    const child = childBusinessProfileTable(kind);
+    const listingsTable = supplierListingsTableName(kind);
+
+    const listingRows = await this.db.instance
+      .select({
+        id: listings.id,
+        title: listings.title,
+        basePrice: listings.basePrice,
+        businessId: listings.businessId,
+        businessSlug: businessProfiles.slug,
+        businessName: child.name,
+        logoPath: child.logoPath,
+      })
+      .from(listings)
+      .innerJoin(businessProfiles, eq(listings.businessId, businessProfiles.id))
+      .innerJoin(child, eq(child.businessId, businessProfiles.id))
+      .where(
+        and(
+          publishableFeedWhere(listings),
+          like(listings.title, `%${needle}%`),
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          eq(child.status, "ACTIVE"),
+          gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
+        ),
+      )
+      .orderBy(desc(listings.publishedAt), desc(listings.id))
+      .limit(listingLimit);
+
+    const visibleListings = await this.publicListingRows(kind, listingRows);
+    const coverByListingId = await this.loadCoverPaths(
+      kind,
+      visibleListings.rows.map((row) => row.id),
+    );
+
+    const listingSuggest = visibleListings.rows.map((row) => {
+      const price =
+        row.basePrice == null
+          ? "توافقی"
+          : `${Math.round(Number(row.basePrice)).toLocaleString("fa-IR")} تومان`;
+      return {
+        id: row.id,
+        title: row.title.trim(),
+        priceLabel: price,
+        imageUrl: toPublicUrl(coverByListingId.get(row.id) ?? null),
+        business: {
+          id: row.businessId,
+          slug: row.businessSlug,
+          name: row.businessName?.trim() || "تأمین‌کننده",
+        },
+      };
+    });
+
+    const listingTitleExists = sql`EXISTS (
+      SELECT 1 FROM ${sql.raw(listingsTable)} AS listing
+      WHERE listing.business_id = ${businessProfiles.id}
+        AND listing.status = 'ACTIVE'
+        AND listing.approval_status = 'APPROVED'
+        AND listing.deleted_at IS NULL
+        AND (listing.published_at IS NULL OR listing.published_at <= CURRENT_TIMESTAMP(3))
+        AND listing.title LIKE ${`%${needle}%`}
+    )`;
+    const listingCountExpr = sql<number>`(
+      SELECT COUNT(*) FROM ${sql.raw(listingsTable)} AS listing
+      WHERE listing.business_id = ${businessProfiles.id}
+        AND listing.status = 'ACTIVE'
+        AND listing.approval_status = 'APPROVED'
+        AND listing.deleted_at IS NULL
+        AND (listing.published_at IS NULL OR listing.published_at <= CURRENT_TIMESTAMP(3))
+    )`;
+
+    const supplierRows = await this.db.instance
+      .select({
+        id: businessProfiles.id,
+        slug: businessProfiles.slug,
+        name: child.name,
+        logoPath: child.logoPath,
+        cityId: child.cityId,
+        productsCount: listingCountExpr,
+      })
+      .from(businessProfiles)
+      .innerJoin(child, eq(child.businessId, businessProfiles.id))
+      .leftJoin(cities, eq(child.cityId, cities.id))
+      .where(
+        and(
+          eq(businessProfiles.status, "ACTIVE"),
+          isNull(businessProfiles.deletedAt),
+          eq(child.status, "ACTIVE"),
+          gte(businessProfiles.trustLevel, TRUST_LEVEL.VERIFIED),
+          or(like(child.name, `%${needle}%`), listingTitleExists),
+        ),
+      )
+      .orderBy(
+        desc(sql<number>`CASE
+          WHEN ${child.name} LIKE ${`${needle}%`} THEN 3
+          WHEN ${child.name} LIKE ${`%${needle}%`} THEN 2
+          ELSE 1
+        END`),
+        desc(businessProfiles.trustLevel),
+        desc(businessProfiles.id),
+      )
+      .limit(supplierLimit);
+
+    const labels = await locationServiceInstance.getLabelsByCityIds(
+      this.db.instance,
+      supplierRows.map((row) => row.cityId).filter((id): id is number => id != null),
+    );
+
+    const supplierSuggest = supplierRows.map((row) => {
+      const location = row.cityId != null ? labels.get(row.cityId) : undefined;
+      return {
+        id: row.id,
+        slug: row.slug,
+        name: row.name?.trim() || "تأمین‌کننده",
+        logoUrl: toPublicUrl(row.logoPath),
+        cityName: location?.cityName ?? null,
+        productsCount: Number(row.productsCount) || 0,
+      };
+    });
+
+    return { listings: listingSuggest, suppliers: supplierSuggest };
   }
 
   async getPublic(kind: BusinessKind, id: number, slug?: string) {

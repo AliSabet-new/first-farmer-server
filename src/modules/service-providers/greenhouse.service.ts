@@ -1,8 +1,14 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
-import { greenhouseCapacityPools, greenhouseInventoryItems } from "@/config";
+import {
+  greenhouseCapacityPools,
+  greenhouseInventoryItems,
+  serviceProfiles,
+} from "@/config";
 import { parseStringArray, toDecimalString } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
+import { toStoredPublicPath } from "@modules/business/business-child-media.utils";
+import { locationServiceInstance } from "@modules/location";
 import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
 import {
   GreenhouseCapacityWriteSchema,
@@ -11,6 +17,7 @@ import {
   rangesOverlap,
   readGreenhouseSpecialty,
 } from "@modules/service-providers/greenhouse.rules";
+import { toPublicMediaUrl } from "@modules/service-providers/service.utils";
 
 type InventoryRow = typeof greenhouseInventoryItems.$inferSelect;
 type PoolRow = typeof greenhouseCapacityPools.$inferSelect;
@@ -379,7 +386,10 @@ export class GreenhouseLedgerService {
     };
   }
 
-  async summariesForProfiles(profileIds: number[]) {
+  async summariesForProfiles(
+    profileIds: number[],
+    options?: { search?: string },
+  ) {
     const map = new Map<
       number,
       {
@@ -387,6 +397,7 @@ export class GreenhouseLedgerService {
         capacityLine: string | null;
         spaceLine: string | null;
         offeringCount: number;
+        matchedTitles: string[];
         offerings: Array<{
           id: number;
           source: "inventory" | "pool";
@@ -401,6 +412,7 @@ export class GreenhouseLedgerService {
       }
     >();
     if (profileIds.length === 0) return map;
+    const needle = options?.search?.trim().toLowerCase() ?? "";
     const [inventory, pools] = await Promise.all([
       this.db.instance
         .select()
@@ -431,6 +443,7 @@ export class GreenhouseLedgerService {
         capacityLine: null,
         spaceLine: null,
         offeringCount: 0,
+        matchedTitles: [],
         offerings: [],
       });
     }
@@ -485,7 +498,149 @@ export class GreenhouseLedgerService {
         });
       }
     }
+
+    if (needle) {
+      for (const card of map.values()) {
+        const offeringTitle = (item: (typeof card.offerings)[number]) =>
+          [item.crop, item.variety].filter(Boolean).join(" ") ||
+          (item.kind === "SPACE" ? "اجاره فضای گلخانه" : "نشا");
+        const matched = card.offerings.filter((item) =>
+          offeringTitle(item).toLowerCase().includes(needle),
+        );
+        const rest = card.offerings.filter(
+          (item) => !offeringTitle(item).toLowerCase().includes(needle),
+        );
+        card.offerings = [...matched, ...rest];
+        card.matchedTitles = [
+          ...new Set(matched.map((item) => offeringTitle(item))),
+        ].slice(0, 2);
+      }
+    }
+
     return map;
+  }
+
+  async suggestForDirectory(search: string, limits: { offerings?: number; providers?: number } = {}) {
+    const needle = search.trim();
+    const offeringLimit = Math.min(Math.max(limits.offerings ?? 4, 1), 8);
+    const providerLimit = Math.min(Math.max(limits.providers ?? 3, 1), 6);
+    if (needle.length < 2) {
+      return { offerings: [] as const, providers: [] as const };
+    }
+
+    const inventoryRows = await this.db.instance
+      .select({
+        id: greenhouseInventoryItems.id,
+        crop: greenhouseInventoryItems.crop,
+        variety: greenhouseInventoryItems.variety,
+        unit: greenhouseInventoryItems.unit,
+        quantity: greenhouseInventoryItems.quantity,
+        reservedQuantity: greenhouseInventoryItems.reservedQuantity,
+        priceAmount: greenhouseInventoryItems.priceAmount,
+        serviceProfileId: greenhouseInventoryItems.serviceProfileId,
+        name: serviceProfiles.name,
+        slug: serviceProfiles.slug,
+      })
+      .from(greenhouseInventoryItems)
+      .innerJoin(
+        serviceProfiles,
+        eq(serviceProfiles.id, greenhouseInventoryItems.serviceProfileId),
+      )
+      .where(
+        and(
+          eq(greenhouseInventoryItems.visibility, "PUBLIC"),
+          eq(greenhouseInventoryItems.listingStatus, "ACTIVE"),
+          isNull(greenhouseInventoryItems.deletedAt),
+          eq(serviceProfiles.status, "ACTIVE"),
+          isNull(serviceProfiles.deletedAt),
+          sql`(
+            ${greenhouseInventoryItems.crop} LIKE ${`%${needle}%`}
+            OR IFNULL(${greenhouseInventoryItems.variety}, '') LIKE ${`%${needle}%`}
+          )`,
+          sql`(${greenhouseInventoryItems.quantity} - ${greenhouseInventoryItems.reservedQuantity}) > 0`,
+        ),
+      )
+      .orderBy(desc(greenhouseInventoryItems.id))
+      .limit(offeringLimit);
+
+    const offerings = inventoryRows.map((row) => {
+      const available = num(row.quantity) - num(row.reservedQuantity);
+      const title = [row.crop, row.variety].filter(Boolean).join(" ") || "نشا";
+      const priceLabel =
+        row.priceAmount != null
+          ? `${Math.round(num(row.priceAmount)).toLocaleString("fa-IR")} تومان`
+          : "توافقی";
+      return {
+        id: row.id,
+        title,
+        priceLabel,
+        metaLabel: `${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)}`,
+        provider: {
+          id: row.serviceProfileId,
+          slug: row.slug,
+          name: row.name?.trim() || "گلخانه",
+        },
+      };
+    });
+
+    const providers = await this.db.instance
+      .select({
+        id: serviceProfiles.id,
+        slug: serviceProfiles.slug,
+        name: serviceProfiles.name,
+        logoPath: serviceProfiles.logoPath,
+        cityId: serviceProfiles.cityId,
+      })
+      .from(serviceProfiles)
+      .where(
+        and(
+          eq(serviceProfiles.status, "ACTIVE"),
+          isNull(serviceProfiles.deletedAt),
+          sql`CAST(${serviceProfiles.categories} AS CHAR) LIKE ${"%GREENHOUSE%"}`,
+          sql`(
+            ${serviceProfiles.name} LIKE ${`%${needle}%`}
+            OR EXISTS (
+              SELECT 1 FROM greenhouse_inventory_items gi
+              WHERE gi.service_profile_id = ${serviceProfiles.id}
+                AND gi.deleted_at IS NULL
+                AND gi.visibility = 'PUBLIC'
+                AND gi.listing_status = 'ACTIVE'
+                AND (gi.quantity - gi.reserved_quantity) > 0
+                AND (gi.crop LIKE ${`%${needle}%`} OR IFNULL(gi.variety, '') LIKE ${`%${needle}%`})
+            )
+            OR EXISTS (
+              SELECT 1 FROM greenhouse_capacity_pools gp
+              WHERE gp.service_profile_id = ${serviceProfiles.id}
+                AND gp.deleted_at IS NULL
+                AND gp.visibility = 'PUBLIC'
+                AND gp.status = 'OPEN'
+                AND (gp.total_amount - gp.reserved_amount) > 0
+                AND IFNULL(gp.crop, '') LIKE ${`%${needle}%`}
+            )
+          )`,
+        ),
+      )
+      .orderBy(desc(serviceProfiles.trustLevel), desc(serviceProfiles.id))
+      .limit(providerLimit);
+
+    const labels = await locationServiceInstance.getLabelsByCityIds(
+      this.db.instance,
+      providers.map((row) => row.cityId).filter((id): id is number => id != null),
+    );
+
+    return {
+      offerings,
+      providers: providers.map((row) => {
+        const location = row.cityId != null ? labels.get(row.cityId) : undefined;
+        return {
+          id: row.id,
+          slug: row.slug,
+          name: row.name?.trim() || "گلخانه",
+          logoUrl: toPublicMediaUrl(toStoredPublicPath(row.logoPath)),
+          cityName: location?.cityName ?? null,
+        };
+      }),
+    };
   }
 
   async assertRequest(input: {

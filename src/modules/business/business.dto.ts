@@ -222,6 +222,14 @@ export const PublicSupplierQuerySchema = PaginationQuerySchema.extend({
 });
 export type PublicSupplierQuerySchemaType = z.infer<typeof PublicSupplierQuerySchema>;
 
+export const PublicSupplierSuggestQuerySchema = z.object({
+  q: z.string().trim().min(1).max(100),
+  limit: z.coerce.number().int().min(1).max(8).optional(),
+});
+export type PublicSupplierSuggestQuerySchemaType = z.infer<
+  typeof PublicSupplierSuggestQuerySchema
+>;
+
 export const BusinessSlugParamSchema = z.object({
   slug: z.string().trim().min(1).max(220),
 });
