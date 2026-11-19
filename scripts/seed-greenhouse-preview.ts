@@ -1,6 +1,6 @@
 /**
- * Three verified greenhouse providers for the public list.
- * Safe to run again: it replaces rows whose slug starts with seed-gh-.
+ * Three verified greenhouse providers for the public list (P0 farmer language).
+ * Safe to run again: deletes prior seed-gh-* profiles + their ledger rows first.
  */
 import mysql from "mysql2/promise";
 
@@ -43,14 +43,15 @@ type GreenhouseSeed = {
 const houses: GreenhouseSeed[] = [
   {
     phone: "09190000901",
-    firstName: "گلخانه نشا",
+    firstName: "نشای یزد",
     slug: `${SLUG_PREFIX}yazd-tomato`,
-    name: "گلخانه نشای یزد",
+    name: "گلخانه نشای آماده یزد",
     cityName: "یزد",
     latitude: "31.8974000",
     longitude: "54.3569000",
     address: "یزد، جاده تفت، کیلومتر ۸",
-    description: "تولید نشای گوجه‌فرنگی و فلفل برای گلخانه‌های استان.",
+    description:
+      "نشای آماده تحویل گوجه‌فرنگی و فلفل، به‌همراه سفارش تولید نشا برای تاریخ آینده.",
     specialty: {
       schemaId: "greenhouse_v1",
       facilityTypes: ["PLASTIC", "MULTI_SPAN"],
@@ -67,7 +68,7 @@ const houses: GreenhouseSeed[] = [
     inventory: [
       {
         crop: "گوجه‌فرنگی",
-        variety: "8320",
+        variety: "۸۳۲۰",
         plantKind: "SEEDLING",
         supplyMode: "STOCK",
         stage: "READY_FOR_TRANSPLANT",
@@ -75,7 +76,7 @@ const houses: GreenhouseSeed[] = [
         cellsPerTray: 128,
         quantity: "240",
         priceAmount: "185000",
-        notes: "آماده انتقال از هفته آینده",
+        notes: "آماده تحویل — سینی ۱۲۸ حجره‌ای",
       },
       {
         crop: "فلفل دلمه‌ای",
@@ -87,7 +88,7 @@ const houses: GreenhouseSeed[] = [
         cellsPerTray: null,
         quantity: "2000",
         priceAmount: "6500",
-        notes: "دو هزار نشای آماده انتقال",
+        notes: "آماده تحویل — دو هزار نشا",
       },
       {
         crop: "خیار",
@@ -99,7 +100,7 @@ const houses: GreenhouseSeed[] = [
         cellsPerTray: null,
         quantity: "5000",
         priceAmount: "2800",
-        notes: "بذر را تحویل می‌گیریم و نشا تحویل می‌دهیم",
+        notes: "قابل سفارش — بذر را می‌گیریم و نشا تحویل می‌دهیم",
       },
     ],
     capacity: [
@@ -108,20 +109,20 @@ const houses: GreenhouseSeed[] = [
         crop: "فلفل دلمه‌ای",
         unit: "TRAY",
         totalAmount: "180",
-        notes: "ظرفیت تولید نشا برای سفارش ۳۰ روزه",
+        notes: "سفارش تولید نشا — تحویل حدود ۳۰ روزه",
       },
     ],
   },
   {
     phone: "09190000902",
-    firstName: "گلخانه البرز",
+    firstName: "نشای کرج",
     slug: `${SLUG_PREFIX}karaj-cucumber`,
-    name: "گلخانه نشای کرج",
+    name: "گلخانه نشای خیار کرج",
     cityName: "کرج",
     latitude: "35.8400000",
     longitude: "50.9391000",
     address: "کرج، محمدشهر، بلوار گلخانه",
-    description: "نشای خیار گلخانه‌ای و ظرفیت رزرو تولید.",
+    description: "نشای آماده خیار و امکان سفارش تولید نشا برای تاریخ موردنظر.",
     specialty: {
       schemaId: "greenhouse_v1",
       facilityTypes: ["GLASS"],
@@ -141,12 +142,12 @@ const houses: GreenhouseSeed[] = [
         variety: "ناگین",
         plantKind: "SEEDLING",
         supplyMode: "STOCK",
-        stage: "SEEDLING",
+        stage: "READY_FOR_TRANSPLANT",
         unit: "PLANT",
         cellsPerTray: null,
         quantity: "8000",
         priceAmount: "4500",
-        notes: "تحویل در سینی حمل",
+        notes: "آماده تحویل — تحویل حضوری از گلخانه",
       },
     ],
     capacity: [
@@ -155,20 +156,20 @@ const houses: GreenhouseSeed[] = [
         crop: "خیار",
         unit: "PLANT",
         totalAmount: "15000",
-        notes: "رزرو تولید نشا برای ماه آینده",
+        notes: "سفارش تولید نشا برای ماه آینده",
       },
     ],
   },
   {
     phone: "09190000903",
-    firstName: "فضای گلخانه",
+    firstName: "فضای شیراز",
     slug: `${SLUG_PREFIX}shiraz-space`,
-    name: "فضای گلخانه شیراز",
+    name: "اجاره فضای گلخانه شیراز",
     cityName: "شیراز",
     latitude: "29.5918000",
     longitude: "52.5837000",
     address: "شیراز، شهرک گلخانه‌ای صدرا",
-    description: "اجاره فضای پوشش‌دار برای کشت کوتاه‌مدت.",
+    description: "اجاره فضای گلخانه پوشش‌دار برای کشت کوتاه‌مدت.",
     specialty: {
       schemaId: "greenhouse_v1",
       facilityTypes: ["PLASTIC", "TUNNEL"],
@@ -189,7 +190,7 @@ const houses: GreenhouseSeed[] = [
         crop: null,
         unit: "M2",
         totalAmount: "1200",
-        notes: "فضای خالی با آبیاری قطره‌ای",
+        notes: "اجاره فضای گلخانه — آبیاری قطره‌ای آماده",
       },
     ],
   },
@@ -308,22 +309,36 @@ async function ownerId(conn: mysql.Connection, phone: string, firstName: string)
   return Number(created.insertId);
 }
 
+async function deleteOldSeedData(conn: mysql.Connection) {
+  const [oldProfiles] = await conn.query<mysql.RowDataPacket[]>(
+    "SELECT id FROM service_profiles WHERE slug LIKE ?",
+    [`${SLUG_PREFIX}%`],
+  );
+  const oldIds = oldProfiles.map((row) => Number(row.id));
+  if (oldIds.length === 0) {
+    console.log("no previous seed-gh profiles to delete");
+    return;
+  }
+  const marks = oldIds.map(() => "?").join(",");
+  await conn.query(`DELETE FROM greenhouse_inventory_items WHERE service_profile_id IN (${marks})`, oldIds);
+  await conn.query(`DELETE FROM greenhouse_capacity_pools WHERE service_profile_id IN (${marks})`, oldIds);
+  await conn.query(
+    `DELETE FROM service_offerings WHERE service_profile_id IN (${marks})`,
+    oldIds,
+  ).catch(() => undefined);
+  await conn.query(
+    `DELETE FROM service_presence WHERE service_profile_id IN (${marks})`,
+    oldIds,
+  ).catch(() => undefined);
+  await conn.query(`DELETE FROM service_profiles WHERE id IN (${marks})`, oldIds);
+  console.log(`deleted ${oldIds.length} old seed greenhouse profile(s)`);
+}
+
 async function main() {
   const conn = await mysql.createConnection(resolveDatabaseUrl());
   try {
     await ensureSchema(conn);
-
-    const [oldProfiles] = await conn.query<mysql.RowDataPacket[]>(
-      "SELECT id FROM service_profiles WHERE slug LIKE ?",
-      [`${SLUG_PREFIX}%`],
-    );
-    const oldIds = oldProfiles.map((row) => Number(row.id));
-    if (oldIds.length > 0) {
-      const marks = oldIds.map(() => "?").join(",");
-      await conn.query(`DELETE FROM greenhouse_inventory_items WHERE service_profile_id IN (${marks})`, oldIds);
-      await conn.query(`DELETE FROM greenhouse_capacity_pools WHERE service_profile_id IN (${marks})`, oldIds);
-      await conn.query(`DELETE FROM service_profiles WHERE id IN (${marks})`, oldIds);
-    }
+    await deleteOldSeedData(conn);
 
     for (const house of houses) {
       const city = await cityByName(conn, house.cityName);
