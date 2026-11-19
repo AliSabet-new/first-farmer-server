@@ -704,6 +704,17 @@ export const DEFAULT_SEARCH_QUERY_ALIASES: SearchQueryAliasItem[] = [
   { id: "alias-bademjoon", from: "بادمجون", to: "بادمجان", active: true },
   { id: "alias-felfel-dolme", from: "فلفل دولمه", to: "فلفل دلمه", active: true },
   { id: "alias-kalam-pich", from: "کلم پیچ", to: "کلم برگ", active: true },
+  { id: "alias-nahal", from: "نهالستان", to: "نهال", active: true },
+  { id: "alias-khiyar", from: "خیار گلخانه", to: "خیار", active: true },
+  // Common greenhouse variety aliases / codes (display keeps canonical form).
+  { id: "alias-var-4129", from: "4129", to: "۴۱۲۹", active: true },
+  { id: "alias-var-brenta", from: "برنتا", to: "برنتا", active: true },
+  { id: "alias-var-brevio", from: "بریویو", to: "بریویو", active: true },
+  { id: "alias-var-basimo", from: "باسیمو", to: "باسیمو", active: true },
+  { id: "alias-var-bedro", from: "بدرو", to: "بدرو", active: true },
+  { id: "alias-var-everest", from: "اورست", to: "اورست", active: true },
+  { id: "alias-var-galin", from: "گالین", to: "گالین", active: true },
+  { id: "alias-var-arlen", from: "آرلن", to: "آرلن", active: true },
 ];
 
 /** Toggle for the public user video upload page (/video/new). */

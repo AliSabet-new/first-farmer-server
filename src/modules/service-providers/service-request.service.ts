@@ -549,13 +549,17 @@ export class ServiceRequestService {
       }
     }
 
-    const quoteSpecialty: Record<string, unknown> = { ...(data.specialtyJson ?? {}) };
+    let quoteSpecialty: Record<string, unknown> = { ...(data.specialtyJson ?? {}) };
     if (data.inventoryId != null && data.capacityId != null) {
       throw new AppError("فقط یکی از موجودی یا ظرفیت را به پیشنهاد وصل کنید.", 400);
     }
     if (data.inventoryId != null) quoteSpecialty.inventoryId = data.inventoryId;
     if (data.capacityId != null) quoteSpecialty.capacityId = data.capacityId;
     if (request.category === "GREENHOUSE") {
+      const { parseGreenhouseQuoteSpecialty } = await import(
+        "@modules/service-providers/greenhouse.rules"
+      );
+      quoteSpecialty = parseGreenhouseQuoteSpecialty(quoteSpecialty);
       const intent = String(parseSpecialtyJson(request.specialtyJson).intent ?? "");
       if (intent === "CUSTOM" && (data.inventoryId != null || data.capacityId != null)) {
         throw new AppError("درخواست آزاد موجودی یا ظرفیت را رزرو نمی‌کند.", 400);

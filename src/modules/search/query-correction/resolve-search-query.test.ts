@@ -69,6 +69,15 @@ describe("resolveSearchQuery", () => {
     expect(result.correction.confidence).toBe("high");
   });
 
+  test("alias still wins when vocab contains the from-term", () => {
+    // Vocab refresh upserts alias `from` into byFolded; rewrite must still apply.
+    upsertVocabTerms([{ display: "گوچه", frequency: 2 }]);
+    upsertVocabTerms([{ display: "گوجه", frequency: 5 }]);
+    const result = resolveSearchQuery("گوچه");
+    expect(result.effective).toBe(normalizePersianSearchQuery("گوجه"));
+    expect(result.correction.applied).toBe(true);
+  });
+
   test("hamza fold makes نشاء match نشا without rewrite", () => {
     const result = resolveSearchQuery("نشاء");
     expect(result.effective).toBe(normalizePersianSearchQuery("نشا"));

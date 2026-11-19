@@ -186,22 +186,29 @@ export class SearchVocabularyService {
       byLength.set(len, bucket);
     }
 
-    let aliases = createEmptyVocabSnapshot().aliases;
+    // Seed defaults always apply; platform-settings rows override same fromFolded keys.
+    const seedAliases = createEmptyVocabSnapshot().aliases;
+    const aliasByFrom = new Map(
+      seedAliases.map((item) => [item.fromFolded, item] as const),
+    );
     try {
       const aliasSettings = await platformSettingsServiceInstance.get(
         "search_query_aliases",
       );
-      aliases = aliasSettings.items
-        .filter((item) => item.active)
-        .map((item) => ({
-          fromFolded: normalizePersianSearchQuery(item.from),
+      for (const item of aliasSettings.items.filter((row) => row.active)) {
+        const fromFolded = normalizePersianSearchQuery(item.from);
+        const toFolded = normalizePersianSearchQuery(item.to);
+        if (!fromFolded || !toFolded) continue;
+        aliasByFrom.set(fromFolded, {
+          fromFolded,
           toDisplay: item.to.trim().replace(/\s+/g, " "),
-          toFolded: normalizePersianSearchQuery(item.to),
-        }))
-        .filter((item) => item.fromFolded && item.toFolded);
+          toFolded,
+        });
+      }
     } catch {
       // keep seed aliases
     }
+    const aliases = [...aliasByFrom.values()];
 
     setVocabSnapshot({
       byFolded,

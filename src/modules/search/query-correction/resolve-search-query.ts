@@ -43,14 +43,17 @@ const applyAliases = (
   for (const alias of phraseAliases) {
     if (!alias.fromFolded) continue;
     if (text === alias.fromFolded) {
-      text = alias.toFolded;
-      changed = true;
+      // Same folded form (e.g. نشاء→نشا) is not a rewrite.
+      if (text !== alias.toFolded) {
+        text = alias.toFolded;
+        changed = true;
+      }
       continue;
     }
     const parts = text.split(/\s+/);
     let localChange = false;
     const next = parts.map((part) => {
-      if (part === alias.fromFolded) {
+      if (part === alias.fromFolded && part !== alias.toFolded) {
         localChange = true;
         return alias.toFolded;
       }
@@ -165,20 +168,25 @@ export function resolveSearchQuery(
     };
   }
 
-  // Exact folded or compact vocab hit → no rewrite.
-  const compact = compactPersianSearchKey(normalized);
+  // Aliases first — vocab refresh upserts alias `from` terms, which would otherwise
+  // short-circuit exact match and skip synonym rewrite (e.g. گوچه → گوجه).
+  const aliased = applyAliases(normalized, snapshot);
+  let working = aliased.text;
+
+  // Exact folded or compact vocab hit → no further fuzzy rewrite.
+  const compact = compactPersianSearchKey(working);
   const exact =
-    snapshot.byFolded.get(normalized) ??
+    snapshot.byFolded.get(working) ??
     (compact ? snapshot.byCompact.get(compact) : undefined);
 
-  if (exact) {
+  if (exact && !aliased.changed) {
     const display = exact.display;
     const effective =
-      compact && compact === exact.compact && normalized !== exact.folded
+      compact && compact === exact.compact && working !== exact.folded
         ? exact.folded
-        : normalized;
+        : working;
     // Compact-only hit (کوداوره → کود اوره): treat as high-confidence spacing fix.
-    if (compact === exact.compact && normalized.replace(/\s+/g, "") === compact && normalized !== exact.folded) {
+    if (compact === exact.compact && working.replace(/\s+/g, "") === compact && working !== exact.folded) {
       return {
         original,
         normalized,
@@ -201,9 +209,6 @@ export function resolveSearchQuery(
       }),
     };
   }
-
-  const aliased = applyAliases(normalized, snapshot);
-  let working = aliased.text;
 
   if (snapshot.byFolded.has(working) || snapshot.byCompact.has(compactPersianSearchKey(working))) {
     const entry =

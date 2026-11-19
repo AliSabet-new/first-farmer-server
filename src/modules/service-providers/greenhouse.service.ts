@@ -22,6 +22,11 @@ import {
   rangesOverlap,
   readGreenhouseSpecialty,
 } from "@modules/service-providers/greenhouse.rules";
+import {
+  greenhouseOfferStatusLabel,
+  greenhouseUnitLabel,
+  resolveGreenhouseOfferStatus,
+} from "@modules/service-providers/greenhouse-ux";
 import { toPublicMediaUrl } from "@modules/service-providers/service.utils";
 import { resolveSearchQuery } from "@modules/search/query-correction";
 
@@ -53,11 +58,7 @@ function coveredAreaM2(specialtyPayload: unknown): number | null {
 }
 
 function unitLabel(unit: string): string {
-  if (unit === "TRAY") return "سینی";
-  if (unit === "PLANT") return "بوته";
-  if (unit === "POT") return "گلدان";
-  if (unit === "M2") return "متر";
-  return unit;
+  return greenhouseUnitLabel(unit) || unit;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -478,10 +479,16 @@ export class GreenhouseLedgerService {
       if (!card) continue;
       const available = num(row.quantity) - num(row.reservedQuantity);
       if (available <= 0) continue;
-      const supply =
-        row.supplyMode === "SEED_TO_SEEDLING" ? "بذر به نشا · " : "";
+      const status = resolveGreenhouseOfferStatus({
+        kind: "inventory",
+        supplyMode: row.supplyMode,
+        listingStatus: row.listingStatus,
+        visibility: row.visibility,
+        available,
+      });
       if (!card.stockLine) {
-        card.stockLine = `${supply}${row.crop} — ${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)}`;
+        const variety = row.variety?.trim() ? ` ${row.variety.trim()}` : "";
+        card.stockLine = `${greenhouseOfferStatusLabel(status)} · ${row.crop}${variety} — ${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)}`;
       }
       card.offeringCount += 1;
       if (card.offerings.length < 6) {
@@ -503,11 +510,17 @@ export class GreenhouseLedgerService {
       if (!card) continue;
       const available = num(row.totalAmount) - num(row.reservedAmount);
       if (available <= 0) continue;
+      const status = resolveGreenhouseOfferStatus({
+        kind: "capacity",
+        poolStatus: row.status,
+        visibility: row.visibility,
+        available,
+      });
       if (row.intent === "RENT_SPACE" && !card.spaceLine) {
-        card.spaceLine = `${available.toLocaleString("fa-IR")} متر آزاد`;
+        card.spaceLine = `اجاره فضا · ${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)} آزاد`;
       }
       if (row.intent === "RESERVE_CAPACITY" && !card.capacityLine) {
-        card.capacityLine = `${row.crop ?? "نشا"} — ${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)}`;
+        card.capacityLine = `${greenhouseOfferStatusLabel(status)} · ${row.crop ?? "نشا"} — ${available.toLocaleString("fa-IR")} ${unitLabel(row.unit)}`;
       }
       card.offeringCount += 1;
       if (card.offerings.length < 6) {

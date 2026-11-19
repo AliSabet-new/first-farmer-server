@@ -78,6 +78,43 @@ export function greenhouseSpecialtyIssues(raw: unknown): string[] {
   return parsed.error.issues.map((issue) => issue.message);
 }
 
+/** P0 comparable quote fields (stored in quote specialtyJson). */
+export const GreenhouseQuoteSpecialtySchema = z.object({
+  priceUnit: z.enum(["PER_SEEDLING", "PER_TRAY", "PER_ORDER"]).optional().nullable(),
+  priceType: z.enum(["FIXED", "NEGOTIABLE", "INQUIRY"]).optional().nullable(),
+  paymentTerms: z
+    .enum(["CASH", "CHECK", "MIXED", "STAGED", "NEGOTIABLE"])
+    .optional()
+    .nullable(),
+  paymentNote: z.string().trim().max(200).optional().nullable(),
+  deliveryFrom: z.coerce.date().optional().nullable(),
+  deliveryTo: z.coerce.date().optional().nullable(),
+  shippingAvailable: z.boolean().optional().nullable(),
+  shippingNote: z.string().trim().max(200).optional().nullable(),
+  minOrderQty: z.coerce.number().positive().max(1_000_000).optional().nullable(),
+  minOrderUnit: z.string().trim().max(16).optional().nullable(),
+  validUntil: z.coerce.date().optional().nullable(),
+  quantity: z.coerce.number().positive().optional().nullable(),
+  crop: z.string().trim().max(120).optional().nullable(),
+  variety: z.string().trim().max(120).optional().nullable(),
+  inventoryId: z.coerce.number().int().positive().optional().nullable(),
+  capacityId: z.coerce.number().int().positive().optional().nullable(),
+});
+
+export function parseGreenhouseQuoteSpecialty(raw: unknown): Record<string, unknown> {
+  const base =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  const parsed = GreenhouseQuoteSpecialtySchema.safeParse(base);
+  if (!parsed.success) return base;
+  const out: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(parsed.data)) {
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
 const nurseryUnit = z.enum(GREENHOUSE_NURSERY_UNITS);
 
 export const GreenhouseInventoryWriteSchema = z
