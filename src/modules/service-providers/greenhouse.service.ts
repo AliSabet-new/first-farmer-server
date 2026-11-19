@@ -23,6 +23,7 @@ import {
   readGreenhouseSpecialty,
 } from "@modules/service-providers/greenhouse.rules";
 import { toPublicMediaUrl } from "@modules/service-providers/service.utils";
+import { resolveSearchQuery } from "@modules/search/query-correction";
 
 type InventoryRow = typeof greenhouseInventoryItems.$inferSelect;
 type PoolRow = typeof greenhouseCapacityPools.$inferSelect;
@@ -546,11 +547,16 @@ export class GreenhouseLedgerService {
   }
 
   async suggestForDirectory(search: string, limits: { offerings?: number; providers?: number } = {}) {
-    const needle = search.trim();
+    const resolved = resolveSearchQuery(search);
+    const needle = resolved.effective || search.trim();
     const offeringLimit = Math.min(Math.max(limits.offerings ?? 4, 1), 8);
     const providerLimit = Math.min(Math.max(limits.providers ?? 3, 1), 6);
     if (needle.length < 2) {
-      return { offerings: [] as const, providers: [] as const };
+      return {
+        offerings: [] as const,
+        providers: [] as const,
+        correction: resolved.correction,
+      };
     }
 
     const inventoryRows = await this.db.instance
@@ -655,6 +661,7 @@ export class GreenhouseLedgerService {
     );
 
     return {
+      correction: resolved.correction,
       offerings,
       providers: providers.map((row) => {
         const location = row.cityId != null ? labels.get(row.cityId) : undefined;

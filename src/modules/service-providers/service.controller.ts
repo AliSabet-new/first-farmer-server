@@ -38,6 +38,7 @@ import type {
 } from "@modules/service-providers/service.dto";
 import { serviceCalendarServiceInstance } from "@modules/service-providers/service-calendar.service";
 import { greenhouseLedgerServiceInstance } from "@modules/service-providers/greenhouse.service";
+import { runWithForceOriginalSearchAsync } from "@modules/search/query-correction/force-original-context";
 import { serviceReviewServiceInstance } from "@modules/service-providers/service-review.service";
 import type { CreateServiceProfileReviewSchemaType } from "@modules/service-providers/service-review.dto";
 import { serviceTrustServiceInstance } from "@modules/service-providers/service-trust.service";
@@ -59,7 +60,11 @@ export class ServiceProvidersController {
 
   listProviders = catchAsync(async (req, res) => {
     const query = req.validatedQuery as PublicServiceProviderQuerySchemaType;
-    const data = await serviceDirectoryServiceInstance.listProviders(query);
+    const data = query.forceOriginal
+      ? await runWithForceOriginalSearchAsync(() =>
+          serviceDirectoryServiceInstance.listProviders(query),
+        )
+      : await serviceDirectoryServiceInstance.listProviders(query);
     res.json(ApiResponse.success(data));
   });
 
@@ -74,10 +79,14 @@ export class ServiceProvidersController {
       );
       return;
     }
-    const data = await greenhouseLedgerServiceInstance.suggestForDirectory(query.q, {
-      offerings: query.limit ?? 4,
-      providers: 3,
-    });
+    const run = () =>
+      greenhouseLedgerServiceInstance.suggestForDirectory(query.q, {
+        offerings: query.limit ?? 4,
+        providers: 3,
+      });
+    const data = query.forceOriginal
+      ? await runWithForceOriginalSearchAsync(run)
+      : await run();
     res.json(ApiResponse.success(data, "پیشنهاد جستجوی گلخانه"));
   });
 

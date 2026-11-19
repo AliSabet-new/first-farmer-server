@@ -38,6 +38,32 @@ const HARAKAT_AND_MARKS_RE =
 
 const ZWNJ_RE = /\u200c+/g;
 
+/** Punctuation stripped for resolve/compare only (not applied to SQL column folds). */
+const SEARCH_PUNCTUATION_RE =
+  /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~«»؟،؛…٫٬]/g;
+
+/**
+ * Optional needle rewrite for platform-wide typo/alias correction.
+ * Registered by search query-correction module to avoid circular imports.
+ * Must return a human-readable query string (still folded by helpers below).
+ */
+let searchNeedleResolver: ((raw: string) => string) | null = null;
+
+export function setPersianSearchNeedleResolver(
+  resolver: ((raw: string) => string) | null,
+) {
+  searchNeedleResolver = resolver;
+}
+
+export function resolvePersianSearchNeedle(raw: string): string {
+  if (!searchNeedleResolver) return raw;
+  try {
+    return searchNeedleResolver(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export function escapeLikePattern(value: string) {
   return value.replace(/[\\%_]/g, "\\$&");
 }
@@ -46,7 +72,7 @@ export function escapeMysqlRegexp(value: string) {
   return value.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 }
 
-/** Fold text for comparison / LIKE / REGEXP needles. */
+/** Fold text for comparison / LIKE / REGEXP needles (SQL parity). */
 export function foldPersianForSearch(input: string): string {
   let value = String(input ?? "").normalize("NFC");
   value = value.replace(HARAKAT_AND_MARKS_RE, "");
@@ -57,6 +83,20 @@ export function foldPersianForSearch(input: string): string {
   value = toLatinDigits(value);
   value = value.toLocaleLowerCase("fa-IR");
   return value.trim().replace(/\s+/g, " ");
+}
+
+/**
+ * Resolve-layer normalization: fold + strip punctuation.
+ * Does not change SQL column REPLACE chains.
+ */
+export function normalizePersianSearchQuery(input: string): string {
+  const folded = foldPersianForSearch(input);
+  return folded.replace(SEARCH_PUNCTUATION_RE, " ").trim().replace(/\s+/g, " ");
+}
+
+/** Space-insensitive key for compound variants (کوداوره ↔ کود اوره). */
+export function compactPersianSearchKey(input: string): string {
+  return normalizePersianSearchQuery(input).replace(/\s+/g, "");
 }
 
 /** MySQL expression that applies the same letter folds to a column (or nested SQL). */
@@ -94,13 +134,14 @@ export function sqlFoldPersianColumn(column: SQLWrapper): SQL {
   return expression;
 }
 
-/** `%...%` pattern after fold + LIKE escape (for raw SQL fragments). */
+/** `%...%` pattern after needle resolve + fold + LIKE escape. */
 export function persianFoldedLikePattern(rawSearch: string): string {
-  const term = foldPersianForSearch(rawSearch);
+  const needle = resolvePersianSearchNeedle(rawSearch);
+  const term = foldPersianForSearch(needle);
   return `%${escapeLikePattern(term)}%`;
 }
 
-/** Case/fold-insensitive substring match. */
+/** Case/fold-insensitive substring match (applies platform query correction). */
 export function persianLike(column: SQLWrapper, rawSearch: string): SQL {
   const pattern = persianFoldedLikePattern(rawSearch);
   return sql`${sqlFoldPersianColumn(column)} LIKE ${pattern}`;
@@ -113,9 +154,10 @@ export function persianContainsWhere(
 ): SQL | undefined {
   const raw = search?.trim();
   if (!raw || columns.length === 0) return undefined;
-  const term = foldPersianForSearch(raw);
+  const needle = resolvePersianSearchNeedle(raw);
+  const term = foldPersianForSearch(needle);
   if (!term) return undefined;
-  return or(...columns.map((column) => persianLike(column, raw)));
+  return or(...columns.map((column) => persianLike(column, needle)));
 }
 
 /**
@@ -123,7 +165,8 @@ export function persianContainsWhere(
  * Letters/digits stay inside the word; spaces, punctuation, and ZWNJ split words.
  */
 export function persianWordSearchWhere(column: SQLWrapper, search?: string): SQL | undefined {
-  const term = foldPersianForSearch(search ?? "");
+  const needle = resolvePersianSearchNeedle(search ?? "");
+  const term = foldPersianForSearch(needle);
   if (!term) return undefined;
   const escaped = escapeMysqlRegexp(term);
   const boundary = "[^\\p{L}\\p{N}_]";

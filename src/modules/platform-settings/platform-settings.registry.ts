@@ -16,6 +16,7 @@ export const PLATFORM_SETTING_KEYS = [
   "landing_media",
   "landing_stories",
   "search_suggestions",
+  "search_query_aliases",
   "user_video_upload",
   "supply_marketplace",
   "service_marketplace",
@@ -681,6 +682,30 @@ export const SearchSuggestionsSettingsSchema = z.object({
 
 export type SearchSuggestionsSettings = z.infer<typeof SearchSuggestionsSettingsSchema>;
 
+export const SearchQueryAliasItemSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  from: z.string().trim().min(1).max(100),
+  to: z.string().trim().min(1).max(100),
+  active: z.coerce.boolean().default(true),
+});
+
+export type SearchQueryAliasItem = z.infer<typeof SearchQueryAliasItemSchema>;
+
+export const SearchQueryAliasesSettingsSchema = z.object({
+  items: z.array(SearchQueryAliasItemSchema).default([]),
+});
+
+export type SearchQueryAliasesSettings = z.infer<typeof SearchQueryAliasesSettingsSchema>;
+
+/** Greenhouse + marketplace synonym seeds (manageable via platform settings). */
+export const DEFAULT_SEARCH_QUERY_ALIASES: SearchQueryAliasItem[] = [
+  { id: "alias-nesha", from: "نشاء", to: "نشا", active: true },
+  { id: "alias-gojeh", from: "گوچه", to: "گوجه", active: true },
+  { id: "alias-bademjoon", from: "بادمجون", to: "بادمجان", active: true },
+  { id: "alias-felfel-dolme", from: "فلفل دولمه", to: "فلفل دلمه", active: true },
+  { id: "alias-kalam-pich", from: "کلم پیچ", to: "کلم برگ", active: true },
+];
+
 /** Toggle for the public user video upload page (/video/new). */
 export const UserVideoUploadSettingsSchema = z.object({
   enabled: z.coerce.boolean().default(false),
@@ -865,6 +890,7 @@ export const PLATFORM_SETTING_SCHEMAS = {
   landing_media: LandingMediaSettingsSchema,
   landing_stories: LandingStoriesSettingsSchema,
   search_suggestions: SearchSuggestionsSettingsSchema,
+  search_query_aliases: SearchQueryAliasesSettingsSchema,
   user_video_upload: UserVideoUploadSettingsSchema,
   supply_marketplace: SupplyMarketplaceSettingsSchema,
   service_marketplace: ServiceMarketplaceSettingsSchema,
@@ -887,6 +913,9 @@ export const PLATFORM_SETTING_DEFAULTS: Record<PlatformSettingKey, unknown> = {
     maxDisplay: 6,
     items: DEFAULT_SEARCH_SUGGESTION_ITEMS,
   }),
+  search_query_aliases: SearchQueryAliasesSettingsSchema.parse({
+    items: DEFAULT_SEARCH_QUERY_ALIASES,
+  }),
   user_video_upload: UserVideoUploadSettingsSchema.parse({ enabled: true }),
   supply_marketplace: SupplyMarketplaceSettingsSchema.parse({}),
   service_marketplace: ServiceMarketplaceSettingsSchema.parse({}),
@@ -906,6 +935,7 @@ export const PLATFORM_SETTING_LABELS: Record<PlatformSettingKey, string> = {
   landing_media: "میانبرهای رسانه صفحه اصلی",
   landing_stories: "استوری‌های صفحه اصلی",
   search_suggestions: "پیشنهادهای جستجو",
+  search_query_aliases: "مترادف‌ها و غلط‌های رایج جستجو",
   user_video_upload: "بارگذاری ویدیو توسط کاربر",
   supply_marketplace: "بازار تأمین (درخواست، موج‌ها، سهمیه)",
   service_marketplace: "بازار خدمات (نقشه زنده، حضور، درخواست)",

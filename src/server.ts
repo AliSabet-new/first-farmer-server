@@ -12,6 +12,7 @@ import { conversationServiceInstance } from "@modules/conversation";
 import { startOwnerProductProcessStatusCron } from "@modules/owner-product/owner-product-process-status.cron";
 import { startSupplyExpiryCron } from "@modules/supply/supply-expiry.cron";
 import { startServiceExpiryCron } from "@modules/service-providers/service-expiry.cron";
+import { registerPersianSearchCorrection } from "@modules/search/query-correction";
 
 // Create HTTP server
 const httpServer = createServer(app);
@@ -33,6 +34,15 @@ async function bootstrap() {
     console.error("✗ Database connection failed:", error);
     process.exit(1);
   }
+
+  registerPersianSearchCorrection();
+  void import("@modules/search/query-correction/search-vocabulary.service")
+    .then(({ searchVocabularyServiceInstance }) =>
+      searchVocabularyServiceInstance.refresh(),
+    )
+    .catch((error) => {
+      console.error("✗ Search vocabulary warm-up failed:", error);
+    });
 
   // Start HTTP server
   httpServer.listen(PORT, () => {

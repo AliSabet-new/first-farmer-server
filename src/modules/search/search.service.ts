@@ -8,8 +8,13 @@ import {
 } from "@modules/search/search.mapper";
 import type { SearchAnalyticsResource } from "@modules/search/search-analytics.service";
 import { searchAnalyticsServiceInstance } from "@modules/search/search-analytics.service";
-import { buildSearchSuggestionsList, normalizeSearchTermKey } from "@modules/search/search-suggestions.utils";
+import {
+  buildSearchSuggestionsList,
+  normalizeSearchTermKey,
+} from "@modules/search/search-suggestions.utils";
 import type { SearchScope } from "@modules/search/search.dto";
+import { resolveSearchQuery } from "@modules/search/query-correction";
+import { runWithForceOriginalSearchAsync } from "@modules/search/query-correction/force-original-context";
 
 const SEARCH_LIMIT = 50;
 
@@ -25,7 +30,14 @@ function analyticsResourcesForScope(scope: SearchScope): SearchAnalyticsResource
 }
 
 export class SearchService {
-  async search(query: string, userId?: number | null, scope: SearchScope = "all") {
+  async search(
+    query: string,
+    userId?: number | null,
+    scope: SearchScope = "all",
+    forceOriginal = false,
+  ) {
+    const resolved = resolveSearchQuery(query, { forceOriginal });
+
     void searchAnalyticsServiceInstance.recordSearch(
       query,
       analyticsResourcesForScope(scope),
@@ -34,30 +46,52 @@ export class SearchService {
 
     const includeAds = scope === "all" || scope === "ads";
     const includeProducts = scope === "all" || scope === "properties";
+    const searchNeedle = forceOriginal ? resolved.normalized : resolved.effective;
 
-    const [adsResult, propertiesResult] = await Promise.all([
-      includeAds
-        ? classifiedListingServiceInstance.listFeed({
-            page: 0,
-            limit: SEARCH_LIMIT,
-            sort: "newest",
-            search: query,
-          })
-        : Promise.resolve({ data: [] as Awaited<ReturnType<typeof classifiedListingServiceInstance.listFeed>>["data"] }),
-      includeProducts
-        ? ownerProductServiceInstance.listFeed({
-            page: 0,
-            limit: SEARCH_LIMIT,
-            sort: "newest",
-            search: query,
-            hasLocation: undefined,
-          })
-        : Promise.resolve({ data: [] as Awaited<ReturnType<typeof ownerProductServiceInstance.listFeed>>["data"] }),
-    ]);
+    const runFeeds = async () => {
+      const [adsResult, propertiesResult] = await Promise.all([
+        includeAds
+          ? classifiedListingServiceInstance.listFeed({
+              page: 0,
+              limit: SEARCH_LIMIT,
+              sort: "newest",
+              search: searchNeedle,
+            })
+          : Promise.resolve({
+              data: [] as Awaited<
+                ReturnType<typeof classifiedListingServiceInstance.listFeed>
+              >["data"],
+            }),
+        includeProducts
+          ? ownerProductServiceInstance.listFeed({
+              page: 0,
+              limit: SEARCH_LIMIT,
+              sort: "newest",
+              search: searchNeedle,
+              hasLocation: undefined,
+            })
+          : Promise.resolve({
+              data: [] as Awaited<
+                ReturnType<typeof ownerProductServiceInstance.listFeed>
+              >["data"],
+            }),
+      ]);
+
+      return { adsResult, propertiesResult };
+    };
+
+    const { adsResult, propertiesResult } = forceOriginal
+      ? await runWithForceOriginalSearchAsync(runFeeds)
+      : await runFeeds();
 
     return {
-      ads: adsResult.data.map((row) => mapClassifiedToSearchAd(asSearchFeedRow(row))),
-      properties: propertiesResult.data.map((row) => mapOwnerProductToSearchProperty(asSearchFeedRow(row))),
+      ads: adsResult.data.map((row) =>
+        mapClassifiedToSearchAd(asSearchFeedRow(row)),
+      ),
+      properties: propertiesResult.data.map((row) =>
+        mapOwnerProductToSearchProperty(asSearchFeedRow(row)),
+      ),
+      correction: resolved.correction,
     };
   }
 
@@ -65,7 +99,9 @@ export class SearchService {
     const settings = await platformSettingsServiceInstance.get("search_suggestions");
 
     const manualKeys = new Set([
-      ...settings.items.filter((item) => item.isActive).map((item) => normalizeSearchTermKey(item.term)),
+      ...settings.items
+        .filter((item) => item.isActive)
+        .map((item) => normalizeSearchTermKey(item.term)),
       ...settings.blockedTerms.map(normalizeSearchTermKey),
     ]);
 
