@@ -203,7 +203,8 @@ export class AdminSmsBroadcastService {
 
     const known = await this.lookupUsers(rows.map((row) => row.phone));
     const results: SmsBroadcastRowResult[] = [];
-    for (const row of rows) {
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index]!;
       const sent = await smsServiceInstance.sendBulkTitle(kind, row.phone, row.title);
       if (!sent.ok && sent.error?.includes("FARAZ_SMS_BULK_")) {
         throw createErrorWithMessage(Errors.BadRequest, sent.error);
@@ -220,6 +221,10 @@ export class AdminSmsBroadcastService {
         userId: user?.id ?? null,
         userName: user ? displayName(user.firstName, user.lastName) : null,
       });
+      // Small gap so Faraz/ippanel does not throttle mid-batch (looks like random network failures).
+      if (index < rows.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      }
     }
 
     await this.record(kind, results, false);

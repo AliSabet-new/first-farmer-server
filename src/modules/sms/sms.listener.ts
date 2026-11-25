@@ -101,6 +101,12 @@ function farazErrorMessage(error: unknown): string {
     if (status === 502 || status === 503 || status === 504) {
       return "سرویس پیامک موقتاً قطع است. چند دقیقه بعد دوباره تلاش کنید.";
     }
+    if (!error.response) {
+      if (error.code === "ECONNABORTED" || error.message?.toLowerCase().includes("timeout")) {
+        return "پاسخ سرویس پیامک طول کشید. دوباره ارسال کنید.";
+      }
+      return "ارتباط با سرویس پیامک برقرار نشد. اتصال اینترنت سرور را بررسی کنید.";
+    }
     const data = error.response?.data;
     if (data && typeof data === "object" && "error_message" in data) {
       const message = data.error_message;
@@ -122,7 +128,7 @@ class SmsService {
       return;
     }
     try {
-      await httpClientInstance.smsApi().post("/", {
+      await httpClientInstance.smsApi().post("", {
         code: OTP_PATTERN_ID,
         sender: otpSender(),
         recipient: phone,
@@ -149,7 +155,7 @@ class SmsService {
       },
     };
     try {
-      await httpClientInstance.smsApi().post("/", payload);
+      await httpClientInstance.smsApi().post("", payload);
       console.info("[SMS] sendVerifiedProduct ok", { phone, id });
     } catch (error) {
       console.error("[SMS] sendVerifiedProduct error:", smsErrorDetail(error), payload);
@@ -172,7 +178,7 @@ class SmsService {
       },
     };
     try {
-      await httpClientInstance.smsApi().post("/", payload);
+      await httpClientInstance.smsApi().post("", payload);
       console.info("[SMS] sendVerifiedAd ok", { phone, id });
     } catch (error) {
       console.error("[SMS] sendVerifiedAd error:", smsErrorDetail(error), payload);
@@ -197,7 +203,7 @@ class SmsService {
       },
     };
     try {
-      await httpClientInstance.smsApi().post("/", payload);
+      await httpClientInstance.smsApi().post("", payload);
       console.info("[SMS] scheduleProduct ok", { phone, id, scheduledAt });
     } catch (error) {
       console.error("[SMS] scheduleProduct error:", smsErrorDetail(error), payload);
@@ -222,7 +228,7 @@ class SmsService {
       },
     };
     try {
-      await httpClientInstance.smsApi().post("/", payload);
+      await httpClientInstance.smsApi().post("", payload);
       console.info("[SMS] scheduleAd ok", { phone, id, scheduledAt });
     } catch (error) {
       console.error("[SMS] scheduleAd error:", smsErrorDetail(error), payload);
@@ -258,7 +264,7 @@ class SmsService {
       variable: invite ? { titel: sentTitle, phone } : { title: sentTitle },
     };
     try {
-      await httpClientInstance.smsApi().post("/", payload);
+      await httpClientInstance.smsApi().post("", payload);
       return { ok: true, sentTitle };
     } catch (error) {
       console.error("[SMS] sendBulkTitle error:", smsErrorDetail(error), { kind, phone });
