@@ -100,6 +100,7 @@ export class AdminOwnerProductService {
             {
               ...row,
               cityName: loc?.cityName ?? null,
+              provinceId: loc?.provinceId ?? null,
               provinceName: loc?.provinceName ?? null,
             },
             visibilityDays,
@@ -136,6 +137,7 @@ export class AdminOwnerProductService {
           media,
           video,
           cityName: loc?.cityName ?? null,
+          provinceId: loc?.provinceId ?? null,
           provinceName: loc?.provinceName ?? null,
         },
         listingWindowDays(expirySettings, "ownerProduct"),
@@ -199,6 +201,7 @@ export class AdminOwnerProductService {
           ...row,
           coverImage: covers.get(row.id)?.filePath ?? null,
           cityName: loc?.cityName ?? null,
+          provinceId: loc?.provinceId ?? null,
           provinceName: loc?.provinceName ?? null,
         };
       }),

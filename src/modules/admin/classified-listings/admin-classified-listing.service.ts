@@ -99,6 +99,7 @@ export class AdminClassifiedListingService {
               ...row,
               categoryName: null as string | null,
               cityName: loc?.cityName ?? null,
+              provinceId: loc?.provinceId ?? null,
               provinceName: loc?.provinceName ?? null,
             },
             visibilityDays,
@@ -135,6 +136,7 @@ export class AdminClassifiedListingService {
           media,
           video,
           cityName: loc?.cityName ?? null,
+          provinceId: loc?.provinceId ?? null,
           provinceName: loc?.provinceName ?? null,
         },
         listingWindowDays(expirySettings, "classified"),
@@ -197,6 +199,7 @@ export class AdminClassifiedListingService {
           ...row,
           coverImage: covers.get(row.id)?.filePath ?? null,
           cityName: loc?.cityName ?? null,
+          provinceId: loc?.provinceId ?? null,
           provinceName: loc?.provinceName ?? null,
         };
       }),
