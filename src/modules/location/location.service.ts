@@ -1,10 +1,16 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import { cities, provinces } from "@/config";
 import { toPositiveInt } from "@/common/utils/coerce-id";
-import { persianContainsWhere } from "@/common/utils/persian-search.utils";
+import {
+  escapeLikePattern,
+  foldPersianForSearch,
+  persianContainsWhere,
+  sqlFoldPersianColumn,
+} from "@/common/utils/persian-search.utils";
 import { ErrorDefinitions } from "@/common";
 import { AppError, DBService, dbServiceInstance } from "@/core";
+import { runWithForceOriginalSearchAsync } from "@modules/search/query-correction/force-original-context";
 
 import type { CityListQuerySchemaType, PlaceSearchQuerySchemaType } from "@modules/location/location.dto";
 
@@ -79,7 +85,11 @@ export class LocationService {
 
   async searchPlaces(query: PlaceSearchQuerySchemaType) {
     try {
-      return await this.findPlaces(this.db.instance, query.q, query.limit);
+      // City/province names are not marketplace vocab — skip typo rewrite
+      // (e.g. «شیراز» must not be rewritten away from the city name).
+      return await runWithForceOriginalSearchAsync(() =>
+        this.findPlaces(this.db.instance, query.q, query.limit),
+      );
     } catch (err) {
       if (err instanceof AppError) throw err;
       throw new AppError(...ErrorDefinitions.Http.Internal);
@@ -180,11 +190,24 @@ export class LocationService {
 
   private async findPlaces(tx: DbOrTx, q: string | undefined, limit: number): Promise<LocationLabel[]> {
     const term = q?.trim();
+    const folded = foldPersianForSearch(term ?? "");
     const where = and(
       eq(cities.isActive, true),
       eq(provinces.isActive, true),
       persianContainsWhere([cities.name, provinces.name], term),
     );
+
+    // Prefer exact / prefix city matches so full names like «شیراز» surface first.
+    const cityFolded = sqlFoldPersianColumn(cities.name);
+    const escaped = folded ? escapeLikePattern(folded) : "";
+    const relevance = folded
+      ? sql`(CASE
+          WHEN ${cityFolded} = ${folded} THEN 0
+          WHEN ${cityFolded} LIKE ${`${escaped}%`} THEN 1
+          WHEN ${cityFolded} LIKE ${`%${escaped}%`} THEN 2
+          ELSE 3
+        END)`
+      : sql`3`;
 
     const rows = await tx
       .select({
@@ -196,7 +219,13 @@ export class LocationService {
       .from(cities)
       .innerJoin(provinces, eq(cities.provinceId, provinces.id))
       .where(where)
-      .orderBy(asc(provinces.sortOrder), asc(provinces.name), asc(cities.sortOrder), asc(cities.name))
+      .orderBy(
+        asc(relevance),
+        asc(provinces.sortOrder),
+        asc(provinces.name),
+        asc(cities.sortOrder),
+        asc(cities.name),
+      )
       .limit(limit);
 
     return rows.map((row) => ({
