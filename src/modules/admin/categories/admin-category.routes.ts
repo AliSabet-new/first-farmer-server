@@ -8,6 +8,7 @@ import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
 import { adminCategoryController } from "@modules/admin/categories/admin-category.controller";
 import {
   AdminCategoryCreateBody,
+  AdminCategoryItemsQuery,
   AdminCategoryListQuery,
   AdminCategoryUpdateBody,
 } from "@modules/admin/categories/admin-category.dto";
@@ -24,6 +25,11 @@ const iconUpload = uploadMiddleware.fields(
 );
 
 router.get("/", validate({ query: AdminCategoryListQuery }), adminCategoryController.find);
+router.get(
+  "/:id/items",
+  validate({ params: AdminIntIdParamSchema, query: AdminCategoryItemsQuery }),
+  adminCategoryController.listTitles,
+);
 router.get("/:id", validate({ params: AdminIntIdParamSchema }), adminCategoryController.findOne);
 router.post("/", iconUpload, validate({ body: AdminCategoryCreateBody }), adminCategoryController.create);
 router.patch(

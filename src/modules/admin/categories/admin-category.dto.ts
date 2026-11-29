@@ -11,6 +11,10 @@ const nullableParentId = z.preprocess((value) => {
   return value;
 }, z.coerce.number().int().positive().nullable().optional());
 
+export const AdminCategoryItemsQuery = z.object({
+  type: z.enum(["CLASSIFIED", "OWNER_PRODUCT"]),
+});
+
 export const AdminCategoryListQuery = z.object({
   page: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -45,6 +49,7 @@ export const AdminCategoryUpdateBody = z
     clearIcon: z.coerce.boolean().optional(),
   });
 
+export type AdminCategoryItemsQueryType = z.infer<typeof AdminCategoryItemsQuery>;
 export type AdminCategoryListQueryType = z.infer<typeof AdminCategoryListQuery>;
 export type AdminCategoryCreateBodyType = z.infer<typeof AdminCategoryCreateBody>;
 export type AdminCategoryUpdateBodyType = z.infer<typeof AdminCategoryUpdateBody>;

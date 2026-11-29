@@ -8,6 +8,10 @@ import type { DbOrTx } from "@/common/types/db.types";
 import { DBService, dbServiceInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
+import {
+  adminListingContactsService,
+  type ListingContactKind,
+} from "@modules/admin/listings/admin-listing-contacts.service";
 import { CATEGORY_DETAIL_SELECT, CATEGORY_LIST_SELECT } from "@modules/category/category.constants";
 import { invalidateCategorySubtreeCache } from "@modules/category/category-subtree.utils";
 import { resolveUniqueCategorySlug, type CategoryDomain } from "@modules/category/category.utils";
@@ -140,6 +144,22 @@ export class AdminCategoryService {
         this.throwWriteError(error);
       }
     }).finally(() => invalidateCategorySubtreeCache(domain));
+  }
+
+  /** Title and phone of every ad or product in this category, expired and active. */
+  async listTitles(id: number, type: ListingContactKind) {
+    const [category] = await this.db.instance
+      .select({ domain: categories.domain })
+      .from(categories)
+      .where(and(eq(categories.id, id), isNull(categories.deletedAt)))
+      .limit(1);
+
+    if (!category) throw createError(Errors.NotFound);
+    if (category.domain !== type) {
+      throw createErrorWithMessage(Errors.BadRequest, "نوع با دامنه این دسته‌بندی یکی نیست.");
+    }
+
+    return adminListingContactsService.listByCategory(type, id);
   }
 
   async remove(id: number) {

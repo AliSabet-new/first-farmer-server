@@ -15,6 +15,7 @@ import { adminNotificationRoutes } from "@modules/admin/notifications";
 import { adminUserRoutes } from "@modules/admin/users";
 import { adminBlockedPhoneRoutes } from "@modules/admin/blocked-phones/admin-blocked-phone.routes";
 import { adminClassifiedListingRoutes } from "@modules/admin/classified-listings/admin-classified-listing.routes";
+import { adminCategoryExportRoutes } from "@modules/admin/category-export/category-export.routes";
 import { adminOwnerProductRoutes } from "@modules/admin/owner-products/admin-owner-product.routes";
 import { adminSmsBroadcastRoutes } from "@modules/admin/sms-broadcast/admin-sms-broadcast.routes";
 import { adminWebPushRoutes } from "@modules/admin/web-push/admin-web-push.routes";
@@ -82,6 +83,8 @@ router.use(
   authMiddlewareInstance.authorization([...ADMIN_PANEL_ROLES]),
   attachAdminPermissions,
 );
+
+router.use("/category-exports", adminCategoryExportRoutes);
 
 router.use("/permission-catalog", adminStaffPermissionRoutes);
 

@@ -9,6 +9,7 @@ import { AdminCategoryService, adminCategoryService } from "@modules/admin/categ
 
 import type {
   AdminCategoryCreateBodyType,
+  AdminCategoryItemsQueryType,
   AdminCategoryListQueryType,
   AdminCategoryUpdateBodyType,
 } from "@modules/admin/categories/admin-category.dto";
@@ -27,6 +28,12 @@ export class AdminCategoryController {
 
   findOne = catchAsync(async (req, res) => {
     const data = await this.service.findOne(AdminUtils.parseId(req));
+    res.json(ApiResponse.success(data));
+  });
+
+  listTitles = catchAsync(async (req, res) => {
+    const { type } = req.validatedQuery as AdminCategoryItemsQueryType;
+    const data = await this.service.listTitles(AdminUtils.parseId(req), type);
     res.json(ApiResponse.success(data));
   });
 
