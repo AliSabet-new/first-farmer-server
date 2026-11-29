@@ -129,6 +129,30 @@ export function dedupeExportRows(rows: readonly ExportRow[]): ExportRow[] {
   return unique;
 }
 
+/**
+ * Keep only one row per phone number in the final export.
+ * Empty phone rows are kept (they do not represent a real number).
+ */
+export function dedupeExportRowsByPhone(rows: readonly ExportRow[]): ExportRow[] {
+  const seenPhones = new Set<string>();
+  const unique: ExportRow[] = [];
+  for (const row of rows) {
+    if (!row.phone) {
+      unique.push(row);
+      continue;
+    }
+    const phone = row.phone.trim();
+    if (!phone) {
+      unique.push(row);
+      continue;
+    }
+    if (seenPhones.has(phone)) continue;
+    seenPhones.add(phone);
+    unique.push(row);
+  }
+  return unique;
+}
+
 /** Newest `createdAt` first. Same timestamp keeps the higher record id first. */
 export function compareExportRows(left: ExportRow, right: ExportRow): number {
   const byDate = right.createdAt.getTime() - left.createdAt.getTime();
@@ -137,7 +161,9 @@ export function compareExportRows(left: ExportRow, right: ExportRow): number {
 }
 
 export function prepareExportRows(rows: readonly ExportRow[]): ExportRow[] {
-  return dedupeExportRows(rows).sort(compareExportRows);
+  const byRecord = dedupeExportRows(rows);
+  const sorted = [...byRecord].sort(compareExportRows);
+  return dedupeExportRowsByPhone(sorted);
 }
 
 export function formatExportDate(value: Date): string {

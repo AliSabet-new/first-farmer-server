@@ -135,6 +135,7 @@ describe("category export inclusion", () => {
           approvalStatus: id === 4 ? "PENDING" : "APPROVED",
           expiresAt: id === 3 ? new Date("2020-01-01T00:00:00.000Z") : new Date("2026-12-01T00:00:00.000Z"),
           createdAt: new Date(`2026-11-${String(id).padStart(2, "0")}T00:00:00.000Z`),
+          userPhone: `0912000112${id}`,
         }),
         "AD",
         NOW,
@@ -149,7 +150,7 @@ describe("category export inclusion", () => {
           status: id === 8 ? "INACTIVE" : "ACTIVE",
           approvalStatus: id === 8 ? "PENDING" : "APPROVED",
           createdAt: new Date(`2026-10-${String(id).padStart(2, "0")}T00:00:00.000Z`),
-          userPhone: id === 8 ? null : "09120001122",
+          userPhone: id === 8 ? null : "09120001127",
         }),
         "PRODUCT",
         NOW,
@@ -163,6 +164,31 @@ describe("category export inclusion", () => {
     expect(valid).toHaveLength(6);
     expect(prepared).toHaveLength(valid.length);
     expect(prepared[0]?.createdAt.getTime()).toBeGreaterThan(prepared[1]!.createdAt.getTime());
+  });
+
+  test("removes duplicate phone numbers and keeps the newest row", () => {
+    const newer = toExportRow(
+      source({
+        id: 31,
+        userPhone: "09124445555",
+        createdAt: new Date("2026-11-28T10:00:00.000Z"),
+      }),
+      "AD",
+      NOW,
+    )!;
+    const older = toExportRow(
+      source({
+        id: 32,
+        userPhone: "09124445555",
+        createdAt: new Date("2026-11-10T10:00:00.000Z"),
+      }),
+      "PRODUCT",
+      NOW,
+    )!;
+    const prepared = prepareExportRows([older, newer]);
+    expect(prepared).toHaveLength(1);
+    expect(prepared[0]?.recordId).toBe(31);
+    expect(prepared[0]?.recordType).toBe("AD");
   });
 
   test("a missing phone stays empty and the row is still exported", () => {
