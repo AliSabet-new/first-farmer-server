@@ -3,7 +3,8 @@ import { and, asc, count, desc, eq, isNull, like, or } from "drizzle-orm";
 
 import { ticketMessages, tickets, users } from "@/config";
 import { createError, createErrorWithMessage, Errors, patchPayload } from "@/common";
-import { persianLike } from "@/common/utils/persian-search.utils";
+import { persianContainsWhere, persianLike } from "@/common/utils/persian-search.utils";
+import { toLatinDigits } from "@/common/utils/phone";
 import { DBService, dbServiceInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
@@ -32,13 +33,23 @@ export class AdminTicketService {
 
     const [data, [{ total }]] = await Promise.all([
       this.db.instance
-        .select(TICKET_LIST_SELECT)
+        .select({
+          ...TICKET_LIST_SELECT,
+          userPhone: users.phone,
+          userFirstName: users.firstName,
+          userLastName: users.lastName,
+        })
         .from(tickets)
+        .leftJoin(users, eq(users.id, tickets.userId))
         .where(where)
         .orderBy(orderBy)
         .limit(limit)
         .offset(page * limit),
-      this.db.instance.select({ total: count() }).from(tickets).where(where),
+      this.db.instance
+        .select({ total: count() })
+        .from(tickets)
+        .leftJoin(users, eq(users.id, tickets.userId))
+        .where(where),
     ]);
 
     return { data, pagination: AdminUtils.buildPagination(page, limit, total) };
@@ -46,8 +57,14 @@ export class AdminTicketService {
 
   async findOne(id: number) {
     const [row] = await this.db.instance
-      .select(TICKET_DETAIL_SELECT)
+      .select({
+        ...TICKET_DETAIL_SELECT,
+        userPhone: users.phone,
+        userFirstName: users.firstName,
+        userLastName: users.lastName,
+      })
       .from(tickets)
+      .leftJoin(users, eq(users.id, tickets.userId))
       .where(and(eq(tickets.id, id), isNull(tickets.deletedAt)))
       .limit(1);
 
@@ -125,9 +142,21 @@ export class AdminTicketService {
       status ? eq(tickets.status, status) : undefined,
       userId ? eq(tickets.userId, userId) : undefined,
       assignedToId ? eq(tickets.assignedToId, assignedToId) : undefined,
-      search
-        ? or(persianLike(tickets.subject, search), like(tickets.ticketNumber, `%${search}%`))
-        : undefined,
+      search ? this.ticketSearch(search) : undefined,
+    );
+  }
+
+  private ticketSearch(search: string) {
+    const latin = toLatinDigits(search.trim());
+    const digits = latin.replace(/\D/g, "");
+    const userId = /^\d{1,15}$/.test(latin) ? Number(latin) : null;
+
+    return or(
+      persianLike(tickets.subject, search),
+      like(tickets.ticketNumber, `%${latin || search}%`),
+      digits ? like(users.phone, `%${digits}%`) : undefined,
+      persianContainsWhere([users.firstName, users.lastName], search),
+      userId != null && Number.isSafeInteger(userId) && userId > 0 ? eq(tickets.userId, userId) : undefined,
     );
   }
 

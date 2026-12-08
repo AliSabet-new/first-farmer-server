@@ -360,9 +360,18 @@ export class AdminUserService {
               [users.firstName, users.lastName, users.username, users.email],
               normalizedSearch,
             ),
+            this.userIdSearch(normalizedSearch),
           )
         : undefined,
     );
+  }
+
+  /** Exact account id when the query is only digits, so "407" finds that user. */
+  private userIdSearch(normalizedSearch: string) {
+    if (!/^\d{1,15}$/.test(normalizedSearch)) return undefined;
+    const id = Number(normalizedSearch);
+    if (!Number.isSafeInteger(id) || id <= 0) return undefined;
+    return eq(users.id, id);
   }
 
   private normalizeUserSearch(search: string) {

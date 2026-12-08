@@ -83,6 +83,27 @@ router.patch(
   classifiedListingControllerInstance.update,
 );
 
+router.post(
+  "/:id/renew",
+  authMiddlewareInstance.authenticate,
+  validate({ params: ClassifiedIdParamSchema }),
+  classifiedListingControllerInstance.renew,
+);
+
+router.post(
+  "/:id/archive",
+  authMiddlewareInstance.authenticate,
+  validate({ params: ClassifiedIdParamSchema }),
+  classifiedListingControllerInstance.archive,
+);
+
+router.post(
+  "/:id/unarchive",
+  authMiddlewareInstance.authenticate,
+  validate({ params: ClassifiedIdParamSchema }),
+  classifiedListingControllerInstance.unarchive,
+);
+
 router.delete(
   "/:id",
   authMiddlewareInstance.authenticate,

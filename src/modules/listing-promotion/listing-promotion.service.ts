@@ -77,7 +77,7 @@ type PromotionUpdate = {
   promotionDiscountPercent: string | null;
   discount?: string | null;
   promotionStyleBadge?: string | null;
-  publishedAt: Date;
+  lastBumpedAt?: Date | null;
   updatedAt: Date;
 };
 
@@ -417,7 +417,6 @@ export class ListingPromotionService {
       promotionDiscountPercent: null,
       discount: null,
       promotionStyleBadge: null,
-      publishedAt: now,
       updatedAt: now,
     };
   }
@@ -432,7 +431,7 @@ export class ListingPromotionService {
       promotionUntil: null,
       promotionDiscountPercent: null,
       discount: null,
-      publishedAt: now,
+      lastBumpedAt: now,
       updatedAt: now,
     };
 
@@ -503,7 +502,7 @@ export class ListingPromotionService {
       promotionDiscountPercent: listing.promotionDiscountPercent ?? null,
       discount: listing.promotionDiscountPercent ?? null,
       promotionStyleBadge: null,
-      publishedAt: now,
+      lastBumpedAt: now,
       updatedAt: now,
     };
 

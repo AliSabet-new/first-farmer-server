@@ -5,11 +5,12 @@ import { foldPersianForSearch, persianLike } from "@/common/utils/persian-search
 import { toLatinDigits } from "@/common/utils/phone";
 import { users } from "@/config";
 
-/** Title/description + owner phone search for admin listing tables. */
+/** Title, description, listing code, and owner phone search for admin listing tables. */
 export function buildAdminListingOwnerSearch(
   search: string | undefined,
   titleCol: MySqlColumn,
   descriptionCol: MySqlColumn,
+  orderCodeCol?: MySqlColumn,
 ): SQL | undefined {
   if (!search?.trim()) return undefined;
 
@@ -27,5 +28,6 @@ export function buildAdminListingOwnerSearch(
     persianLike(titleCol, latin),
     persianLike(descriptionCol, latin),
     like(users.phone, `%${phoneNeedle}%`),
+    orderCodeCol ? like(orderCodeCol, `%${latin}%`) : undefined,
   );
 }

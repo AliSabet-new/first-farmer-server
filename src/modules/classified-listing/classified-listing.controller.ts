@@ -93,6 +93,21 @@ export class ClassifiedListingController {
     const data = await this.service.remove(req.userId!, Number(req.params.id));
     res.json(ApiResponse.success(data, "آگهی حذف شد"));
   });
+
+  renew = catchAsync(async (req, res) => {
+    const data = await this.service.renew(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "آگهی تمدید شد"));
+  });
+
+  archive = catchAsync(async (req, res) => {
+    const data = await this.service.archive(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "آگهی آرشیو شد"));
+  });
+
+  unarchive = catchAsync(async (req, res) => {
+    const data = await this.service.unarchive(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "آگهی از آرشیو خارج شد"));
+  });
 }
 
 export const classifiedListingControllerInstance = new ClassifiedListingController(classifiedListingServiceInstance, fileHelpers);

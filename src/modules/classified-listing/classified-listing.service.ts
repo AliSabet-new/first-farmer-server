@@ -38,6 +38,7 @@ import { videoServiceInstance } from "@modules/video";
 import {
   isListingVisibilityExpired,
   listingCategoryWhere,
+  listingRecencyOrder,
   listingWordSearchWhere,
   listingVisibilityMeta,
   listingVisibilityWhere,
@@ -45,6 +46,15 @@ import {
   publishableFeedWhere,
   publishedWithinWhere,
 } from "@modules/listing/listing-feed.utils";
+import {
+  archiveListingPatch,
+  assertArchivable,
+  assertOwnerNotBanned,
+  assertRenewable,
+  assertUnarchivable,
+  renewListingPatch,
+  unarchiveListingPatch,
+} from "@modules/listing/listing-lifecycle";
 import { listingTypeFeedWhere } from "@modules/listing/listing-type.utils";
 import { resolveCategorySubtreeIds } from "@modules/category/category-subtree.utils";
 import { listingWindowDays, platformSettingsServiceInstance } from "@modules/platform-settings";
@@ -88,8 +98,16 @@ export class ClassifiedListingService {
 
     const orderBy =
       sort === "oldest"
-        ? [promotionPinOrder(classifiedListings), asc(classifiedListings.publishedAt), asc(classifiedListings.id)]
-        : [promotionPinOrder(classifiedListings), desc(classifiedListings.publishedAt), desc(classifiedListings.id)];
+        ? [
+            promotionPinOrder(classifiedListings),
+            listingRecencyOrder(classifiedListings.lastBumpedAt, classifiedListings.publishedAt, "asc"),
+            asc(classifiedListings.id),
+          ]
+        : [
+            promotionPinOrder(classifiedListings),
+            listingRecencyOrder(classifiedListings.lastBumpedAt, classifiedListings.publishedAt, "desc"),
+            desc(classifiedListings.id),
+          ];
 
     const [rows, [{ total }]] = await Promise.all([
       this.db.instance
@@ -152,7 +170,10 @@ export class ClassifiedListingService {
           ),
         ),
       )
-      .orderBy(desc(classifiedListings.publishedAt), desc(classifiedListings.id))
+      .orderBy(
+        listingRecencyOrder(classifiedListings.lastBumpedAt, classifiedListings.publishedAt, "desc"),
+        desc(classifiedListings.id),
+      )
       .limit(limit);
 
     return this.packLandingList(rows);
@@ -186,7 +207,7 @@ export class ClassifiedListingService {
       .where(where)
       .orderBy(
         promotionPinOrder(classifiedListings),
-        desc(classifiedListings.publishedAt),
+        listingRecencyOrder(classifiedListings.lastBumpedAt, classifiedListings.publishedAt, "desc"),
         desc(classifiedListings.id),
       )
       .limit(clamped);
@@ -645,6 +666,42 @@ export class ClassifiedListingService {
     return { id, deleted: true };
   }
 
+  async renew(userId: number, id: number) {
+    const existing = await this.findOwnedRow(id, userId);
+    await assertOwnerNotBanned(this.db.instance, userId);
+    const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    const windowDays = listingWindowDays(expiry, "classified");
+    assertRenewable(existing, windowDays, "آگهی");
+    const now = new Date();
+    await this.db.instance
+      .update(classifiedListings)
+      .set(renewListingPatch(existing, now, windowDays))
+      .where(and(eq(classifiedListings.id, id), eq(classifiedListings.userId, userId), isNull(classifiedListings.deletedAt)));
+    return this.getMine(userId, id);
+  }
+
+  async archive(userId: number, id: number) {
+    const existing = await this.findOwnedRow(id, userId);
+    assertArchivable(existing, "آگهی");
+    const now = new Date();
+    await this.db.instance
+      .update(classifiedListings)
+      .set(archiveListingPatch(now))
+      .where(and(eq(classifiedListings.id, id), eq(classifiedListings.userId, userId), isNull(classifiedListings.deletedAt)));
+    return this.getMine(userId, id);
+  }
+
+  async unarchive(userId: number, id: number) {
+    const existing = await this.findOwnedRow(id, userId);
+    assertUnarchivable(existing, "آگهی");
+    const now = new Date();
+    await this.db.instance
+      .update(classifiedListings)
+      .set(unarchiveListingPatch(now))
+      .where(and(eq(classifiedListings.id, id), eq(classifiedListings.userId, userId), isNull(classifiedListings.deletedAt)));
+    return this.getMine(userId, id);
+  }
+
   private assertMediaCount(mediaPaths: string[]) {
     if (mediaPaths.length < 1 || mediaPaths.length > 10) {
       throw new AppError("حداقل ۱ و حداکثر ۱۰ تصویر الزامی است.", 400);
@@ -772,7 +829,7 @@ export class ClassifiedListingService {
 
     return query.orderBy(
       promotionPinOrder(classifiedListings),
-      desc(classifiedListings.publishedAt),
+      listingRecencyOrder(classifiedListings.lastBumpedAt, classifiedListings.publishedAt, "desc"),
       desc(classifiedListings.id),
     );
   }

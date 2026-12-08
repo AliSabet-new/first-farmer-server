@@ -38,6 +38,8 @@ export const OWNER_PRODUCT_DETAIL_SELECT = {
   address: ownerProductRegistrations.address,
   district: ownerProductRegistrations.district,
   status: ownerProductRegistrations.status,
+  archivedAt: ownerProductRegistrations.archivedAt,
+  lastBumpedAt: ownerProductRegistrations.lastBumpedAt,
   approvalStatus: ownerProductRegistrations.approvalStatus,
   approvalRejectReason: ownerProductRegistrations.approvalRejectReason,
   updatedAt: ownerProductRegistrations.updatedAt,

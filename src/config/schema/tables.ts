@@ -313,6 +313,10 @@ export const classifiedListings = mysqlTable(
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     /** Admin-set end of the public window. Null falls back to platform listing_expiry days. */
     expiresAt: timestamp("expires_at", { fsp: 3, mode: "date" }),
+    /** Set while the owner has archived the row. Public feeds hide it; the row is not deleted. */
+    archivedAt: timestamp("archived_at", { fsp: 3, mode: "date" }),
+    /** Paid promotion bump. Feed recency uses this ahead of published_at; it does not move expiry. */
+    lastBumpedAt: timestamp("last_bumped_at", { fsp: 3, mode: "date" }),
     /** Aval `first_message`: SMS already sent on admin create. Later edits are in-app only. */
     firstMessage: boolean("first_message").notNull().default(false),
     viewCount: int("view_count", { unsigned: true }).notNull().default(0),
@@ -331,6 +335,7 @@ export const classifiedListings = mysqlTable(
     index("ix_classified_listings_category_feed").on(t.categoryId, t.status, t.approvalStatus),
     index("ix_classified_listings_created_at").on(t.createdAt),
     index("ix_classified_listings_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
+    index("ix_classified_listings_archived_at").on(t.archivedAt),
     uniqueIndex("uk_classified_listings_order_code").on(t.orderCode),
   ],
 );
@@ -393,6 +398,10 @@ export const ownerProductRegistrations = mysqlTable(
     publishedAt: timestamp("published_at", { fsp: 3, mode: "date" }),
     /** Admin-set end of the public window. Null falls back to platform listing_expiry days. */
     expiresAt: timestamp("expires_at", { fsp: 3, mode: "date" }),
+    /** Set while the owner has archived the row. Public feeds hide it; the row is not deleted. */
+    archivedAt: timestamp("archived_at", { fsp: 3, mode: "date" }),
+    /** Paid promotion bump. Feed recency uses this ahead of published_at; it does not move expiry. */
+    lastBumpedAt: timestamp("last_bumped_at", { fsp: 3, mode: "date" }),
     /** Aval `first_message`: SMS already sent on admin create. Later edits are in-app only. */
     firstMessage: boolean("first_message").notNull().default(false),
     viewCount: int("view_count", { unsigned: true }).notNull().default(0),
@@ -415,6 +424,7 @@ export const ownerProductRegistrations = mysqlTable(
     index("ix_opr_created_at").on(t.createdAt),
     index("ix_opr_promotion_feed").on(t.promotionTier, t.promotionUntil, t.publishedAt),
     index("ix_opr_process_status").on(t.processStatus, t.harvestedAt),
+    index("ix_opr_archived_at").on(t.archivedAt),
     uniqueIndex("uk_opr_order_code").on(t.orderCode),
   ],
 );

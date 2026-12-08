@@ -70,6 +70,27 @@ router.patch(
   ownerProductControllerInstance.update,
 );
 
+router.post(
+  "/:id/renew",
+  authMiddlewareInstance.authenticate,
+  validate({ params: OwnerProductIdParamSchema }),
+  ownerProductControllerInstance.renew,
+);
+
+router.post(
+  "/:id/archive",
+  authMiddlewareInstance.authenticate,
+  validate({ params: OwnerProductIdParamSchema }),
+  ownerProductControllerInstance.archive,
+);
+
+router.post(
+  "/:id/unarchive",
+  authMiddlewareInstance.authenticate,
+  validate({ params: OwnerProductIdParamSchema }),
+  ownerProductControllerInstance.unarchive,
+);
+
 router.delete(
   "/:id",
   authMiddlewareInstance.authenticate,

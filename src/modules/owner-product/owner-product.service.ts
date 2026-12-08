@@ -46,6 +46,7 @@ import { videoServiceInstance } from "@modules/video";
 import {
   isListingVisibilityExpired,
   listingCategoryWhere,
+  listingRecencyOrder,
   listingWordSearchWhere,
   listingVisibilityMeta,
   listingVisibilityWhere,
@@ -53,6 +54,15 @@ import {
   publishableFeedWhere,
   publishedWithinWhere,
 } from "@modules/listing/listing-feed.utils";
+import {
+  archiveListingPatch,
+  assertArchivable,
+  assertOwnerNotBanned,
+  assertRenewable,
+  assertUnarchivable,
+  renewListingPatch,
+  unarchiveListingPatch,
+} from "@modules/listing/listing-lifecycle";
 import { resolveCategorySubtreeIds } from "@modules/category/category-subtree.utils";
 import { listingWindowDays, platformSettingsServiceInstance } from "@modules/platform-settings";
 import { fetchSellerBusinessByUserId } from "@modules/business/seller-badge.utils";
@@ -112,12 +122,12 @@ export class OwnerProductService {
       sort === "oldest"
         ? [
             promotionPinOrder(ownerProductRegistrations),
-            asc(ownerProductRegistrations.publishedAt),
+            listingRecencyOrder(ownerProductRegistrations.lastBumpedAt, ownerProductRegistrations.publishedAt, "asc"),
             asc(ownerProductRegistrations.id),
           ]
         : [
             promotionPinOrder(ownerProductRegistrations),
-            desc(ownerProductRegistrations.publishedAt),
+            listingRecencyOrder(ownerProductRegistrations.lastBumpedAt, ownerProductRegistrations.publishedAt, "desc"),
             desc(ownerProductRegistrations.id),
           ];
 
@@ -185,7 +195,10 @@ export class OwnerProductService {
           ),
         ),
       )
-      .orderBy(desc(ownerProductRegistrations.publishedAt), desc(ownerProductRegistrations.id))
+      .orderBy(
+        listingRecencyOrder(ownerProductRegistrations.lastBumpedAt, ownerProductRegistrations.publishedAt, "desc"),
+        desc(ownerProductRegistrations.id),
+      )
       .limit(limit);
 
     return this.packLandingList(rows);
@@ -226,7 +239,7 @@ export class OwnerProductService {
       .where(where)
       .orderBy(
         promotionPinOrder(ownerProductRegistrations),
-        desc(ownerProductRegistrations.publishedAt),
+        listingRecencyOrder(ownerProductRegistrations.lastBumpedAt, ownerProductRegistrations.publishedAt, "desc"),
         desc(ownerProductRegistrations.id),
       )
       .limit(fetchLimit);
@@ -737,6 +750,60 @@ export class OwnerProductService {
     return { id, deleted: true };
   }
 
+  async renew(userId: number, id: number) {
+    const existing = await this.findOwnedRow(id, userId);
+    await assertOwnerNotBanned(this.db.instance, userId);
+    const expiry = await platformSettingsServiceInstance.get("listing_expiry");
+    const windowDays = listingWindowDays(expiry, "ownerProduct");
+    assertRenewable(existing, windowDays, "محصول");
+    const now = new Date();
+    await this.db.instance
+      .update(ownerProductRegistrations)
+      .set(renewListingPatch(existing, now, windowDays))
+      .where(
+        and(
+          eq(ownerProductRegistrations.id, id),
+          eq(ownerProductRegistrations.userId, userId),
+          isNull(ownerProductRegistrations.deletedAt),
+        ),
+      );
+    return this.getMine(userId, id);
+  }
+
+  async archive(userId: number, id: number) {
+    const existing = await this.findOwnedRow(id, userId);
+    assertArchivable(existing, "محصول");
+    const now = new Date();
+    await this.db.instance
+      .update(ownerProductRegistrations)
+      .set(archiveListingPatch(now))
+      .where(
+        and(
+          eq(ownerProductRegistrations.id, id),
+          eq(ownerProductRegistrations.userId, userId),
+          isNull(ownerProductRegistrations.deletedAt),
+        ),
+      );
+    return this.getMine(userId, id);
+  }
+
+  async unarchive(userId: number, id: number) {
+    const existing = await this.findOwnedRow(id, userId);
+    assertUnarchivable(existing, "محصول");
+    const now = new Date();
+    await this.db.instance
+      .update(ownerProductRegistrations)
+      .set(unarchiveListingPatch(now))
+      .where(
+        and(
+          eq(ownerProductRegistrations.id, id),
+          eq(ownerProductRegistrations.userId, userId),
+          isNull(ownerProductRegistrations.deletedAt),
+        ),
+      );
+    return this.getMine(userId, id);
+  }
+
   private assertMediaCount(mediaPaths: string[]) {
     if (mediaPaths.length < 1 || mediaPaths.length > 10) {
       throw new AppError("حداقل ۱ و حداکثر ۱۰ تصویر الزامی است.", 400);
@@ -882,7 +949,7 @@ export class OwnerProductService {
 
     return query.orderBy(
       promotionPinOrder(ownerProductRegistrations),
-      desc(ownerProductRegistrations.publishedAt),
+      listingRecencyOrder(ownerProductRegistrations.lastBumpedAt, ownerProductRegistrations.publishedAt, "desc"),
       desc(ownerProductRegistrations.id),
     );
   }

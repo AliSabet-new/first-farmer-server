@@ -7,6 +7,7 @@ import { DBService, dbServiceInstance } from "@/core";
 import { LocationService, locationServiceInstance } from "@modules/location";
 import { classifiedListingServiceInstance } from "@modules/classified-listing/classified-listing.service";
 import {
+  listingExpiresAtFromPublish,
   listingVisibilityExpiredWhere,
   listingVisibilityWhere,
   withAdminListingVisibilityMeta,
@@ -215,14 +216,16 @@ export class AdminClassifiedListingService {
       ownerLastName,
     });
     const created = await classifiedListingServiceInstance.create(userId, listing, mediaPaths, actorUserId);
+    const publishedAt = listing.publishedAt ?? created.publishedAt ?? new Date();
+    const expirySettings = await platformSettingsServiceInstance.get("listing_expiry");
     // Admin create is publishing pipeline: approve/activate; respect scheduled publishedAt.
     await this.db.instance
       .update(classifiedListings)
       .set({
         approvalStatus: "APPROVED",
         status: "ACTIVE",
-        publishedAt: listing.publishedAt ?? created.publishedAt ?? new Date(),
-        expiresAt: expiresAt ?? null,
+        publishedAt,
+        expiresAt: expiresAt ?? listingExpiresAtFromPublish(publishedAt, listingWindowDays(expirySettings, "classified")),
         firstMessage: true,
         updatedAt: new Date(),
       })
@@ -246,6 +249,7 @@ export class AdminClassifiedListingService {
     const [before] = await this.db.instance
       .select({
         publishedAt: classifiedListings.publishedAt,
+        expiresAt: classifiedListings.expiresAt,
         approvalStatus: classifiedListings.approvalStatus,
         firstMessage: classifiedListings.firstMessage,
         userId: classifiedListings.userId,
@@ -267,6 +271,16 @@ export class AdminClassifiedListingService {
       publishedAt: data.publishedAt,
       before,
     });
+    const publishedForExpiry = publishedAtPatch instanceof Date ? publishedAtPatch : before?.publishedAt ?? null;
+    const expirySettings = await platformSettingsServiceInstance.get("listing_expiry");
+    const expiresAtPatch =
+      data.expiresAt instanceof Date
+        ? data.expiresAt
+        : before?.expiresAt
+          ? undefined
+          : publishedForExpiry instanceof Date
+            ? listingExpiresAtFromPublish(publishedForExpiry, listingWindowDays(expirySettings, "classified"))
+            : undefined;
 
     const payload = patchPayload({
       title: data.title,
@@ -302,7 +316,7 @@ export class AdminClassifiedListingService {
       approvalRejectReason: rejectReasonPatch,
       status: statusPatch,
       publishedAt: publishedAtPatch,
-      expiresAt: data.expiresAt,
+      expiresAt: expiresAtPatch,
     });
 
     // Bring-to-top (publishedAt bump) must not revive an expired upgrade — detach it.
@@ -445,7 +459,12 @@ export class AdminClassifiedListingService {
       userId ? eq(classifiedListings.userId, userId) : undefined,
       listingType ? eq(classifiedListings.listingType, listingType) : undefined,
       expiryFilter,
-      buildAdminListingOwnerSearch(search, classifiedListings.title, classifiedListings.description),
+      buildAdminListingOwnerSearch(
+        search,
+        classifiedListings.title,
+        classifiedListings.description,
+        classifiedListings.orderCode,
+      ),
     );
   }
 

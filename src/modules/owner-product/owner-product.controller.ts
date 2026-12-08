@@ -90,6 +90,21 @@ export class OwnerProductController {
     const data = await this.service.remove(req.userId!, Number(req.params.id));
     res.json(ApiResponse.success(data, "محصول حذف شد"));
   });
+
+  renew = catchAsync(async (req, res) => {
+    const data = await this.service.renew(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "محصول تمدید شد"));
+  });
+
+  archive = catchAsync(async (req, res) => {
+    const data = await this.service.archive(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "محصول آرشیو شد"));
+  });
+
+  unarchive = catchAsync(async (req, res) => {
+    const data = await this.service.unarchive(req.userId!, Number(req.params.id));
+    res.json(ApiResponse.success(data, "محصول از آرشیو خارج شد"));
+  });
 }
 
 export const ownerProductControllerInstance = new OwnerProductController(ownerProductServiceInstance, fileHelpers);

@@ -34,6 +34,8 @@ export const CLASSIFIED_DETAIL_SELECT = {
   status: classifiedListings.status,
   approvalStatus: classifiedListings.approvalStatus,
   approvalRejectReason: classifiedListings.approvalRejectReason,
+  archivedAt: classifiedListings.archivedAt,
+  lastBumpedAt: classifiedListings.lastBumpedAt,
   updatedAt: classifiedListings.updatedAt,
 };
 

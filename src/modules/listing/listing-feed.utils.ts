@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import type { MySqlColumn } from "drizzle-orm/mysql-core";
 
 import {
@@ -28,6 +28,7 @@ type PublishableCols = {
   approvalStatus: MySqlColumn;
   deletedAt: MySqlColumn;
   publishedAt: MySqlColumn;
+  archivedAt?: MySqlColumn;
 };
 
 export function publishableFeedWhere(cols: PublishableCols, now = new Date()) {
@@ -36,7 +37,22 @@ export function publishableFeedWhere(cols: PublishableCols, now = new Date()) {
     eq(cols.approvalStatus, "APPROVED"),
     isNull(cols.deletedAt),
     or(isNull(cols.publishedAt), lte(cols.publishedAt, now)),
+    ...("archivedAt" in cols && cols.archivedAt ? [isNull(cols.archivedAt)] : []),
   );
+}
+
+/** Paid bumps rise in the feed without moving published_at or expires_at. */
+export function listingRecencyOrder(
+  lastBumpedAt: MySqlColumn,
+  publishedAt: MySqlColumn,
+  direction: "asc" | "desc" = "desc",
+) {
+  const recency = sql`COALESCE(${lastBumpedAt}, ${publishedAt})`;
+  return direction === "asc" ? asc(recency) : desc(recency);
+}
+
+export function listingExpiresAtFromPublish(publishedAt: Date, windowDays: number) {
+  return new Date(publishedAt.getTime() + windowDays * MS_DAY);
 }
 
 export function listingSearchWhere(titleCol: MySqlColumn, search?: string) {

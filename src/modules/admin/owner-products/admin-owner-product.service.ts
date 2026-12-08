@@ -14,6 +14,7 @@ import { videoServiceInstance } from "@modules/video";
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { OWNER_PRODUCT_ADMIN_LIST_SELECT } from "@modules/owner-product/owner-product.constants";
 import {
+  listingExpiresAtFromPublish,
   listingVisibilityExpiredWhere,
   listingVisibilityWhere,
   withAdminListingVisibilityMeta,
@@ -217,14 +218,16 @@ export class AdminOwnerProductService {
       ownerLastName,
     });
     const created = await ownerProductServiceInstance.create(userId, product, mediaPaths, actorUserId);
+    const publishedAt = product.publishedAt ?? created.publishedAt ?? new Date();
+    const expirySettings = await platformSettingsServiceInstance.get("listing_expiry");
     // Admin create is publishing pipeline: approve/activate; respect scheduled publishedAt.
     await this.db.instance
       .update(ownerProductRegistrations)
       .set({
         approvalStatus: "APPROVED",
         status: "ACTIVE",
-        publishedAt: product.publishedAt ?? created.publishedAt ?? new Date(),
-        expiresAt: expiresAt ?? null,
+        publishedAt,
+        expiresAt: expiresAt ?? listingExpiresAtFromPublish(publishedAt, listingWindowDays(expirySettings, "ownerProduct")),
         firstMessage: true,
         updatedAt: new Date(),
       })
@@ -248,6 +251,7 @@ export class AdminOwnerProductService {
     const [before] = await this.db.instance
       .select({
         publishedAt: ownerProductRegistrations.publishedAt,
+        expiresAt: ownerProductRegistrations.expiresAt,
         approvalStatus: ownerProductRegistrations.approvalStatus,
         processStatus: ownerProductRegistrations.processStatus,
         preSaleDays: ownerProductRegistrations.preSaleDays,
@@ -272,6 +276,16 @@ export class AdminOwnerProductService {
       publishedAt: data.publishedAt,
       before,
     });
+    const publishedForExpiry = publishedAtPatch instanceof Date ? publishedAtPatch : before?.publishedAt ?? null;
+    const expirySettings = await platformSettingsServiceInstance.get("listing_expiry");
+    const expiresAtPatch =
+      data.expiresAt instanceof Date
+        ? data.expiresAt
+        : before?.expiresAt
+          ? undefined
+          : publishedForExpiry instanceof Date
+            ? listingExpiresAtFromPublish(publishedForExpiry, listingWindowDays(expirySettings, "ownerProduct"))
+            : undefined;
 
     const payload = patchPayload({
       title: data.title,
@@ -328,7 +342,7 @@ export class AdminOwnerProductService {
       approvalRejectReason: rejectReasonPatch,
       status: statusPatch,
       publishedAt: publishedAtPatch,
-      expiresAt: data.expiresAt,
+      expiresAt: expiresAtPatch,
     });
 
     // Bring-to-top (publishedAt bump) must not revive an expired upgrade — detach it.
@@ -472,6 +486,7 @@ export class AdminOwnerProductService {
         search,
         ownerProductRegistrations.title,
         ownerProductRegistrations.description,
+        ownerProductRegistrations.orderCode,
       ),
     );
   }
