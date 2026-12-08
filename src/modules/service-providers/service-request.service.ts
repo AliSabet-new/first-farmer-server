@@ -1162,7 +1162,12 @@ export class ServiceRequestService {
       isNull(serviceRequests.deletedAt),
       category ? eq(serviceRequests.category, category) : undefined,
       status ? eq(serviceRequests.status, status) : undefined,
-      approvalStatus ? eq(serviceRequests.approvalStatus, approvalStatus) : undefined,
+      approvalStatus
+        ? and(
+            eq(serviceRequests.approvalStatus, approvalStatus),
+            approvalStatus === "PENDING" ? eq(serviceRequests.status, "PENDING_ADMIN") : undefined,
+          )
+        : undefined,
       needle ? persianLike(serviceRequests.title, needle) : undefined,
     );
 

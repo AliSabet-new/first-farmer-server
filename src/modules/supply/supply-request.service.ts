@@ -1398,7 +1398,10 @@ export class SupplyRequestService {
       isNull(t.requests.deletedAt),
       status ? eq(t.requests.status, status) : undefined,
       approvalStatus
-        ? eq(t.requests.approvalStatus, approvalStatus)
+        ? and(
+            eq(t.requests.approvalStatus, approvalStatus),
+            approvalStatus === "PENDING" ? eq(t.requests.status, "PENDING_ADMIN") : undefined,
+          )
         : eq(t.requests.visibility, "OPEN"),
       needle
         ? or(
