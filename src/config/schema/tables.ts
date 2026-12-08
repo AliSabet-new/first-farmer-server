@@ -2776,6 +2776,45 @@ export const supplierRfpCreditAccounts = mysqlTable(
   (t) => [uniqueIndex("uk_supplier_rfp_credit_accounts_business").on(t.businessId)],
 );
 
+/** One SMS balance per user (supplier owner or service provider). */
+export const requestAlertSmsAccounts = mysqlTable(
+  "request_alert_sms_accounts",
+  {
+    id: bigPk(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    creditsRemaining: int("credits_remaining").notNull().default(0),
+    periodFreeUsed: int("period_free_used").notNull().default(0),
+    periodStartedAt: timestamp("period_started_at", { fsp: 3, mode: "date" }).notNull().defaultNow(),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("uq_request_alert_sms_accounts_user").on(t.userId),
+    index("ix_request_alert_sms_accounts_deleted_at").on(t.deletedAt),
+  ],
+);
+
+export const requestAlertSmsLedger = mysqlTable(
+  "request_alert_sms_ledger",
+  {
+    id: bigPk(),
+    userId: bigint("user_id", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    delta: int("delta").notNull(),
+    reason: mysqlEnum("reason", ["FREE_QUOTA", "SEND", "PACK_PURCHASE"]).notNull(),
+    alertKind: mysqlEnum("alert_kind", ["SUPPLY", "SERVICE"]),
+    requestId: bigint("request_id", { mode: "number", unsigned: true }),
+    description: varchar("description", { length: 255 }),
+    ...timestamps(),
+  },
+  (t) => [
+    index("ix_request_alert_sms_ledger_user").on(t.userId),
+    index("ix_request_alert_sms_ledger_deleted_at").on(t.deletedAt),
+  ],
+);
+
 export const supplierRfpCreditLedger = mysqlTable(
   "supplier_rfp_credit_ledger",
   {

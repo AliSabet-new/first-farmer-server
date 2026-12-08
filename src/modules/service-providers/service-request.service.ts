@@ -18,6 +18,7 @@ import { persianLike } from "@/common/utils/persian-search.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
+import { requestAlertSmsServiceInstance } from "@modules/request-alert-sms/request-alert-sms.service";
 import { conversationServiceInstance } from "@modules/conversation";
 import { unlockRequestsFromApprovedApplication } from "@modules/business/national-id-uniqueness.utils";
 import { serviceProfileServiceInstance } from "@modules/service-providers/service-profile.service";
@@ -1391,6 +1392,11 @@ export class ServiceRequestService {
           metadata: { requestId },
           webPush: true,
         });
+        await requestAlertSmsServiceInstance.notifyUsers([owner.ownerUserId], {
+          kind: "service",
+          title: request.title,
+          requestId,
+        });
       }
       return;
     }
@@ -1449,6 +1455,10 @@ export class ServiceRequestService {
           metadata: { requestId },
         }),
       ),
+    );
+    await requestAlertSmsServiceInstance.notifyUsers(
+      matched.slice(0, 40).map((p) => p.ownerUserId),
+      { kind: "service", title: request.title, requestId },
     );
   }
 

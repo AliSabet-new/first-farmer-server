@@ -2,6 +2,11 @@ export type AuthActivityType = "LOGIN" | "LOGOUT" | "VERIFY_OTP";
 
 export interface AppEventMap {
   "sms.otp": { phone: string; code: string };
+  "sms.requestAlert": {
+    phone: string;
+    title: string;
+    kind: "supply" | "service";
+  };
   "sms.listingApproved": {
     phone: string;
     title: string;

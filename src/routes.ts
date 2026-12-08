@@ -2,6 +2,7 @@
 import { Router } from "express";
 
 import { smsServiceInstance } from "@/modules/sms/sms.listener";
+import { requestAlertSmsRoutes } from "@modules/request-alert-sms/request-alert-sms.routes";
 
 import { authRoutes } from "@modules/auth";
 import { identityRoutes } from "@modules/identity";
@@ -153,6 +154,7 @@ rootRouter.use("/services/:category", serviceCategoryRoutes);
 rootRouter.use("/service-offerings", serviceOfferingsPublicRoutes);
 rootRouter.use("/service-jobs", serviceJobsRoutes);
 rootRouter.use("/me/service", meServiceRoutes);
+rootRouter.use("/me/request-alert-sms", requestAlertSmsRoutes);
 
 // ─── Admin ───────────────────────────────────────────────────────────────────
 rootRouter.use("/admin", adminRoutes);

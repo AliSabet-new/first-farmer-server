@@ -17,6 +17,7 @@ import {
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { locationServiceInstance } from "@modules/location";
 import { notificationServiceInstance } from "@modules/notification/notification.service";
+import { requestAlertSmsServiceInstance } from "@modules/request-alert-sms/request-alert-sms.service";
 import { conversationServiceInstance } from "@modules/conversation";
 import { businessServiceInstance } from "@modules/business/business.service";
 import { TRUST_LEVEL } from "@modules/business/supplier-trust.constants";
@@ -2078,6 +2079,11 @@ export class SupplyRequestService {
       metadata: { requestId, kind, businessId },
       webPush: true,
     });
+    await requestAlertSmsServiceInstance.notifyUsers([biz.ownerUserId], {
+      kind: "supply",
+      title: message,
+      requestId,
+    });
   }
 
   private async activeChildOwnerIds(kind: BusinessKind) {
@@ -2136,6 +2142,11 @@ export class SupplyRequestService {
         }),
       ),
     );
+    await requestAlertSmsServiceInstance.notifyUsers(ownerIds, {
+      kind: "supply",
+      title: request.title?.trim() || title,
+      requestId: request.id,
+    });
   }
 
   /** Suppliers whose inbox would include this OPEN request at approval time (gold wave). */

@@ -59,6 +59,10 @@ export const FARAZ_SMS_API_KEY = process.env.FARAZ_SMS_API_KEY || "";
 export const FARAZ_SMS_NUMBER1 = process.env.FARAZ_SMS_NUMBER1 || "";
 export const FARAZ_SMS_NUMBER2 = process.env.FARAZ_SMS_NUMBER2 || "";
 export const FARAZ_SMS_BASE_URL = process.env.FARAZ_SMS_BASE_URL || "";
+/** Pattern for “new supply request” SMS. Empty until you paste the Faraz pattern id. */
+export const FARAZ_SMS_SUPPLY_REQUEST_PATTERN_ID = process.env.FARAZ_SMS_SUPPLY_REQUEST_PATTERN_ID || "";
+/** Pattern for “new service request” SMS. Empty until you paste the Faraz pattern id. */
+export const FARAZ_SMS_SERVICE_REQUEST_PATTERN_ID = process.env.FARAZ_SMS_SERVICE_REQUEST_PATTERN_ID || "";
 
 export const WEB_PUSH_VAPID_PUBLIC_KEY = process.env.WEB_PUSH_VAPID_PUBLIC_KEY || "";
 export const WEB_PUSH_VAPID_PRIVATE_KEY = process.env.WEB_PUSH_VAPID_PRIVATE_KEY || "";

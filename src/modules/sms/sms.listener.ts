@@ -16,6 +16,10 @@ import {
   FARAZ_SMS_PROP_SCHEDULE_PATTERN_ID,
 } from "@/common/constants";
 import { httpClientInstance } from "@/modules/sms/http/http-client";
+import {
+  buildRequestAlertSmsBody,
+  type RequestAlertKind,
+} from "@modules/request-alert-sms/request-alert-sms.rules";
 
 const NUMBER1 = FARAZ_SMS_NUMBER1;
 const NUMBER2 = FARAZ_SMS_NUMBER2;
@@ -136,6 +140,20 @@ class SmsService {
       });
     } catch (error) {
       console.error("[SMS] sendOTP error:", smsErrorDetail(error));
+    }
+  }
+
+  /** New supply or service request. Same path as OTP: event in, Faraz pattern out. Off until env is filled. */
+  async sendRequestAlert(phone: string, title: string, kind: RequestAlertKind): Promise<void> {
+    const payload = buildRequestAlertSmsBody({ phone, title, kind, sender: otpSender() });
+    if (!payload) {
+      console.warn("[SMS] request alert disabled or pattern missing; skip");
+      return;
+    }
+    try {
+      await httpClientInstance.smsApi().post("", payload);
+    } catch (error) {
+      console.error("[SMS] sendRequestAlert error:", smsErrorDetail(error));
     }
   }
 
@@ -300,6 +318,10 @@ class SmsService {
 
     eventEmitterServiceInstance.on("sms.otp", ({ phone, code }: { phone: string; code: string }) => {
       void this.sendOTP(phone, code);
+    });
+
+    eventEmitterServiceInstance.on("sms.requestAlert", ({ phone, title, kind }) => {
+      void this.sendRequestAlert(phone, title, kind);
     });
 
     eventEmitterServiceInstance.on("sms.listingApproved", (payload) => {

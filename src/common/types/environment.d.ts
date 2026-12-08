@@ -29,6 +29,14 @@ declare global {
       FARAZ_SMS_NUMBER1?: string;
       FARAZ_SMS_NUMBER2?: string;
       FARAZ_SMS_BASE_URL?: string;
+      FARAZ_SMS_SUPPLY_REQUEST_PATTERN_ID?: string;
+      FARAZ_SMS_SERVICE_REQUEST_PATTERN_ID?: string;
+      /** Must be the string "true" before request-alert SMS is sent. */
+      REQUEST_ALERT_SMS_ENABLED?: string;
+      REQUEST_ALERT_SMS_FREE_QUOTA?: string;
+      REQUEST_ALERT_SMS_PACK_20_TOMAN?: string;
+      REQUEST_ALERT_SMS_PACK_50_TOMAN?: string;
+      REQUEST_ALERT_SMS_PACK_100_TOMAN?: string;
       WEB_PUSH_VAPID_PUBLIC_KEY?: string;
       WEB_PUSH_VAPID_PRIVATE_KEY?: string;
       WEB_PUSH_VAPID_SUBJECT?: string;
