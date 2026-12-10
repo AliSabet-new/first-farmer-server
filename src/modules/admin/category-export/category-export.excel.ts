@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 
 import { formatExportDate, type ExportRow } from "@modules/admin/category-export/category-export.rules";
 
-export const EXPORT_SHEET_NAME = "استخراج";
+export const EXPORT_SHEET_NAME = "شماره‌ها";
 
 export const EXPORT_COLUMNS = [
   { header: "ردیف", key: "rowNumber", width: 10 },

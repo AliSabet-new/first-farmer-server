@@ -33,6 +33,7 @@ export class CategoryExportRepository {
         id: categories.id,
         name: categories.name,
         domain: categories.domain,
+        parentId: categories.parentId,
       })
       .from(categories)
       .where(isNull(categories.deletedAt))
