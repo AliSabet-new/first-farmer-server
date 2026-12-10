@@ -30,9 +30,14 @@ export class AdminCategoryExportService {
     return this.repository.listCategories();
   }
 
-  async export(categoryId: number, type: CategoryExportType, now = new Date()): Promise<CategoryExportFile> {
+  async export(
+    categoryId: number,
+    type: CategoryExportType,
+    titleSearch?: string,
+    now = new Date(),
+  ): Promise<CategoryExportFile> {
     const category = await this.repository.findLiveCategory(categoryId);
-    const rows = await this.collectRows(category, type, now);
+    const rows = await this.collectRows(category, type, titleSearch, now);
     const prepared = prepareExportRows(rows);
 
     return {
@@ -45,6 +50,7 @@ export class AdminCategoryExportService {
   private async collectRows(
     category: LiveExportCategory,
     type: CategoryExportType,
+    titleSearch: string | undefined,
     now: Date,
   ): Promise<ExportRow[]> {
     const expiry = await platformSettingsServiceInstance.get("listing_expiry");
@@ -54,7 +60,7 @@ export class AdminCategoryExportService {
       rows.push(
         ...this.mapRows(
           "AD",
-          await this.repository.listClassified(category.categoryIds),
+          await this.repository.listClassified(category.categoryIds, titleSearch),
           category.name,
           now,
           listingWindowDays(expiry, "classified"),
@@ -65,7 +71,7 @@ export class AdminCategoryExportService {
       rows.push(
         ...this.mapRows(
           "PRODUCT",
-          await this.repository.listProducts(category.categoryIds),
+          await this.repository.listProducts(category.categoryIds, titleSearch),
           category.name,
           now,
           listingWindowDays(expiry, "ownerProduct"),

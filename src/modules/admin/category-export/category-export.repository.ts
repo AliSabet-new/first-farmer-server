@@ -71,20 +71,26 @@ export class CategoryExportRepository {
     };
   }
 
-  listClassified(categoryIds: number[]): Promise<ExportSourceRow[]> {
-    return this.list(categoryIds, classifiedExportQuery);
+  listClassified(categoryIds: number[], titleSearch?: string): Promise<ExportSourceRow[]> {
+    return this.list(categoryIds, classifiedExportQuery, titleSearch);
   }
 
-  listProducts(categoryIds: number[]): Promise<ExportSourceRow[]> {
-    return this.list(categoryIds, productExportQuery);
+  listProducts(categoryIds: number[], titleSearch?: string): Promise<ExportSourceRow[]> {
+    return this.list(categoryIds, productExportQuery, titleSearch);
   }
 
   private list(
     categoryIds: number[],
-    query: (database: ExportDatabase, categoryIds: number[], cursor: { createdAt: Date; id: number } | null) => PromiseLike<readonly ExportSourceRow[]>,
+    query: (
+      database: ExportDatabase,
+      categoryIds: number[],
+      cursor: { createdAt: Date; id: number } | null,
+      titleSearch?: string,
+    ) => PromiseLike<readonly ExportSourceRow[]>,
+    titleSearch?: string,
   ): Promise<ExportSourceRow[]> {
     if (categoryIds.length === 0) throw createError(Errors.NotFound);
     const database = this.database.instance as unknown as ExportDatabase;
-    return collectInBatches((cursor) => query(database, categoryIds, cursor));
+    return collectInBatches((cursor) => query(database, categoryIds, cursor, titleSearch));
   }
 }

@@ -20,10 +20,10 @@ export class AdminCategoryExportController {
   });
 
   exportFile = catchAsync(async (req, res) => {
-    const { categoryId, type } = req.validatedQuery as AdminCategoryExportQueryType;
+    const { categoryId, type, title } = req.validatedQuery as AdminCategoryExportQueryType;
     assertCategoryExportAccess(req.adminPermissions, type);
 
-    const file = await this.service.export(categoryId, type);
+    const file = await this.service.export(categoryId, type, title);
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
     res.setHeader("Cache-Control", "no-store");

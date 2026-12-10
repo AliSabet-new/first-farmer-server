@@ -360,6 +360,16 @@ describe("category export queries", () => {
     expect(compiled.sql.toLowerCase()).toContain("limit ?");
     expect(compiled.params).toContain(EXPORT_BATCH_SIZE);
   });
+
+  test("title search matches the listing title and still keeps the category rules", () => {
+    const compiled = classifiedExportQuery(database, [3], null, "برنج").toSQL();
+    const where = whereClause(compiled.sql).toLowerCase();
+
+    expect(where).toContain("like");
+    expect(where).toContain("`title`");
+    expect(where).toContain("`deleted_at` is null");
+    expect(compiled.params.some((param) => String(param).includes("برنج"))).toBe(true);
+  });
 });
 
 describe("category export batches", () => {

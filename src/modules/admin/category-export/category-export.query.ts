@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, lt, ne, or, type SQL } from "drizzle-or
 import type { AnyMySqlColumn } from "drizzle-orm/mysql-core";
 import type { MySql2Database } from "drizzle-orm/mysql2";
 
+import { persianLike } from "@/common/utils/persian-search.utils";
 import { categories, classifiedListings, ownerProductRegistrations, users } from "@/config/schema/tables";
 
 import {
@@ -49,20 +50,40 @@ const productColumns = {
   createdAt: ownerProductRegistrations.createdAt,
 };
 
-function listingWhere(categoryId: AnyMySqlColumn, deletedAt: AnyMySqlColumn, approvalStatus: AnyMySqlColumn, categoryIds: number[]) {
-  return and(inArray(categoryId, categoryIds), isNull(deletedAt), ne(approvalStatus, EXCLUDED_APPROVAL_STATUS));
+function listingWhere(
+  categoryId: AnyMySqlColumn,
+  deletedAt: AnyMySqlColumn,
+  approvalStatus: AnyMySqlColumn,
+  title: AnyMySqlColumn,
+  categoryIds: number[],
+  titleSearch: string | undefined,
+) {
+  const needle = titleSearch?.trim();
+  return and(
+    inArray(categoryId, categoryIds),
+    isNull(deletedAt),
+    ne(approvalStatus, EXCLUDED_APPROVAL_STATUS),
+    needle ? persianLike(title, needle) : undefined,
+  );
 }
 
 function olderThan(createdAt: AnyMySqlColumn, id: AnyMySqlColumn, cursor: ExportCursor): SQL {
   return or(lt(createdAt, cursor.createdAt), and(eq(createdAt, cursor.createdAt), lt(id, cursor.id)))!;
 }
 
-export function classifiedExportQuery(database: ExportDatabase, categoryIds: number[], cursor: ExportCursor | null) {
+export function classifiedExportQuery(
+  database: ExportDatabase,
+  categoryIds: number[],
+  cursor: ExportCursor | null,
+  titleSearch?: string,
+) {
   const where = listingWhere(
     classifiedListings.categoryId,
     classifiedListings.deletedAt,
     classifiedListings.approvalStatus,
+    classifiedListings.title,
     categoryIds,
+    titleSearch,
   );
 
   return database
@@ -75,12 +96,19 @@ export function classifiedExportQuery(database: ExportDatabase, categoryIds: num
     .limit(EXPORT_BATCH_SIZE);
 }
 
-export function productExportQuery(database: ExportDatabase, categoryIds: number[], cursor: ExportCursor | null) {
+export function productExportQuery(
+  database: ExportDatabase,
+  categoryIds: number[],
+  cursor: ExportCursor | null,
+  titleSearch?: string,
+) {
   const where = listingWhere(
     ownerProductRegistrations.categoryId,
     ownerProductRegistrations.deletedAt,
     ownerProductRegistrations.approvalStatus,
+    ownerProductRegistrations.title,
     categoryIds,
+    titleSearch,
   );
 
   return database
