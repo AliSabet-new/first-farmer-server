@@ -40,7 +40,11 @@ type SnapshotPriceFields = {
   maxPrice: string | number | null | undefined;
   referencePrice?: string | number | null | undefined;
   changePercent?: string | number | null | undefined;
+  isSupplyDemand?: boolean | number | null | undefined;
 };
+
+const asSupplyDemand = (value: boolean | number | string | null | undefined) =>
+  value === true || value === 1 || value === "1";
 
 const snapshotPricesEqual = (left: SnapshotPriceFields, right: SnapshotPriceFields) => {
   const norm = (value: string | number | null | undefined) => {
@@ -50,6 +54,7 @@ const snapshotPricesEqual = (left: SnapshotPriceFields, right: SnapshotPriceFiel
   };
 
   return (
+    asSupplyDemand(left.isSupplyDemand) === asSupplyDemand(right.isSupplyDemand) &&
     norm(left.minPrice) === norm(right.minPrice) &&
     norm(left.maxPrice) === norm(right.maxPrice) &&
     norm(left.referencePrice) === norm(right.referencePrice) &&
@@ -179,10 +184,11 @@ export class AdminMarketPriceImportService {
 
     const existing = await this.findExistingSnapshot(row.hubId, row.commodityId, variantId, effectiveDate);
     const incoming = {
-      minPrice: row.minPrice,
-      maxPrice: row.maxPrice,
-      referencePrice: row.referencePrice ?? null,
-      changePercent: row.changePercent ?? null,
+      minPrice: row.isSupplyDemand ? 0 : row.minPrice,
+      maxPrice: row.isSupplyDemand ? 0 : row.maxPrice,
+      referencePrice: row.isSupplyDemand ? null : (row.referencePrice ?? null),
+      changePercent: row.isSupplyDemand ? null : (row.changePercent ?? null),
+      isSupplyDemand: row.isSupplyDemand,
     };
 
     // Skip only when today's snapshot already has the same prices.
@@ -195,10 +201,11 @@ export class AdminMarketPriceImportService {
         hubId: row.hubId,
         commodityId: row.commodityId,
         variantId,
-        minPrice: row.minPrice,
-        maxPrice: row.maxPrice,
-        referencePrice: row.referencePrice ?? null,
-        changePercent: row.changePercent ?? null,
+        minPrice: row.isSupplyDemand ? 0 : row.minPrice,
+        maxPrice: row.isSupplyDemand ? 0 : row.maxPrice,
+        referencePrice: row.isSupplyDemand ? null : (row.referencePrice ?? null),
+        changePercent: row.isSupplyDemand ? null : (row.changePercent ?? null),
+        isSupplyDemand: row.isSupplyDemand,
         effectiveDate,
         source: "IMPORT",
         note: null,
@@ -223,6 +230,7 @@ export class AdminMarketPriceImportService {
         maxPrice: marketPriceSnapshots.maxPrice,
         referencePrice: marketPriceSnapshots.referencePrice,
         changePercent: marketPriceSnapshots.changePercent,
+        isSupplyDemand: marketPriceSnapshots.isSupplyDemand,
       })
       .from(marketPriceSnapshots)
       .where(
@@ -315,6 +323,7 @@ export class AdminMarketPriceImportService {
         maxPrice: marketPriceSnapshots.maxPrice,
         referencePrice: marketPriceSnapshots.referencePrice,
         changePercent: marketPriceSnapshots.changePercent,
+        isSupplyDemand: marketPriceSnapshots.isSupplyDemand,
         effectiveDate: marketPriceSnapshots.effectiveDate,
       })
       .from(marketPriceSnapshots)
@@ -342,10 +351,17 @@ export class AdminMarketPriceImportService {
         commodityId: item.commodityId,
         commodityName: item.commodityName,
         variantId: item.variantId ?? "",
-        minPrice: latest ? Number(latest.minPrice) : "",
-        maxPrice: latest ? Number(latest.maxPrice) : "",
-        referencePrice: latest?.referencePrice != null ? Number(latest.referencePrice) : "",
-        changePercent: latest?.changePercent != null ? Number(latest.changePercent) : "",
+        minPrice: latest && !asSupplyDemand(latest.isSupplyDemand) ? Number(latest.minPrice) : "",
+        maxPrice: latest && !asSupplyDemand(latest.isSupplyDemand) ? Number(latest.maxPrice) : "",
+        referencePrice:
+          latest && !asSupplyDemand(latest.isSupplyDemand) && latest.referencePrice != null
+            ? Number(latest.referencePrice)
+            : "",
+        changePercent:
+          latest && !asSupplyDemand(latest.isSupplyDemand) && latest.changePercent != null
+            ? Number(latest.changePercent)
+            : "",
+        isSupplyDemand: latest ? asSupplyDemand(latest.isSupplyDemand) : "",
         effectiveDate: today,
       });
     }

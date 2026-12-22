@@ -890,6 +890,13 @@
       "when": 1790300000000,
       "tag": "0127_listing_renew_archive",
       "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "5",
+      "when": 1790400000000,
+      "tag": "0128_market_price_supply_demand",
+      "breakpoints": true
     }
   ]
 }

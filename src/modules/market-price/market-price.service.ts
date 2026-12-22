@@ -26,8 +26,17 @@ type SnapshotRow = {
   maxPrice: string;
   referencePrice: string | null;
   changePercent: string | null;
+  isSupplyDemand: boolean | number | null;
   effectiveDate: string | Date;
 };
+
+const asSupplyDemand = (value: boolean | number | string | null | undefined) =>
+  value === true || value === 1 || value === "1";
+
+const hasDisplayablePrice = (row: SnapshotRow) =>
+  asSupplyDemand(row.isSupplyDemand) ||
+  toPositivePrice(row.maxPrice) != null ||
+  toPositivePrice(row.referencePrice) != null;
 
 function snapshotKey(hubId: number, commodityId: number, variantId: number | null) {
   return `${hubId}:${commodityId}:${variantId ?? 0}`;
@@ -119,7 +128,7 @@ function pickChangeBaseline(
 
   const history = pickDistinctDaySnapshots(rows, key);
   const current = history[0] ?? matching[0]!;
-  if (!toPositivePrice(current.maxPrice) && !toPositivePrice(current.referencePrice)) {
+  if (!hasDisplayablePrice(current)) {
     return null;
   }
 
@@ -127,14 +136,14 @@ function pickChangeBaseline(
 
   for (const row of history) {
     if (normalizeDate(row.effectiveDate) === currentDay) continue;
-    if (toPositivePrice(row.maxPrice) != null || toPositivePrice(row.referencePrice) != null) {
+    if (hasDisplayablePrice(row)) {
       return { current, previous: row, history };
     }
   }
 
   for (const row of matching) {
     if (row === current) continue;
-    if (toPositivePrice(row.maxPrice) != null || toPositivePrice(row.referencePrice) != null) {
+    if (hasDisplayablePrice(row)) {
       return { current, previous: row, history };
     }
   }
@@ -207,6 +216,7 @@ export class MarketPriceService {
         maxPrice: marketPriceSnapshots.maxPrice,
         referencePrice: marketPriceSnapshots.referencePrice,
         changePercent: marketPriceSnapshots.changePercent,
+        isSupplyDemand: marketPriceSnapshots.isSupplyDemand,
         effectiveDate: marketPriceSnapshots.effectiveDate,
       })
       .from(marketPriceSnapshots)
@@ -216,7 +226,8 @@ export class MarketPriceService {
     const hasPricedSnapshot = (hubId: number, commodityId: number, variantId: number | null) => {
       const key = snapshotKey(hubId, commodityId, variantId);
       const baseline = pickChangeBaseline(snapshots, key);
-      return baseline != null && toPositivePrice(baseline.current.maxPrice) != null;
+      if (baseline == null) return false;
+      return asSupplyDemand(baseline.current.isSupplyDemand) || toPositivePrice(baseline.current.maxPrice) != null;
     };
 
     const trackedByHub = new Map<number, typeof trackedRows>();
@@ -249,6 +260,7 @@ export class MarketPriceService {
       referencePrice: string | null;
       effectiveDate: string | null;
       changePercent: number | null;
+      isSupplyDemand: boolean;
       priceHistory: Array<{
         minPrice: string;
         maxPrice: string;
@@ -265,7 +277,8 @@ export class MarketPriceService {
           const baseline = pickChangeBaseline(snapshots, key);
           const latest = baseline?.current;
 
-          if (!latest || toPositivePrice(latest.maxPrice) == null) return null;
+          const isSupplyDemand = latest ? asSupplyDemand(latest.isSupplyDemand) : false;
+          if (!latest || (!isSupplyDemand && toPositivePrice(latest.maxPrice) == null)) return null;
 
           const priceHistory = (baseline?.history ?? [latest]).slice(0, 2).map((entry) => ({
             minPrice: entry.minPrice,
@@ -289,7 +302,8 @@ export class MarketPriceService {
             maxPrice: latest.maxPrice,
             referencePrice: latest.referencePrice,
             effectiveDate: normalizeDate(latest.effectiveDate),
-            changePercent: resolveStoredChangePercent(latest.changePercent),
+            changePercent: isSupplyDemand ? null : resolveStoredChangePercent(latest.changePercent),
+            isSupplyDemand,
             priceHistory,
           };
 
@@ -343,6 +357,7 @@ export class MarketPriceService {
         maxPrice: marketPriceSnapshots.maxPrice,
         referencePrice: marketPriceSnapshots.referencePrice,
         changePercent: marketPriceSnapshots.changePercent,
+        isSupplyDemand: marketPriceSnapshots.isSupplyDemand,
         effectiveDate: marketPriceSnapshots.effectiveDate,
       })
       .from(marketPriceSnapshots)
@@ -367,6 +382,7 @@ export class MarketPriceService {
       referencePrice: string | null;
       effectiveDate: string;
       changePercent: number | null;
+      isSupplyDemand: boolean;
       priceHistory: Array<{
         minPrice: string;
         maxPrice: string;
@@ -381,8 +397,9 @@ export class MarketPriceService {
       const key = snapshotKey(hubId, row.commodityId, row.variantId);
       const baseline = pickChangeBaseline(snapshots, key);
       const latest = baseline?.current;
+      const isSupplyDemand = latest ? asSupplyDemand(latest.isSupplyDemand) : false;
 
-      if (!latest || toPositivePrice(latest.maxPrice) == null) continue;
+      if (!latest || (!isSupplyDemand && toPositivePrice(latest.maxPrice) == null)) continue;
 
       if (row.commodityParentId != null) {
         parentIds.add(row.commodityParentId);
@@ -410,7 +427,8 @@ export class MarketPriceService {
         maxPrice: latest.maxPrice,
         referencePrice: latest.referencePrice,
         effectiveDate: normalizeDate(latest.effectiveDate),
-        changePercent: resolveStoredChangePercent(latest.changePercent),
+        changePercent: isSupplyDemand ? null : resolveStoredChangePercent(latest.changePercent),
+        isSupplyDemand,
         priceHistory,
       });
     }

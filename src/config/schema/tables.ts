@@ -1390,6 +1390,8 @@ export const marketPriceSnapshots = mysqlTable(
     referencePrice: decimal("reference_price", { precision: 15, scale: 2 }),
     /** Manual signed change % vs prior period; null = hide badge (not auto-calculated). */
     changePercent: decimal("change_percent", { precision: 8, scale: 2 }),
+    /** When true, public UI shows «عرضه و تقاضا» and hides prices and change %. */
+    isSupplyDemand: boolean("is_supply_demand").notNull().default(false),
     currencyCode: char("currency_code", { length: 3 }).notNull().default("IRR"),
     effectiveDate: date("effective_date").notNull(),
     source: mysqlEnum("source", MARKET_PRICE_SOURCES).notNull().default("MANUAL"),

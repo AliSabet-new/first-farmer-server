@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { formBoolean } from "@/common/utils/form-boolean";
 import { MARKET_PRICE_SOURCES, PRICE_UNITS } from "@/config/schema/enums";
 
 import { AdminIntIdParamSchema } from "@modules/admin/shared.dto";
@@ -101,27 +102,59 @@ export const AdminMarketPriceTrackedItemOrderSchema = z.object({
   orderedIds: z.array(z.coerce.number().int().positive()).min(1),
 });
 
-export const AdminMarketPriceSnapshotBodySchema = z.object({
-  hubId: z.coerce.number().int().positive(),
-  commodityId: z.coerce.number().int().positive(),
-  variantId: z.coerce.number().int().positive().optional().nullable(),
-  minPrice: z.coerce.number().min(0),
-  maxPrice: z.coerce.number().min(0),
-  referencePrice: z.coerce.number().min(0).optional().nullable(),
-  /** Signed manual change % (e.g. 5 up, -3 down). Null/omit = no badge. */
-  changePercent: z.preprocess(
-    (value) => (value === "" || value === undefined ? undefined : value === null ? null : value),
-    z.coerce.number().min(-1000).max(1000).nullable().optional(),
-  ),
-  effectiveDate: coerceLocalDate,
-  source: z.enum(MARKET_PRICE_SOURCES).default("MANUAL"),
-  note: z.string().trim().max(1000).optional().nullable(),
-});
+const optionalSnapshotPrice = z.preprocess(
+  (value) => (value === "" || value === undefined ? undefined : value === null ? null : value),
+  z.coerce.number().min(0).nullable().optional(),
+);
 
-export const AdminMarketPriceSnapshotUpdateSchema = AdminMarketPriceSnapshotBodySchema.partial().omit({
-  hubId: true,
-  commodityId: true,
-  variantId: true,
+const optionalChangePercent = z.preprocess(
+  (value) => (value === "" || value === undefined ? undefined : value === null ? null : value),
+  z.coerce.number().min(-1000).max(1000).nullable().optional(),
+);
+
+export const AdminMarketPriceSnapshotBodySchema = z
+  .object({
+    hubId: z.coerce.number().int().positive(),
+    commodityId: z.coerce.number().int().positive(),
+    variantId: z.coerce.number().int().positive().optional().nullable(),
+    minPrice: optionalSnapshotPrice,
+    maxPrice: optionalSnapshotPrice,
+    referencePrice: optionalSnapshotPrice,
+    /** Signed manual change % (e.g. 5 up, -3 down). Null/omit = no badge. */
+    changePercent: optionalChangePercent,
+    /** When true, public UI shows عرضه و تقاضا and hides the three prices and change %. */
+    isSupplyDemand: formBoolean.optional().default(false),
+    effectiveDate: coerceLocalDate,
+    source: z.enum(MARKET_PRICE_SOURCES).default("MANUAL"),
+    note: z.string().trim().max(1000).optional().nullable(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.isSupplyDemand) return;
+    if (data.minPrice == null) {
+      ctx.addIssue({ code: "custom", path: ["minPrice"], message: "حداقل قیمت الزامی است." });
+    }
+    if (data.maxPrice == null) {
+      ctx.addIssue({ code: "custom", path: ["maxPrice"], message: "حداکثر قیمت الزامی است." });
+    }
+    if (data.minPrice != null && data.maxPrice != null && data.minPrice > data.maxPrice) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["minPrice"],
+        message: "حداقل قیمت نباید بیشتر از حداکثر قیمت باشد.",
+      });
+    }
+  });
+
+/** No `.default()` — partial defaults would reset omitted flags on PATCH. */
+export const AdminMarketPriceSnapshotUpdateSchema = z.object({
+  minPrice: z.coerce.number().min(0).optional(),
+  maxPrice: z.coerce.number().min(0).optional(),
+  referencePrice: z.coerce.number().min(0).optional().nullable(),
+  changePercent: optionalChangePercent,
+  isSupplyDemand: formBoolean.optional(),
+  effectiveDate: coerceLocalDate.optional(),
+  source: z.enum(MARKET_PRICE_SOURCES).optional(),
+  note: z.string().trim().max(1000).optional().nullable(),
 });
 
 export const AdminMarketPriceSnapshotListQuerySchema = z.object({

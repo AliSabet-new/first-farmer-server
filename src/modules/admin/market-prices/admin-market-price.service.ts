@@ -29,7 +29,11 @@ type SnapshotPriceFields = {
   minPrice: string | number | null | undefined;
   maxPrice: string | number | null | undefined;
   referencePrice?: string | number | null | undefined;
+  isSupplyDemand?: boolean | number | null | undefined;
 };
+
+const asSupplyDemand = (value: boolean | number | string | null | undefined) =>
+  value === true || value === 1 || value === "1";
 
 const toSnapshotDecimal = (value: number | null | undefined) => {
   if (value === undefined) return undefined;
@@ -45,6 +49,7 @@ const pricesEqual = (left: SnapshotPriceFields, right: SnapshotPriceFields) => {
   };
 
   return (
+    asSupplyDemand(left.isSupplyDemand) === asSupplyDemand(right.isSupplyDemand) &&
     norm(left.minPrice) === norm(right.minPrice) &&
     norm(left.maxPrice) === norm(right.maxPrice) &&
     norm(left.referencePrice) === norm(right.referencePrice)
@@ -385,6 +390,7 @@ export class AdminMarketPriceService {
         maxPrice: marketPriceSnapshots.maxPrice,
         referencePrice: marketPriceSnapshots.referencePrice,
         changePercent: marketPriceSnapshots.changePercent,
+        isSupplyDemand: marketPriceSnapshots.isSupplyDemand,
         effectiveDate: marketPriceSnapshots.effectiveDate,
       })
       .from(marketPriceSnapshots)
@@ -405,6 +411,7 @@ export class AdminMarketPriceService {
         latestMaxPrice: latest?.maxPrice ?? null,
         latestReferencePrice: latest?.referencePrice ?? null,
         latestChangePercent: latest?.changePercent ?? null,
+        latestIsSupplyDemand: latest ? asSupplyDemand(latest.isSupplyDemand) : false,
         latestEffectiveDate: latest?.effectiveDate ?? null,
       };
     });
@@ -437,6 +444,7 @@ export class AdminMarketPriceService {
         maxPrice: marketPriceSnapshots.maxPrice,
         referencePrice: marketPriceSnapshots.referencePrice,
         changePercent: marketPriceSnapshots.changePercent,
+        isSupplyDemand: marketPriceSnapshots.isSupplyDemand,
         effectiveDate: marketPriceSnapshots.effectiveDate,
         source: marketPriceSnapshots.source,
         note: marketPriceSnapshots.note,
@@ -453,11 +461,15 @@ export class AdminMarketPriceService {
       .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id));
 
     const entries = rows.map((row, index) => {
-      const change = resolveStoredChange(row.changePercent);
-      const price = resolveComparablePrice(row);
+      const isSupplyDemand = asSupplyDemand(row.isSupplyDemand);
+      const change = isSupplyDemand
+        ? { percent: null, direction: "neutral" as const }
+        : resolveStoredChange(row.changePercent);
+      const price = isSupplyDemand ? null : resolveComparablePrice(row);
 
       return {
         ...row,
+        isSupplyDemand,
         isActive: index === 0,
         comparablePrice: price != null ? String(price) : null,
         changePercent: change.percent,
@@ -613,17 +625,23 @@ export class AdminMarketPriceService {
     await this.getCommodity(data.commodityId);
 
     const effectiveDateValue = toEffectiveDateValue(data.effectiveDate);
-    const minPrice = toSnapshotDecimal(data.minPrice)!;
-    const maxPrice = toSnapshotDecimal(data.maxPrice)!;
-    const referencePrice = data.referencePrice != null ? toSnapshotDecimal(data.referencePrice)! : null;
-    const changePercent =
-      data.changePercent === undefined
+    const isSupplyDemand = Boolean(data.isSupplyDemand);
+    const minPrice = isSupplyDemand ? "0.00" : toSnapshotDecimal(data.minPrice ?? 0)!;
+    const maxPrice = isSupplyDemand ? "0.00" : toSnapshotDecimal(data.maxPrice ?? 0)!;
+    const referencePrice = isSupplyDemand
+      ? null
+      : data.referencePrice != null
+        ? toSnapshotDecimal(data.referencePrice)!
+        : null;
+    const changePercent = isSupplyDemand
+      ? null
+      : data.changePercent === undefined
         ? undefined
         : data.changePercent == null
           ? null
           : toSnapshotDecimal(data.changePercent);
     const variantId = data.variantId ?? null;
-    const incoming = { minPrice, maxPrice, referencePrice };
+    const incoming = { minPrice, maxPrice, referencePrice, isSupplyDemand };
 
     const scopeWhere = and(
       eq(marketPriceSnapshots.hubId, data.hubId),
@@ -658,6 +676,7 @@ export class AdminMarketPriceService {
           minPrice: String(baseline.minPrice),
           maxPrice: String(baseline.maxPrice),
           referencePrice: baseline.referencePrice == null ? null : String(baseline.referencePrice),
+          isSupplyDemand: asSupplyDemand(baseline.isSupplyDemand),
           effectiveDate: previousDateValue as unknown as Date,
           source: data.source ?? "MANUAL",
           note: "archived-before-update",
@@ -675,6 +694,7 @@ export class AdminMarketPriceService {
             minPrice: String(baseline.minPrice),
             maxPrice: String(baseline.maxPrice),
             referencePrice: baseline.referencePrice == null ? null : String(baseline.referencePrice),
+            isSupplyDemand: asSupplyDemand(baseline.isSupplyDemand),
             note: older.note ?? "restored-baseline-before-update",
           })
           .where(eq(marketPriceSnapshots.id, older.id));
@@ -701,6 +721,7 @@ export class AdminMarketPriceService {
           minPrice,
           maxPrice,
           referencePrice,
+          isSupplyDemand,
           ...(changePercent !== undefined ? { changePercent } : {}),
           source: data.source ?? "MANUAL",
           note: data.note ?? null,
@@ -726,6 +747,7 @@ export class AdminMarketPriceService {
       maxPrice,
       referencePrice,
       changePercent: changePercent === undefined ? null : changePercent,
+      isSupplyDemand,
       effectiveDate: effectiveDateValue as unknown as Date,
       source: data.source ?? "MANUAL",
       note: data.note ?? null,
@@ -747,16 +769,25 @@ export class AdminMarketPriceService {
 
     if (!current) throw createError(Errors.NotFound);
 
+    const nextSupplyDemand =
+      data.isSupplyDemand === undefined ? asSupplyDemand(current.isSupplyDemand) : Boolean(data.isSupplyDemand);
+
     const payload: Record<string, unknown> = patchPayload({
-      minPrice: data.minPrice != null ? toDecimalString(data.minPrice) : undefined,
-      maxPrice: data.maxPrice != null ? toDecimalString(data.maxPrice) : undefined,
-      referencePrice: data.referencePrice !== undefined ? toDecimalString(data.referencePrice ?? undefined) : undefined,
-      changePercent:
-        data.changePercent === undefined
+      minPrice: nextSupplyDemand ? "0.00" : data.minPrice != null ? toDecimalString(data.minPrice) : undefined,
+      maxPrice: nextSupplyDemand ? "0.00" : data.maxPrice != null ? toDecimalString(data.maxPrice) : undefined,
+      referencePrice: nextSupplyDemand
+        ? null
+        : data.referencePrice !== undefined
+          ? toDecimalString(data.referencePrice ?? undefined)
+          : undefined,
+      changePercent: nextSupplyDemand
+        ? null
+        : data.changePercent === undefined
           ? undefined
           : data.changePercent == null
             ? null
             : toDecimalString(data.changePercent),
+      isSupplyDemand: data.isSupplyDemand === undefined ? undefined : nextSupplyDemand,
       effectiveDate:
         data.effectiveDate != null
           ? data.effectiveDate instanceof Date
