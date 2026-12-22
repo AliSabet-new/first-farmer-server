@@ -194,6 +194,7 @@ export class MarketPriceService {
         commodityId: marketHubTrackedItems.commodityId,
         variantId: marketHubTrackedItems.variantId,
         displayOrder: marketHubTrackedItems.displayOrder,
+        landingOrder: marketHubTrackedItems.landingOrder,
         isFeatured: marketHubTrackedItems.isFeatured,
         commodityName: priceCommodities.name,
         commodityIcon: priceCommodities.icon,
@@ -205,7 +206,7 @@ export class MarketPriceService {
       .innerJoin(priceCommodities, eq(priceCommodities.id, marketHubTrackedItems.commodityId))
       .leftJoin(priceCommodityVariants, eq(priceCommodityVariants.id, marketHubTrackedItems.variantId))
       .where(and(inArray(marketHubTrackedItems.hubId, hubIds), publicTrackedItemFilters()))
-      .orderBy(desc(marketHubTrackedItems.isFeatured), asc(marketHubTrackedItems.displayOrder));
+      .orderBy(asc(marketHubTrackedItems.landingOrder), asc(marketHubTrackedItems.id));
 
     const snapshots = await this.db.instance
       .select({
@@ -230,7 +231,8 @@ export class MarketPriceService {
       return asSupplyDemand(baseline.current.isSupplyDemand) || toPositivePrice(baseline.current.maxPrice) != null;
     };
 
-    const trackedByHub = new Map<number, typeof trackedRows>();
+    const eligibleRows: typeof trackedRows = [];
+    const hubItemCounts = new Map<number, number>();
 
     for (const row of trackedRows) {
       if (config.featuredOnly && !row.isFeatured) continue;
@@ -238,9 +240,10 @@ export class MarketPriceService {
       // Prefer items that already have a price so empty slots aren't wasted
       if (!hasPricedSnapshot(row.hubId, row.commodityId, row.variantId)) continue;
 
-      const list = trackedByHub.get(row.hubId) ?? [];
-      list.push(row);
-      trackedByHub.set(row.hubId, list);
+      const used = hubItemCounts.get(row.hubId) ?? 0;
+      if (used >= config.itemsPerHub) continue;
+      hubItemCounts.set(row.hubId, used + 1);
+      eligibleRows.push(row);
     }
 
     const hubNameById = new Map(hubs.map((hub) => [hub.id, hub.name]));
@@ -269,51 +272,53 @@ export class MarketPriceService {
       }>;
     }> = [];
 
-    const groupedHubs = hubs.map((hub) => {
-      const items = (trackedByHub.get(hub.id) ?? [])
-        .slice(0, config.itemsPerHub)
-        .map((item) => {
-          const key = snapshotKey(hub.id, item.commodityId, item.variantId);
-          const baseline = pickChangeBaseline(snapshots, key);
-          const latest = baseline?.current;
+    const trackedByHub = new Map<number, typeof flatItems>();
 
-          const isSupplyDemand = latest ? asSupplyDemand(latest.isSupplyDemand) : false;
-          if (!latest || (!isSupplyDemand && toPositivePrice(latest.maxPrice) == null)) return null;
+    for (const item of eligibleRows) {
+      const key = snapshotKey(item.hubId, item.commodityId, item.variantId);
+      const baseline = pickChangeBaseline(snapshots, key);
+      const latest = baseline?.current;
 
-          const priceHistory = (baseline?.history ?? [latest]).slice(0, 2).map((entry) => ({
-            minPrice: entry.minPrice,
-            maxPrice: entry.maxPrice,
-            referencePrice: entry.referencePrice,
-            effectiveDate: normalizeDate(entry.effectiveDate),
-          }));
+      const isSupplyDemand = latest ? asSupplyDemand(latest.isSupplyDemand) : false;
+      if (!latest || (!isSupplyDemand && toPositivePrice(latest.maxPrice) == null)) continue;
 
-          const mapped = {
-            id: key,
-            trackedItemId: item.trackedItemId,
-            hubId: hub.id,
-            hubName: hubNameById.get(hub.id) ?? hub.name,
-            commodityId: item.commodityId,
-            commodityName: item.commodityName,
-            commodityIcon: item.commodityIcon,
-            unit: item.commodityUnit,
-            variantId: item.variantId,
-            variantName: item.variantName,
-            minPrice: latest.minPrice,
-            maxPrice: latest.maxPrice,
-            referencePrice: latest.referencePrice,
-            effectiveDate: normalizeDate(latest.effectiveDate),
-            changePercent: isSupplyDemand ? null : resolveStoredChangePercent(latest.changePercent),
-            isSupplyDemand,
-            priceHistory,
-          };
+      const priceHistory = (baseline?.history ?? [latest]).slice(0, 2).map((entry) => ({
+        minPrice: entry.minPrice,
+        maxPrice: entry.maxPrice,
+        referencePrice: entry.referencePrice,
+        effectiveDate: normalizeDate(entry.effectiveDate),
+      }));
 
-          flatItems.push(mapped);
-          return mapped;
-        })
-        .filter((item): item is NonNullable<typeof item> => item != null);
+      const mapped = {
+        id: key,
+        trackedItemId: item.trackedItemId,
+        hubId: item.hubId,
+        hubName: hubNameById.get(item.hubId) ?? "",
+        commodityId: item.commodityId,
+        commodityName: item.commodityName,
+        commodityIcon: item.commodityIcon,
+        unit: item.commodityUnit,
+        variantId: item.variantId,
+        variantName: item.variantName,
+        minPrice: latest.minPrice,
+        maxPrice: latest.maxPrice,
+        referencePrice: latest.referencePrice,
+        effectiveDate: normalizeDate(latest.effectiveDate),
+        changePercent: isSupplyDemand ? null : resolveStoredChangePercent(latest.changePercent),
+        isSupplyDemand,
+        priceHistory,
+      };
 
-      return { ...hub, items };
-    });
+      flatItems.push(mapped);
+      const hubItems = trackedByHub.get(item.hubId) ?? [];
+      hubItems.push(mapped);
+      trackedByHub.set(item.hubId, hubItems);
+    }
+
+    const groupedHubs = hubs.map((hub) => ({
+      ...hub,
+      items: trackedByHub.get(hub.id) ?? [],
+    }));
 
     return {
       items: flatItems.slice(0, config.maxTotalItems),

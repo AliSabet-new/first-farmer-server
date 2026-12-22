@@ -18,6 +18,7 @@ import type {
   AdminMarketPriceSnapshotBodyType,
   AdminMarketPriceSnapshotListQueryType,
   AdminMarketPriceSnapshotUpdateType,
+  AdminMarketPriceLandingOrderType,
   AdminMarketPriceTrackedItemBodyType,
   AdminMarketPriceTrackedItemOrderType,
   AdminMarketPriceTrackedItemUpdateType,
@@ -368,6 +369,7 @@ export class AdminMarketPriceService {
         commodityId: marketHubTrackedItems.commodityId,
         variantId: marketHubTrackedItems.variantId,
         displayOrder: marketHubTrackedItems.displayOrder,
+        landingOrder: marketHubTrackedItems.landingOrder,
         isFeatured: marketHubTrackedItems.isFeatured,
         isActive: marketHubTrackedItems.isActive,
         commodityName: priceCommodities.name,
@@ -512,8 +514,18 @@ export class AdminMarketPriceService {
       .orderBy(desc(marketHubTrackedItems.displayOrder))
       .limit(1);
 
+    const [lastLanding] = await this.db.instance
+      .select({ landingOrder: marketHubTrackedItems.landingOrder })
+      .from(marketHubTrackedItems)
+      .orderBy(desc(marketHubTrackedItems.landingOrder))
+      .limit(1);
+
     const displayOrder =
       data.displayOrder != null && data.displayOrder > 0 ? data.displayOrder : (last?.displayOrder ?? -1) + 1;
+    const landingOrder =
+      data.landingOrder != null && data.landingOrder > 0
+        ? data.landingOrder
+        : (lastLanding?.landingOrder ?? -1) + 1;
 
     try {
       const [inserted] = await this.db.instance
@@ -523,6 +535,7 @@ export class AdminMarketPriceService {
           commodityId: data.commodityId,
           variantId: data.variantId ?? null,
           displayOrder,
+          landingOrder,
           isFeatured: data.isFeatured ?? false,
           isActive: data.isActive ?? true,
         })
@@ -547,9 +560,20 @@ export class AdminMarketPriceService {
     const payload = patchPayload({
       variantId: data.variantId,
       displayOrder: data.displayOrder,
+      landingOrder: data.landingOrder,
       isFeatured: data.isFeatured,
       isActive: data.isActive,
     });
+
+    if (data.isFeatured === true && !current.isFeatured && data.landingOrder == null) {
+      const [lastLanding] = await this.db.instance
+        .select({ landingOrder: marketHubTrackedItems.landingOrder })
+        .from(marketHubTrackedItems)
+        .where(eq(marketHubTrackedItems.isFeatured, true))
+        .orderBy(desc(marketHubTrackedItems.landingOrder))
+        .limit(1);
+      payload.landingOrder = (lastLanding?.landingOrder ?? -1) + 1;
+    }
 
     if (Object.keys(payload).length > 0) {
       await this.db.instance.update(marketHubTrackedItems).set(payload).where(eq(marketHubTrackedItems.id, id));
@@ -587,6 +611,60 @@ export class AdminMarketPriceService {
     });
 
     return this.listTrackedItems(hubId);
+  }
+
+  async listLandingItems() {
+    return this.db.instance
+      .select({
+        id: marketHubTrackedItems.id,
+        hubId: marketHubTrackedItems.hubId,
+        hubName: marketHubs.name,
+        commodityId: marketHubTrackedItems.commodityId,
+        commodityName: priceCommodities.name,
+        commodityIcon: priceCommodities.icon,
+        variantName: priceCommodityVariants.name,
+        landingOrder: marketHubTrackedItems.landingOrder,
+        displayOrder: marketHubTrackedItems.displayOrder,
+        isFeatured: marketHubTrackedItems.isFeatured,
+        isActive: marketHubTrackedItems.isActive,
+      })
+      .from(marketHubTrackedItems)
+      .innerJoin(marketHubs, eq(marketHubs.id, marketHubTrackedItems.hubId))
+      .innerJoin(priceCommodities, eq(priceCommodities.id, marketHubTrackedItems.commodityId))
+      .leftJoin(priceCommodityVariants, eq(priceCommodityVariants.id, marketHubTrackedItems.variantId))
+      .where(
+        and(
+          eq(marketHubTrackedItems.isFeatured, true),
+          eq(marketHubTrackedItems.isActive, true),
+          isNull(marketHubs.deletedAt),
+        ),
+      )
+      .orderBy(asc(marketHubTrackedItems.landingOrder), asc(marketHubTrackedItems.id));
+  }
+
+  async reorderLandingItems(data: AdminMarketPriceLandingOrderType) {
+    const rows = await this.listLandingItems();
+    const existingIds = rows.map((row) => row.id);
+    const uniqueIds = new Set(data.orderedIds);
+    const coversLanding =
+      uniqueIds.size === data.orderedIds.length &&
+      uniqueIds.size === existingIds.length &&
+      existingIds.every((id) => uniqueIds.has(id));
+
+    if (!coversLanding) {
+      throw createErrorWithMessage(Errors.BadRequest, "ترتیب قیمت‌های صفحه اصلی کامل نیست.");
+    }
+
+    await this.db.instance.transaction(async (tx) => {
+      for (const [index, id] of data.orderedIds.entries()) {
+        await tx
+          .update(marketHubTrackedItems)
+          .set({ landingOrder: index })
+          .where(eq(marketHubTrackedItems.id, id));
+      }
+    });
+
+    return this.listLandingItems();
   }
 
   async deleteTrackedItem(id: number) {

@@ -897,6 +897,13 @@
       "when": 1790400000000,
       "tag": "0128_market_price_supply_demand",
       "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "5",
+      "when": 1790500000000,
+      "tag": "0129_market_price_landing_order",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,7 @@ import {
 } from "@modules/admin/market-prices/admin-market-price.service";
 import type {
   AdminLandingMarketPricesConfigType,
+  AdminMarketPriceLandingOrderType,
   AdminMarketPriceCommodityBodyType,
   AdminMarketPriceCommodityListQueryType,
   AdminMarketPriceCommodityUpdateType,
@@ -44,6 +45,16 @@ export class AdminMarketPriceController {
   updateLandingConfig = catchAsync<AdminLandingMarketPricesConfigType>(async (req, res) => {
     const data = await this.service.updateLandingConfig(req.body, req.userId!);
     res.json(ApiResponse.success(data, "تنظیمات قیمت صفحه اصلی به‌روزرسانی شد"));
+  });
+
+  listLandingItems = catchAsync(async (_req, res) => {
+    const data = await this.service.listLandingItems();
+    res.json(ApiResponse.success(data));
+  });
+
+  reorderLandingItems = catchAsync<AdminMarketPriceLandingOrderType>(async (req, res) => {
+    const data = await this.service.reorderLandingItems(req.body);
+    res.json(ApiResponse.success(data, "ترتیب قیمت صفحه اصلی ذخیره شد"));
   });
 
   listHubs = catchAsync(async (_req, res) => {

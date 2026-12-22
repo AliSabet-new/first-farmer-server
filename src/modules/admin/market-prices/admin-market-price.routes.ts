@@ -10,6 +10,7 @@ import {
 } from "@modules/admin/market-prices/admin-market-price.controller";
 import {
   AdminLandingMarketPricesConfigSchema,
+  AdminMarketPriceLandingOrderSchema,
   AdminMarketPriceCommodityBodySchema,
   AdminMarketPriceCommodityListQuerySchema,
   AdminMarketPriceCommodityUpdateSchema,
@@ -35,6 +36,12 @@ router.patch(
   "/landing-config",
   validate({ body: AdminLandingMarketPricesConfigSchema }),
   adminMarketPriceController.updateLandingConfig,
+);
+router.get("/landing-items", adminMarketPriceController.listLandingItems);
+router.post(
+  "/landing-items/order",
+  validate({ body: AdminMarketPriceLandingOrderSchema }),
+  adminMarketPriceController.reorderLandingItems,
 );
 
 router.get(

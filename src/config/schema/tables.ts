@@ -1353,6 +1353,8 @@ export const marketHubTrackedItems = mysqlTable(
       .references(() => priceCommodities.id, { onDelete: "cascade", onUpdate: "cascade" }),
     variantId: int("variant_id", { unsigned: true }),
     displayOrder: int("display_order").notNull().default(0),
+    /** Independent carousel order on the landing page. Unrelated to prices-page displayOrder. */
+    landingOrder: int("landing_order").notNull().default(0),
     isFeatured: boolean("is_featured").notNull().default(false),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: createdAtCol(),
@@ -1360,6 +1362,7 @@ export const marketHubTrackedItems = mysqlTable(
   (t) => [
     uniqueIndex("uk_market_hub_tracked_items").on(t.hubId, t.commodityId, t.variantId),
     index("ix_market_hub_tracked_items_hub_order").on(t.hubId, t.displayOrder),
+    index("ix_market_hub_tracked_items_landing_order").on(t.landingOrder),
     // Auto-generated name exceeds MySQL's 64-char identifier limit.
     foreignKey({
       columns: [t.variantId],

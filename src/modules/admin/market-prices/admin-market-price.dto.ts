@@ -86,6 +86,7 @@ export const AdminMarketPriceTrackedItemBodySchema = z.object({
   commodityId: z.coerce.number().int().positive(),
   variantId: z.coerce.number().int().positive().optional().nullable(),
   displayOrder: z.coerce.number().int().min(0).default(0),
+  landingOrder: z.coerce.number().int().min(0).optional(),
   isFeatured: z.coerce.boolean().default(false),
   isActive: z.coerce.boolean().default(true),
 });
@@ -94,11 +95,16 @@ export const AdminMarketPriceTrackedItemBodySchema = z.object({
 export const AdminMarketPriceTrackedItemUpdateSchema = z.object({
   variantId: z.coerce.number().int().positive().optional().nullable(),
   displayOrder: z.coerce.number().int().min(0).optional(),
+  landingOrder: z.coerce.number().int().min(0).optional(),
   isFeatured: z.coerce.boolean().optional(),
   isActive: z.coerce.boolean().optional(),
 });
 
 export const AdminMarketPriceTrackedItemOrderSchema = z.object({
+  orderedIds: z.array(z.coerce.number().int().positive()).min(1),
+});
+
+export const AdminMarketPriceLandingOrderSchema = z.object({
   orderedIds: z.array(z.coerce.number().int().positive()).min(1),
 });
 
@@ -191,6 +197,7 @@ export type AdminMarketPriceVariantUpdateType = z.infer<typeof AdminMarketPriceV
 export type AdminMarketPriceTrackedItemBodyType = z.infer<typeof AdminMarketPriceTrackedItemBodySchema>;
 export type AdminMarketPriceTrackedItemUpdateType = z.infer<typeof AdminMarketPriceTrackedItemUpdateSchema>;
 export type AdminMarketPriceTrackedItemOrderType = z.infer<typeof AdminMarketPriceTrackedItemOrderSchema>;
+export type AdminMarketPriceLandingOrderType = z.infer<typeof AdminMarketPriceLandingOrderSchema>;
 export type AdminMarketPriceSnapshotBodyType = z.infer<typeof AdminMarketPriceSnapshotBodySchema>;
 export type AdminMarketPriceSnapshotUpdateType = z.infer<typeof AdminMarketPriceSnapshotUpdateSchema>;
 export type AdminMarketPriceSnapshotListQueryType = z.infer<typeof AdminMarketPriceSnapshotListQuerySchema>;
