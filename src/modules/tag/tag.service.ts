@@ -11,6 +11,18 @@ const CONTENT_SCOPE = "CONTENT" as const;
 const normalizeMosaicStyle = (style: string | null | undefined) => style ?? "AUTO";
 const PARTITION_SIZE = 7;
 
+const tehranDayKey = (value: Date | string | null | undefined) => {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+};
+
 export class TagService {
   constructor(private readonly db: DBService) {}
 
@@ -59,8 +71,13 @@ export class TagService {
 
     const coverByTag = new Map<number, string>();
     const countByTag = new Map<number, number>();
+    const todayCountByTag = new Map<number, number>();
+    const todayKey = tehranDayKey(new Date());
     for (const row of linked) {
       countByTag.set(row.tagId, (countByTag.get(row.tagId) ?? 0) + 1);
+      if (todayKey && tehranDayKey(row.publishedAt ?? row.createdAt) === todayKey) {
+        todayCountByTag.set(row.tagId, (todayCountByTag.get(row.tagId) ?? 0) + 1);
+      }
       const cover = row.coverImagePath?.trim();
       if (cover && !coverByTag.has(row.tagId)) {
         coverByTag.set(row.tagId, cover);
@@ -78,6 +95,7 @@ export class TagService {
       groupIndex: Math.floor(idx / PARTITION_SIZE),
       indexInGroup: idx % PARTITION_SIZE,
       postCount: countByTag.get(tag.id) ?? 0,
+      todayCount: todayCountByTag.get(tag.id) ?? 0,
       coverImagePath: coverByTag.get(tag.id) ?? null,
     }));
   }
