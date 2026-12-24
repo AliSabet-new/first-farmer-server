@@ -1,9 +1,9 @@
 import { randomUUID } from "crypto";
 import { and, eq, sql } from "drizzle-orm";
 
-import { anonymousSessions, entityMetrics, trackEvents } from "@/config/schema/tables";
+import { anonymousSessions, entityMetrics, trackEvents, users } from "@/config/schema/tables";
 import { DBService, dbServiceInstance } from "@/core/services/database/database.service";
-import type { RecordTrackEventInput, TrackSessionContext } from "@/core/services/analytics/analytics.types";
+import type { EntryChannel, RecordTrackEventInput, TrackSessionContext } from "@/core/services/analytics/analytics.types";
 import { buildTrackDedupeKey, detectAnalyticsPlatform, eventDateBucket } from "@/core/services/analytics/analytics.utils";
 
 export class AnalyticsService {
@@ -56,6 +56,51 @@ export class AnalyticsService {
       .limit(1);
 
     return { sessionId: created.id, sessionPublicId: created.publicId, visitorHash: input.visitorHash };
+  }
+
+  async recordEntry(input: {
+    sessionPublicId?: string;
+    userId?: number;
+    visitorHash: string;
+    userAgent?: string;
+    channel: Exclude<EntryChannel, "unknown">;
+    path: string;
+  }): Promise<{ channel: EntryChannel; sessionPublicId: string }> {
+    const session = await this.resolveSession(input);
+
+    const [existing] = await this.db.instance
+      .select({
+        entryChannel: anonymousSessions.entryChannel,
+        entryPath: anonymousSessions.entryPath,
+      })
+      .from(anonymousSessions)
+      .where(eq(anonymousSessions.id, session.sessionId))
+      .limit(1);
+
+    const nextPath = existing?.entryPath || input.path;
+
+    await this.db.instance
+      .update(anonymousSessions)
+      .set({
+        entryChannel: input.channel,
+        entryPath: nextPath,
+        lastSeenAt: new Date(),
+        ...(input.userId ? { userId: input.userId } : {}),
+      })
+      .where(eq(anonymousSessions.id, session.sessionId));
+
+    if (input.userId) {
+      await this.db.instance
+        .update(users)
+        .set({
+          lastEntryChannel: input.channel,
+          lastEntryPath: input.path,
+          lastEntryAt: new Date(),
+        })
+        .where(eq(users.id, input.userId));
+    }
+
+    return { channel: input.channel, sessionPublicId: session.sessionPublicId };
   }
 
   async recordEvent(input: RecordTrackEventInput): Promise<{ recorded: boolean; sessionPublicId: string }> {

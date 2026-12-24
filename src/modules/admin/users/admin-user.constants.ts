@@ -23,6 +23,9 @@ export const LIST_COLUMNS = {
   status: users.status,
   isVerified: users.isVerified,
   isBanned: users.isBanned,
+  lastEntryChannel: users.lastEntryChannel,
+  lastEntryPath: users.lastEntryPath,
+  lastEntryAt: users.lastEntryAt,
   createdAt: users.createdAt,
 };
 

@@ -1,6 +1,7 @@
 export { AnalyticsService, analyticsServiceInstance } from "@/core/services/analytics/analytics.service";
 export type {
   AnalyticsPlatform,
+  EntryChannel,
   RecordTrackEventInput,
   TrackEventType,
   TrackSessionContext,

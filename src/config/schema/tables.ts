@@ -37,6 +37,7 @@ import {
   CONVERSATION_NOTIFICATION_LEVELS,
   DEVICE_PLATFORMS,
   ANALYTICS_PLATFORMS,
+  ENTRY_CHANNELS,
   TRACKABLE_ENTITY_TYPES,
   TRACK_EVENT_TYPES,
   EQUIPMENT_TYPE_KINDS,
@@ -162,6 +163,9 @@ export const users = mysqlTable(
     bannedAt: timestamp("banned_at", { fsp: 3, mode: "date" }),
     responseStatus: mysqlEnum("response_status", USER_RESPONSE_STATUSES).notNull().default("AVAILABLE"),
     smsNotificationsEnabled: boolean("sms_notifications_enabled").notNull().default(true),
+    lastEntryChannel: mysqlEnum("last_entry_channel", ENTRY_CHANNELS).notNull().default("unknown"),
+    lastEntryPath: varchar("last_entry_path", { length: 500 }),
+    lastEntryAt: timestamp("last_entry_at", { fsp: 3, mode: "date" }),
     otpCode: varchar("otp_code", { length: 10 }),
     otpExpiry: timestamp("otp_expiry", { fsp: 3, mode: "date" }),
     otpTryCount: int("otp_try_count").notNull().default(0),
@@ -174,6 +178,7 @@ export const users = mysqlTable(
     index("ix_users_status_deleted").on(t.status, t.deletedAt),
     index("ix_users_created_at").on(t.createdAt),
     index("ix_users_email").on(t.email),
+    index("ix_users_last_entry_channel").on(t.lastEntryChannel),
   ],
 );
 
@@ -1632,6 +1637,8 @@ export const anonymousSessions = mysqlTable(
       onUpdate: "cascade",
     }),
     platform: mysqlEnum("platform", ANALYTICS_PLATFORMS).notNull().default("unknown"),
+    entryChannel: mysqlEnum("entry_channel", ENTRY_CHANNELS).notNull().default("unknown"),
+    entryPath: varchar("entry_path", { length: 500 }),
     userAgent: varchar("user_agent", { length: 512 }),
     firstSeenAt: createdAtCol(),
     lastSeenAt: timestamp("last_seen_at", { fsp: 3, mode: "date" })
@@ -1643,6 +1650,7 @@ export const anonymousSessions = mysqlTable(
     index("ix_anonymous_sessions_visitor_hash").on(t.visitorHash),
     index("ix_anonymous_sessions_user_id").on(t.userId),
     index("ix_anonymous_sessions_last_seen_at").on(t.lastSeenAt),
+    index("ix_anonymous_sessions_entry_channel").on(t.entryChannel),
   ],
 );
 

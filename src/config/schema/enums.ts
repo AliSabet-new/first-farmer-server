@@ -258,6 +258,8 @@ export const ENTITY_VIEW_TYPES = TRACKABLE_ENTITY_TYPES;
 
 export const TRACK_EVENT_TYPES = ["VIEW", "IMPRESSION", "CLICK", "CONTACT", "SHARE", "SAVE"] as const;
 export const ANALYTICS_PLATFORMS = ["web", "android", "ios", "unknown"] as const;
+/** App shell (`/mobile`) vs browser web. Distinct from device UA platform. */
+export const ENTRY_CHANNELS = ["app", "web", "unknown"] as const;
 
 export const USER_LEGACY_SOURCES = ["MAIN"] as const;
 
