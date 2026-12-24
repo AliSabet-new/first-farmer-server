@@ -904,13 +904,6 @@
       "when": 1790500000000,
       "tag": "0129_market_price_landing_order",
       "breakpoints": true
-    },
-    {
-      "idx": 129,
-      "version": "5",
-      "when": 1790600000000,
-      "tag": "0130_entry_channel",
-      "breakpoints": true
     }
   ]
 }

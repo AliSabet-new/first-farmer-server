@@ -16,7 +16,6 @@ import { categoryRoutes } from "@modules/category";
 import { classifiedListingRoutes } from "@modules/classified-listing";
 import { ownerProductRoutes } from "@modules/owner-product";
 import { productAnalyticsRoutes } from "@modules/product-analytics";
-import { entryChannelRoutes } from "@modules/entry-channel";
 import { eventRoutes } from "@modules/event";
 import { articleRoutes } from "@modules/article";
 import { blogRoutes } from "@modules/blog";
@@ -87,7 +86,6 @@ rootRouter.use("/categories", categoryRoutes);
 rootRouter.use("/classified-listings", classifiedListingRoutes);
 rootRouter.use("/owner-products", ownerProductRoutes);
 rootRouter.use("/analytics", productAnalyticsRoutes);
-rootRouter.use("/analytics", entryChannelRoutes);
 
 // ─── Listing promotions (upgrade, discount, quick sale, special sale) ────────
 rootRouter.use("/listing-promotions", listingPromotionRoutes);
