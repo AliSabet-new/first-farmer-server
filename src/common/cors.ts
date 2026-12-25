@@ -120,6 +120,8 @@ export const CORS_OPTIONS = {
   allowedHeaders: [
     "Content-Type",
     "Authorization",
+    "Accept",
+    "X-Entry-Channel",
     "Tus-Resumable",
     "Upload-Offset",
     "Upload-Length",

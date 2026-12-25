@@ -20,6 +20,9 @@ export const ALLOWED_OTP_INTENT_PATHS = [
   "/search",
   "/blog",
   "/download",
+  "/videos/new",
+  "/video/new",
+  "/user/fun",
 ] as const;
 
 /** Path prefixes; remainder must be alphanumeric segments only (no `..`). */
