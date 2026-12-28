@@ -15,6 +15,10 @@ import {
   LandingMarketPricesSettingsSchema,
 } from "@modules/platform-settings/platform-settings.registry";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import {
+  calculateMarketPriceChange,
+  isSupplyDemandMarketPrice,
+} from "@modules/market-price/market-price-change.utils";
 
 type SnapshotKey = string;
 
@@ -119,9 +123,6 @@ function pickChangeBaseline(
 
   const history = pickDistinctDaySnapshots(rows, key);
   const current = history[0] ?? matching[0]!;
-  if (!toPositivePrice(current.maxPrice) && !toPositivePrice(current.referencePrice)) {
-    return null;
-  }
 
   const currentDay = normalizeDate(current.effectiveDate);
 
@@ -216,7 +217,11 @@ export class MarketPriceService {
     const hasPricedSnapshot = (hubId: number, commodityId: number, variantId: number | null) => {
       const key = snapshotKey(hubId, commodityId, variantId);
       const baseline = pickChangeBaseline(snapshots, key);
-      return baseline != null && toPositivePrice(baseline.current.maxPrice) != null;
+        return (
+          baseline != null &&
+          (toPositivePrice(baseline.current.maxPrice) != null ||
+            isSupplyDemandMarketPrice(baseline.current))
+        );
     };
 
     const trackedByHub = new Map<number, typeof trackedRows>();
@@ -249,6 +254,13 @@ export class MarketPriceService {
       referencePrice: string | null;
       effectiveDate: string | null;
       changePercent: number | null;
+      minChangePercent: number | null;
+      maxChangePercent: number | null;
+      changeType: "weekly" | "latest-official" | "missing-baseline" | null;
+      basisStatus: "valid" | "missing-baseline";
+      basisDate: string | null;
+      weeksDistance: number | null;
+      isSupplyDemand: boolean;
       priceHistory: Array<{
         minPrice: string;
         maxPrice: string;
@@ -265,7 +277,11 @@ export class MarketPriceService {
           const baseline = pickChangeBaseline(snapshots, key);
           const latest = baseline?.current;
 
-          if (!latest || toPositivePrice(latest.maxPrice) == null) return null;
+          if (!latest) return null;
+
+          const history = matchingSnapshots(snapshots, key);
+          const maxChange = calculateMarketPriceChange(history, "maxPrice");
+          const minChange = calculateMarketPriceChange(history, "minPrice");
 
           const priceHistory = (baseline?.history ?? [latest]).slice(0, 2).map((entry) => ({
             minPrice: entry.minPrice,
@@ -289,7 +305,14 @@ export class MarketPriceService {
             maxPrice: latest.maxPrice,
             referencePrice: latest.referencePrice,
             effectiveDate: normalizeDate(latest.effectiveDate),
-            changePercent: resolveStoredChangePercent(latest.changePercent),
+            changePercent: maxChange.percent,
+            minChangePercent: minChange.percent,
+            maxChangePercent: maxChange.percent,
+            changeType: maxChange.type,
+            basisStatus: maxChange.basisStatus,
+            basisDate: maxChange.basisDate,
+            weeksDistance: maxChange.weeksDistance,
+            isSupplyDemand: isSupplyDemandMarketPrice(latest),
             priceHistory,
           };
 
@@ -367,6 +390,13 @@ export class MarketPriceService {
       referencePrice: string | null;
       effectiveDate: string;
       changePercent: number | null;
+      minChangePercent: number | null;
+      maxChangePercent: number | null;
+      changeType: "weekly" | "latest-official" | "missing-baseline" | null;
+      basisStatus: "valid" | "missing-baseline";
+      basisDate: string | null;
+      weeksDistance: number | null;
+      isSupplyDemand: boolean;
       priceHistory: Array<{
         minPrice: string;
         maxPrice: string;
@@ -382,7 +412,7 @@ export class MarketPriceService {
       const baseline = pickChangeBaseline(snapshots, key);
       const latest = baseline?.current;
 
-      if (!latest || toPositivePrice(latest.maxPrice) == null) continue;
+      if (!latest) continue;
 
       if (row.commodityParentId != null) {
         parentIds.add(row.commodityParentId);
@@ -394,6 +424,10 @@ export class MarketPriceService {
         referencePrice: entry.referencePrice,
         effectiveDate: normalizeDate(entry.effectiveDate),
       }));
+
+      const history = matchingSnapshots(snapshots, key);
+      const maxChange = calculateMarketPriceChange(history, "maxPrice");
+      const minChange = calculateMarketPriceChange(history, "minPrice");
 
       items.push({
         id: key,
@@ -410,7 +444,14 @@ export class MarketPriceService {
         maxPrice: latest.maxPrice,
         referencePrice: latest.referencePrice,
         effectiveDate: normalizeDate(latest.effectiveDate),
-        changePercent: resolveStoredChangePercent(latest.changePercent),
+        changePercent: maxChange.percent,
+        minChangePercent: minChange.percent,
+        maxChangePercent: maxChange.percent,
+        changeType: maxChange.type,
+        basisStatus: maxChange.basisStatus,
+        basisDate: maxChange.basisDate,
+        weeksDistance: maxChange.weeksDistance,
+        isSupplyDemand: isSupplyDemandMarketPrice(latest),
         priceHistory,
       });
     }

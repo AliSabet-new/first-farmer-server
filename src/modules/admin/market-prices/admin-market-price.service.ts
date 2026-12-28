@@ -8,6 +8,10 @@ import { DBService, dbServiceInstance } from "@/core";
 
 import { AdminUtils } from "@modules/admin/admin.utils";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
+import {
+  calculateMarketPriceChange,
+  isSupplyDemandMarketPrice,
+} from "@modules/market-price/market-price-change.utils";
 import type {
   AdminLandingMarketPricesConfigType,
   AdminMarketPriceCommodityBodyType,
@@ -406,6 +410,7 @@ export class AdminMarketPriceService {
         latestReferencePrice: latest?.referencePrice ?? null,
         latestChangePercent: latest?.changePercent ?? null,
         latestEffectiveDate: latest?.effectiveDate ?? null,
+        latestIsSupplyDemand: latest ? isSupplyDemandMarketPrice(latest) : false,
       };
     });
   }
@@ -453,7 +458,17 @@ export class AdminMarketPriceService {
       .orderBy(desc(marketPriceSnapshots.effectiveDate), desc(marketPriceSnapshots.id));
 
     const entries = rows.map((row, index) => {
-      const change = resolveStoredChange(row.changePercent);
+      const historyFromRow = rows.slice(index);
+      const maxChange = calculateMarketPriceChange(historyFromRow, "maxPrice");
+      const minChange = calculateMarketPriceChange(historyFromRow, "minPrice");
+      const change = {
+        percent: maxChange.percent == null ? null : Math.abs(maxChange.percent),
+        direction: maxChange.percent == null || maxChange.percent === 0
+          ? "neutral" as const
+          : maxChange.percent > 0
+            ? "up" as const
+            : "down" as const,
+      };
       const price = resolveComparablePrice(row);
 
       return {
@@ -462,6 +477,13 @@ export class AdminMarketPriceService {
         comparablePrice: price != null ? String(price) : null,
         changePercent: change.percent,
         changeDirection: change.direction,
+        minChangePercent: minChange.percent,
+        maxChangePercent: maxChange.percent,
+        changeType: maxChange.type,
+        basisStatus: maxChange.basisStatus,
+        basisDate: maxChange.basisDate,
+        weeksDistance: maxChange.weeksDistance,
+        isSupplyDemand: isSupplyDemandMarketPrice(row),
       };
     });
 

@@ -115,6 +115,14 @@ export const slimLandingMarketPrice = (item: unknown) => {
     maxPrice: pickString(row.maxPrice),
     referencePrice: pickString(row.referencePrice),
     changePercent: pickNumber(row.changePercent),
+    minChangePercent: pickNumber(row.minChangePercent),
+    maxChangePercent: pickNumber(row.maxChangePercent),
+    changeType: typeof row.changeType === "string" ? row.changeType : null,
+    basisStatus: typeof row.basisStatus === "string" ? row.basisStatus : "missing-baseline",
+    basisDate: pickString(row.basisDate),
+    weeksDistance: pickNumber(row.weeksDistance),
+    isSupplyDemand:
+      row.isSupplyDemand === true || row.isSupplyDemand === 1 || row.isSupplyDemand === "1",
   };
 };
 

@@ -34,8 +34,12 @@ const db = drizzle(pool, {
 });
 
 const today = new Date();
-const yesterday = new Date(today);
-yesterday.setDate(yesterday.getDate() - 1);
+const oneWeekAgo = new Date(today);
+oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
+const twoWeeksAgo = new Date(today);
+twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 14);
+const threeWeeksAgo = new Date(today);
+threeWeeksAgo.setDate(threeWeeksAgo.getDate() - 21);
 
 const PARENTS = [
   { name: "میوه", slug: "sample-parent-fruit" },
@@ -127,9 +131,9 @@ async function ensureTracked(hubId: number, commodityId: number, displayOrder: n
 async function ensureSnapshot(input: {
   hubId: number;
   commodityId: number;
-  minPrice: number;
-  maxPrice: number;
-  referencePrice: number;
+  minPrice: number | null;
+  maxPrice: number | null;
+  referencePrice: number | null;
   effectiveDate: Date;
 }) {
   const dateStr = input.effectiveDate.toISOString().slice(0, 10);
@@ -148,9 +152,10 @@ async function ensureSnapshot(input: {
     .limit(1);
 
   const values = {
-    minPrice: String(input.minPrice),
-    maxPrice: String(input.maxPrice),
-    referencePrice: String(input.referencePrice),
+    minPrice: String(input.minPrice ?? 0),
+    maxPrice: String(input.maxPrice ?? 0),
+    referencePrice: input.referencePrice == null ? null : String(input.referencePrice),
+    changePercent: null,
     source: "MANUAL" as const,
   };
 
@@ -232,22 +237,22 @@ async function seedLandingMarketPricesSample() {
       await ensureTracked(hub.id, commodityId, index);
 
       const prices = CHILDREN[index]!;
-      await ensureSnapshot({
-        hubId: hub.id,
-        commodityId,
-        minPrice: prices.min,
-        maxPrice: prices.max,
-        referencePrice: prices.ref,
-        effectiveDate: today,
-      });
-      await ensureSnapshot({
-        hubId: hub.id,
-        commodityId,
-        minPrice: prices.prevMin,
-        maxPrice: prices.prevMax,
-        referencePrice: prices.prevRef,
-        effectiveDate: yesterday,
-      });
+      if (prices.slug === "sample-tomato") {
+        await ensureSnapshot({ hubId: hub.id, commodityId, minPrice: 220000, maxPrice: 250000, referencePrice: 235000, effectiveDate: today });
+        await ensureSnapshot({ hubId: hub.id, commodityId, minPrice: null, maxPrice: null, referencePrice: null, effectiveDate: oneWeekAgo });
+        await ensureSnapshot({ hubId: hub.id, commodityId, minPrice: 130000, maxPrice: 150000, referencePrice: 140000, effectiveDate: twoWeeksAgo });
+      } else if (prices.slug === "sample-cucumber") {
+        await ensureSnapshot({ hubId: hub.id, commodityId, minPrice: 165000, maxPrice: 180000, referencePrice: 172500, effectiveDate: today });
+        await ensureSnapshot({ hubId: hub.id, commodityId, minPrice: 140000, maxPrice: 150000, referencePrice: 145000, effectiveDate: oneWeekAgo });
+      } else if (prices.slug === "sample-orange") {
+        await ensureSnapshot({ hubId: hub.id, commodityId, minPrice: null, maxPrice: null, referencePrice: null, effectiveDate: today });
+        await ensureSnapshot({ hubId: hub.id, commodityId, minPrice: 360000, maxPrice: 420000, referencePrice: 390000, effectiveDate: oneWeekAgo });
+      } else {
+        await ensureSnapshot({ hubId: hub.id, commodityId, minPrice: 220000, maxPrice: 250000, referencePrice: 235000, effectiveDate: today });
+        await ensureSnapshot({ hubId: hub.id, commodityId, minPrice: null, maxPrice: null, referencePrice: null, effectiveDate: oneWeekAgo });
+        await ensureSnapshot({ hubId: hub.id, commodityId, minPrice: null, maxPrice: null, referencePrice: null, effectiveDate: twoWeeksAgo });
+        await ensureSnapshot({ hubId: hub.id, commodityId, minPrice: null, maxPrice: null, referencePrice: null, effectiveDate: threeWeeksAgo });
+      }
     }
   }
 
@@ -282,7 +287,7 @@ async function seedLandingMarketPricesSample() {
 
   // Soft-disable leftover sample hubs that are not in the active set (optional cleanup of old inactive clutter not needed)
   console.log(
-    `Seeded prices for hubs [${hubIds.join(", ")}] with ${childIds.length} commodities (today + yesterday snapshots).`,
+    `Seeded market-price scenarios for hubs [${hubIds.join(", ")}] with ${childIds.length} commodities (weekly, supply-demand fallback, no-baseline, and current supply-demand).`,
   );
 }
 
