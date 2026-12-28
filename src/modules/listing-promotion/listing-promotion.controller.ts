@@ -20,6 +20,7 @@ export class ListingPromotionController {
       req.params.entity,
       Number(req.params.id),
       req.body,
+      req.get("x-target"),
     );
     const redirected = data.outcome === "GATEWAY_REDIRECT";
     res.json(

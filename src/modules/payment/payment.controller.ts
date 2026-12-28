@@ -12,6 +12,7 @@ export class PaymentController {
       purpose: "WALLET_TOPUP",
       amount: req.body.amount,
       metadata: { returnPath: "/profile/wallet" },
+      target: req.get("x-target"),
     });
     res.json(ApiResponse.success(data, "در حال انتقال به درگاه پرداخت"));
   });

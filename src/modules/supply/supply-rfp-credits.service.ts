@@ -6,6 +6,7 @@ import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { businessServiceInstance } from "@modules/business/business.service";
 import { paymentServiceInstance } from "@modules/payment/payment.service";
+import { requirePaymentGateway } from "@modules/payment/payment-gateway";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import type { SupplyMarketplaceSettings } from "@modules/platform-settings/platform-settings.registry";
 import { SUPPLY_PHASE1_MONEY_KINDS } from "@modules/supply/supply-promotion.service";
@@ -168,7 +169,12 @@ export class SupplyRfpCreditsService {
     }
   }
 
-  async purchasePack(userId: number, kind: BusinessKind, body: SupplyRfpPackPurchaseType) {
+  async purchasePack(
+    userId: number,
+    kind: BusinessKind,
+    body: SupplyRfpPackPurchaseType,
+    target?: string,
+  ) {
     assertPhase1MoneyKind(kind);
     const parent = await businessServiceInstance.findParentByOwner(userId);
     if (!parent) throw new AppError("کسب‌وکاری ثبت نشده است.", 404);
@@ -187,6 +193,7 @@ export class SupplyRfpCreditsService {
       return this.completePackPurchase(userId, kind, parent.id, body.pack, credits, 0);
     }
 
+    requirePaymentGateway(target);
     const wallet = await this.wallet.getWallet(userId);
     const availableToSpend = Math.round(wallet.availableForPromo);
     if (availableToSpend >= amount) {
@@ -198,6 +205,7 @@ export class SupplyRfpCreditsService {
       userId,
       purpose: "SUPPLIER_RFP_PACK",
       amount: shortfall,
+      target,
       metadata: {
         kind,
         businessId: parent.id,

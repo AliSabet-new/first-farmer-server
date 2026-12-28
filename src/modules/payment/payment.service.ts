@@ -24,6 +24,7 @@ import {
   type PaymentMetadata,
   type SepCallbackBodyType,
 } from "@modules/payment/payment.dto";
+import { requirePaymentGateway } from "@modules/payment/payment-gateway";
 import type { GatewayPaymentPurpose } from "@/config/schema/enums";
 
 const toTomanInt = (value: number) => Math.round(Number(value));
@@ -56,6 +57,7 @@ export type InitiatePaymentInput = {
   purpose: GatewayPaymentPurpose;
   amount: number;
   metadata?: PaymentMetadata;
+  target?: string | null;
 };
 
 export class PaymentService {
@@ -102,6 +104,8 @@ export class PaymentService {
     const amount = toTomanInt(input.amount);
     if (!Number.isFinite(amount) || amount <= 0) throw new AppError("مبلغ پرداخت نامعتبر است.", 400);
 
+    const gateway = requirePaymentGateway(input.target);
+
     await this.expireStalePending(input.userId);
 
     if (input.purpose === "LISTING_PROMOTION") {
@@ -124,7 +128,7 @@ export class PaymentService {
       purpose: input.purpose,
       status: "PENDING",
       fulfillmentStatus: "PENDING",
-      gateway: "SEP",
+      gateway: gateway.provider,
       amount: amount.toFixed(2),
       resNum: publicId,
       token: tokenResult.token,

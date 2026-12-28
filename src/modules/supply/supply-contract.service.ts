@@ -16,6 +16,7 @@ import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { businessServiceInstance } from "@modules/business/business.service";
 import { paymentServiceInstance } from "@modules/payment/payment.service";
+import { requirePaymentGateway } from "@modules/payment/payment-gateway";
 import type { SupplyFinalPaymentMetadata, SupplyInitialPaymentMetadata } from "@modules/supply/supply-contract.dto";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import type { SupplyMarketplaceSettings } from "@modules/platform-settings/platform-settings.registry";
@@ -137,7 +138,13 @@ export class SupplyContractService {
     };
   }
 
-  async payInitial(userId: number, kind: BusinessKind, orderId: number, returnPath?: string) {
+  async payInitial(
+    userId: number,
+    kind: BusinessKind,
+    orderId: number,
+    returnPath?: string,
+    target?: string,
+  ) {
     assertEscrowKind(kind);
     const order = await this.requireBuyerOrder(userId, kind, orderId);
     if (order.mode !== "ESCROW") throw new AppError("این سفارش حالت پرداخت امن ندارد.", 409);
@@ -154,6 +161,7 @@ export class SupplyContractService {
       return this.activateContactStyle(userId, kind, orderId, { acceptFee, depositAmount: 0 });
     }
 
+    requirePaymentGateway(target);
     const wallet = await this.wallet.getWallet(userId);
     const cashBalance = Math.round(wallet.balance);
     const availableToSpend = Math.round(wallet.availableToSpend);
@@ -170,6 +178,7 @@ export class SupplyContractService {
       userId,
       purpose: "SUPPLY_CONTRACT_DEPOSIT",
       amount: payAmount,
+      target,
       metadata: {
         kind,
         orderId,
@@ -204,7 +213,13 @@ export class SupplyContractService {
     );
   }
 
-  async payFinal(userId: number, kind: BusinessKind, orderId: number, returnPath?: string) {
+  async payFinal(
+    userId: number,
+    kind: BusinessKind,
+    orderId: number,
+    returnPath?: string,
+    target?: string,
+  ) {
     assertEscrowKind(kind);
     const order = await this.requireBuyerOrder(userId, kind, orderId);
     if (order.mode !== "ESCROW") throw new AppError("این سفارش حالت پرداخت امن ندارد.", 409);
@@ -217,6 +232,7 @@ export class SupplyContractService {
       return this.advanceAfterFinalHold(userId, kind, orderId, 0);
     }
 
+    requirePaymentGateway(target);
     const wallet = await this.wallet.getWallet(userId);
     const cashBalance = Math.round(wallet.balance);
     if (cashBalance >= finalAmount) {
@@ -228,6 +244,7 @@ export class SupplyContractService {
       userId,
       purpose: "SUPPLY_FINAL_PAYMENT",
       amount: shortfall,
+      target,
       metadata: {
         kind,
         orderId,

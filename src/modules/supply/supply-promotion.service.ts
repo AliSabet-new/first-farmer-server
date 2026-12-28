@@ -5,6 +5,7 @@ import type { BusinessKind, SupplyPromotionTier } from "@/config/schema/enums";
 import type { DbOrTx } from "@/common/types/db.types";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 import { paymentServiceInstance } from "@modules/payment/payment.service";
+import { requirePaymentGateway } from "@modules/payment/payment-gateway";
 import { platformSettingsServiceInstance } from "@modules/platform-settings";
 import type { SupplyMarketplaceSettings } from "@modules/platform-settings/platform-settings.registry";
 import { SUPPLY_ESCROW_KINDS } from "@modules/supply/supply-contract.service";
@@ -78,6 +79,7 @@ export class SupplyPromotionService {
     kind: BusinessKind,
     requestId: number,
     body: SupplyPromotionTierPurchaseType,
+    target?: string,
   ) {
     assertPhase1MoneyKind(kind);
     const settings = await platformSettingsServiceInstance.get("supply_marketplace");
@@ -112,10 +114,16 @@ export class SupplyPromotionService {
       return this.completePromotion(userId, kind, requestId, action, 0);
     }
 
-    return this.payOrRedirect(userId, kind, requestId, action, amount, body.returnPath);
+    return this.payOrRedirect(userId, kind, requestId, action, amount, body.returnPath, target);
   }
 
-  async purchaseBidSlots(userId: number, kind: BusinessKind, requestId: number, body: SupplyBidSlotPackType) {
+  async purchaseBidSlots(
+    userId: number,
+    kind: BusinessKind,
+    requestId: number,
+    body: SupplyBidSlotPackType,
+    target?: string,
+  ) {
     assertPhase1MoneyKind(kind);
     const settings = await platformSettingsServiceInstance.get("supply_marketplace");
     if (!settings.requestPromotion.enabled && !settings.bidLimits.enforceBidCaps) {
@@ -132,7 +140,7 @@ export class SupplyPromotionService {
       return this.completePromotion(userId, kind, requestId, action, 0);
     }
 
-    return this.payOrRedirect(userId, kind, requestId, action, amount, body.returnPath);
+    return this.payOrRedirect(userId, kind, requestId, action, amount, body.returnPath, target);
   }
 
   async fulfillAfterTopUp(userId: number, metadata: SupplyRequestPromotionMetadata, tx: DbOrTx) {
@@ -154,7 +162,9 @@ export class SupplyPromotionService {
     action: PromoAction,
     amount: number,
     returnPath?: string,
+    target?: string,
   ) {
+    requirePaymentGateway(target);
     const wallet = await this.wallet.getWallet(userId);
     const availableToSpend = Math.round(wallet.availableForPromo);
     if (availableToSpend >= amount) {
@@ -166,6 +176,7 @@ export class SupplyPromotionService {
       userId,
       purpose: "SUPPLY_REQUEST_PROMOTION",
       amount: shortfall,
+      target,
       metadata: {
         kind,
         requestId,

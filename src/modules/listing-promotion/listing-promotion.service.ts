@@ -14,6 +14,7 @@ import type { PromotionFeesSettings } from "@modules/platform-settings/platform-
 import { enrichPromotionFeesSettings } from "@modules/platform-settings/promotion-fees.utils";
 import { walletServiceInstance, WalletService } from "@modules/wallet/wallet.service";
 import { paymentServiceInstance } from "@modules/payment/payment.service";
+import { requirePaymentGateway } from "@modules/payment/payment-gateway";
 import type { PromotionPaymentMetadata } from "@modules/payment/payment.dto";
 import type { DbOrTx } from "@/common/types/db.types";
 import {
@@ -115,7 +116,13 @@ export class ListingPromotionService {
     }
   }
 
-  async purchase(userId: number, entity: PromotableEntityType, listingId: number, body: ListingPromotionPurchaseBodyType) {
+  async purchase(
+    userId: number,
+    entity: PromotableEntityType,
+    listingId: number,
+    body: ListingPromotionPurchaseBodyType,
+    target?: string,
+  ) {
     const settings = await platformSettingsServiceInstance.get("promotion_fees");
     const amount = Math.round(this.resolveFee(settings, entity, body.type, body.specialSaleDays));
     listingId = Number(listingId);
@@ -124,6 +131,7 @@ export class ListingPromotionService {
     this.validatePromotionBody(entity, listing, body);
     body.promotionStyleBadge = (await this.resolveStyleBadge(entity, body.type, body.promotionStyleBadge)) ?? undefined;
 
+    if (amount > 0) requirePaymentGateway(target);
     const wallet = await this.wallet.getWallet(userId);
     const walletBalance = Math.round(wallet.balance);
     const availableToSpend = Math.round(wallet.availableForPromo);
@@ -136,6 +144,7 @@ export class ListingPromotionService {
       userId,
       purpose: "LISTING_PROMOTION",
       amount: shortfall,
+      target,
       metadata: {
         entity,
         listingId,

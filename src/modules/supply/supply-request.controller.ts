@@ -127,12 +127,24 @@ export class SupplyRequestController {
   });
 
   payOrderInitial = catchAsync<SupplyContractPayBodyType>(async (req, res) => {
-    const data = await this.contract.payInitial(req.userId!, this.kind, Number(req.params.id), req.body.returnPath);
+    const data = await this.contract.payInitial(
+      req.userId!,
+      this.kind,
+      Number(req.params.id),
+      req.body.returnPath,
+      req.get("x-target"),
+    );
     res.json(ApiResponse.success(data));
   });
 
   payOrderFinal = catchAsync<SupplyContractPayBodyType>(async (req, res) => {
-    const data = await this.contract.payFinal(req.userId!, this.kind, Number(req.params.id), req.body.returnPath);
+    const data = await this.contract.payFinal(
+      req.userId!,
+      this.kind,
+      Number(req.params.id),
+      req.body.returnPath,
+      req.get("x-target"),
+    );
     res.json(ApiResponse.success(data));
   });
 
@@ -147,12 +159,24 @@ export class SupplyRequestController {
   });
 
   promoteRequest = catchAsync<SupplyPromotionTierPurchaseType>(async (req, res) => {
-    const data = await this.promotion.purchasePromotion(req.userId!, this.kind, Number(req.params.id), req.body);
+    const data = await this.promotion.purchasePromotion(
+      req.userId!,
+      this.kind,
+      Number(req.params.id),
+      req.body,
+      req.get("x-target"),
+    );
     res.json(ApiResponse.success(data, "ارتقای درخواست ثبت شد"));
   });
 
   purchaseBidSlots = catchAsync<SupplyBidSlotPackType>(async (req, res) => {
-    const data = await this.promotion.purchaseBidSlots(req.userId!, this.kind, Number(req.params.id), req.body);
+    const data = await this.promotion.purchaseBidSlots(
+      req.userId!,
+      this.kind,
+      Number(req.params.id),
+      req.body,
+      req.get("x-target"),
+    );
     res.json(ApiResponse.success(data, "ظرفیت پیشنهاد افزایش یافت"));
   });
 
@@ -162,7 +186,7 @@ export class SupplyRequestController {
   });
 
   purchaseRfpPack = catchAsync<SupplyRfpPackPurchaseType>(async (req, res) => {
-    const data = await this.rfpCredits.purchasePack(req.userId!, this.kind, req.body);
+    const data = await this.rfpCredits.purchasePack(req.userId!, this.kind, req.body, req.get("x-target"));
     res.json(ApiResponse.success(data, "بسته سهمیه خریداری شد"));
   });
 
