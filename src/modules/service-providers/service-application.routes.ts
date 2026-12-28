@@ -32,6 +32,11 @@ userRouter.post(
   c.create,
 );
 userRouter.get("/:id", validate({ params: ServiceApplicationIdParamSchema }), c.getMine);
+userRouter.delete(
+  "/:id",
+  validate({ params: ServiceApplicationIdParamSchema }),
+  c.deleteRejectedApplication,
+);
 userRouter.patch(
   "/:id",
   businessApplicationMediaUpload,

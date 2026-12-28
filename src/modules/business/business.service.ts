@@ -411,6 +411,31 @@ export class BusinessService {
     return serializeApplication(await this.requireOwnedApplication(userId, id));
   }
 
+  async deleteRejectedApplication(userId: number, id: number) {
+    const existing = await this.requireOwnedApplication(userId, id);
+    if (existing.status !== "REJECTED") {
+      throw new AppError("فقط درخواست ردشده قابل حذف است.", 409);
+    }
+
+    const result = await this.db.instance
+      .update(businessApplications)
+      .set({ deletedAt: new Date() })
+      .where(
+        and(
+          eq(businessApplications.id, id),
+          eq(businessApplications.userId, userId),
+          eq(businessApplications.status, "REJECTED"),
+          isNull(businessApplications.deletedAt),
+        ),
+      );
+
+    if (mysqlAffectedRows(result) === 0) {
+      throw new AppError("این درخواست دیگر قابل حذف نیست.", 409);
+    }
+
+    return { id };
+  }
+
   async getMine(userId: number, businessId?: number) {
     const [parentRow, serviceRow, businesses] = await Promise.all([
       businessId != null ? this.requireOwnedParent(userId, businessId) : this.findParentByOwner(userId),

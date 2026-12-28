@@ -44,6 +44,11 @@ applicationRouter.post(
   businessControllerInstance.createApplication,
 );
 applicationRouter.get("/:id", validate({ params: BusinessApplicationIdParamSchema }), businessControllerInstance.getApplication);
+applicationRouter.delete(
+  "/:id",
+  validate({ params: BusinessApplicationIdParamSchema }),
+  businessControllerInstance.deleteRejectedApplication,
+);
 applicationRouter.patch(
   "/:id",
   businessApplicationMediaUpload,

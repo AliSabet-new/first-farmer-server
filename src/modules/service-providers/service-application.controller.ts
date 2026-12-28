@@ -44,6 +44,14 @@ export class ServiceApplicationController {
     res.json(ApiResponse.success(data));
   });
 
+  deleteRejectedApplication = catchAsync(async (req, res) => {
+    const data = await this.service.deleteRejectedApplication(
+      req.userId!,
+      Number(req.params.id),
+    );
+    res.json(ApiResponse.success(data, "درخواست ردشده حذف شد"));
+  });
+
   adminList = catchAsync(async (req, res) => {
     const query = req.validatedQuery as AdminServiceApplicationListQuerySchemaType;
     const data = await this.service.adminList(query);

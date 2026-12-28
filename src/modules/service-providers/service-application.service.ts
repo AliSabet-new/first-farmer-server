@@ -316,6 +316,31 @@ export class ServiceApplicationService {
     return serializeApplication(await this.requireOwned(userId, id));
   }
 
+  async deleteRejectedApplication(userId: number, id: number) {
+    const existing = await this.requireOwned(userId, id);
+    if (existing.status !== "REJECTED") {
+      throw new AppError("فقط درخواست ردشده قابل حذف است.", 409);
+    }
+
+    const result = await this.db.instance
+      .update(serviceApplications)
+      .set({ deletedAt: new Date() })
+      .where(
+        and(
+          eq(serviceApplications.id, id),
+          eq(serviceApplications.userId, userId),
+          eq(serviceApplications.status, "REJECTED"),
+          isNull(serviceApplications.deletedAt),
+        ),
+      );
+
+    if (mysqlAffectedRows(result) === 0) {
+      throw new AppError("این درخواست دیگر قابل حذف نیست.", 409);
+    }
+
+    return { id };
+  }
+
   async adminGet(id: number) {
     const [row] = await this.db.instance
       .select({

@@ -73,6 +73,14 @@ export class BusinessController {
     res.json(ApiResponse.success(data));
   });
 
+  deleteRejectedApplication = catchAsync(async (req, res) => {
+    const data = await this.service.deleteRejectedApplication(
+      req.userId!,
+      Number(req.params.id),
+    );
+    res.json(ApiResponse.success(data, "درخواست ردشده حذف شد"));
+  });
+
   getMine = catchAsync(async (req, res) => {
     const query = req.validatedQuery as BusinessHubQuerySchemaType;
     const data = await this.service.getMine(req.userId!, query.businessId);
