@@ -1,20 +1,20 @@
 import { AppError } from "@/core";
 
-export type PaymentGatewayTarget = "default" | "bazaar" | "myket" | "googleplay";
+export type PaymentGatewayTarget = "bazaar" | "myket" | "googleplay";
 
 type PaymentGatewayConfig =
   | { enabled: true; provider: "SEP"; label: string }
   | { enabled: false; provider: null; label: string };
 
 export const PAYMENT_GATEWAYS: Record<PaymentGatewayTarget, PaymentGatewayConfig> = {
-  default: { enabled: true, provider: "SEP", label: "درگاه پیش‌فرض" },
   bazaar: { enabled: false, provider: null, label: "بازار" },
   myket: { enabled: false, provider: null, label: "مایکت" },
-  googleplay: { enabled: false, provider: null, label: "Google Play" },
+  googleplay: { enabled: true, provider: "SEP", label: "Google Play" },
 };
 
 export function resolvePaymentGatewayTarget(target?: string | null): PaymentGatewayTarget {
   const normalized = target?.trim().toLowerCase();
+  if (normalized === "none") return "googleplay";
   if (normalized === "bazaar" || normalized === "bazar" || normalized === "بازار") {
     return "bazaar";
   }
@@ -27,13 +27,13 @@ export function resolvePaymentGatewayTarget(target?: string | null): PaymentGate
   ) {
     return "googleplay";
   }
-  return "default";
+  return "googleplay";
 }
 
 export function requirePaymentGateway(target?: string | null) {
   const gateway = PAYMENT_GATEWAYS[resolvePaymentGatewayTarget(target)];
   if (!gateway.enabled) {
-    throw new AppError(`درگاه پرداخت ${gateway.label} هنوز فعال نشده است.`, 503);
+    throw new AppError("به زودی !", 503);
   }
   return gateway;
 }
