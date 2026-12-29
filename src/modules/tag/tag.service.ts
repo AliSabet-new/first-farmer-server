@@ -5,7 +5,11 @@ import type { DbOrTx } from "@/common/types/db.types";
 import { persianContainsWhere } from "@/common/utils/persian-search.utils";
 import { AppError, DBService, dbServiceInstance } from "@/core";
 
-import { slugifyTagName, type TagRecord } from "@modules/tag/tag.utils";
+import {
+  isPublishedTodayInTehran,
+  slugifyTagName,
+  type TagRecord,
+} from "@modules/tag/tag.utils";
 
 const CONTENT_SCOPE = "CONTENT" as const;
 const normalizeMosaicStyle = (style: string | null | undefined) => style ?? "AUTO";
@@ -59,8 +63,16 @@ export class TagService {
 
     const coverByTag = new Map<number, string>();
     const countByTag = new Map<number, number>();
+    const todayCountByTag = new Map<number, number>();
+    const now = new Date();
     for (const row of linked) {
       countByTag.set(row.tagId, (countByTag.get(row.tagId) ?? 0) + 1);
+      if (isPublishedTodayInTehran(row.publishedAt, row.createdAt, now)) {
+        todayCountByTag.set(
+          row.tagId,
+          (todayCountByTag.get(row.tagId) ?? 0) + 1,
+        );
+      }
       const cover = row.coverImagePath?.trim();
       if (cover && !coverByTag.has(row.tagId)) {
         coverByTag.set(row.tagId, cover);
@@ -78,6 +90,7 @@ export class TagService {
       groupIndex: Math.floor(idx / PARTITION_SIZE),
       indexInGroup: idx % PARTITION_SIZE,
       postCount: countByTag.get(tag.id) ?? 0,
+      todayCount: todayCountByTag.get(tag.id) ?? 0,
       coverImagePath: coverByTag.get(tag.id) ?? null,
     }));
   }
