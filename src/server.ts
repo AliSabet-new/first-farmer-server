@@ -16,6 +16,7 @@ import { registerPersianSearchCorrection } from "@modules/search/query-correctio
 
 // Create HTTP server
 const httpServer = createServer(app);
+ 
 
 // Initialize WebSocket gateway
 webSocketGatewayInstance.initialize(httpServer);
