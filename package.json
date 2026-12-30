@@ -22,7 +22,8 @@
     "db:seed:notification": "bun scripts/seed-notification-public.ts",
     "db:seed:channel": "bun scripts/seed-official-channel.ts",
     "db:seed:data-new": "bun scripts/import-data-new-sql.ts",
-    "db:setup:videos": "bun scripts/create-videos-table.ts"
+    "db:setup:videos": "bun scripts/create-videos-table.ts",
+    "db:seed:user-report": "bun scripts/seed-user-report.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",

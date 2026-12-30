@@ -41,6 +41,7 @@ import { adminSupplierTrustRoutes } from "@modules/admin/supplier-trust";
 import { adminServiceTrustRoutes } from "@modules/admin/service-trust";
 import { adminServiceProfileRoutes } from "@modules/admin/service-profiles/admin-service-profile.routes";
 import { adminCrmRoutes } from "@modules/admin/crm";
+import { adminUserReportRoutes } from "@modules/admin/user-reports";
 import { adminServiceRoutes, adminServiceApplicationRoutes } from "@modules/service-providers";
 
 const router = Router();
@@ -92,6 +93,7 @@ mount("notifications", adminNotificationRoutes);
 mount("users", adminUserRoutes);
 mount("blocked-phones", adminBlockedPhoneRoutes);
 mount("crm", adminCrmRoutes);
+mount("user-reports", adminUserReportRoutes);
 mount("classified-listings", adminClassifiedListingRoutes);
 mount("owner-products", adminOwnerProductRoutes);
 mount("sms-broadcast", adminSmsBroadcastRoutes);

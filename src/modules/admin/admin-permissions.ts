@@ -134,6 +134,7 @@ export const ADMIN_ROUTE_PERMISSION: Record<string, AdminPermission> = {
   users: "users",
   "blocked-phones": "blocked-phones",
   crm: "crm",
+  "user-reports": "crm",
   "classified-listings": "classified-listings",
   "owner-products": "owner-products",
   "sms-broadcast": "sms-broadcast",
