@@ -88,6 +88,24 @@ function resolveComparablePrice(rule: { maxPrice: string }): number | null {
   return null;
 }
 
+/** Map stored signed change % to admin history badge fields. */
+function resolveStoredChange(
+  changePercent: string | number | null | undefined,
+): { percent: number | null; direction: "up" | "down" | "neutral" } {
+  if (changePercent == null || changePercent === "") {
+    return { percent: null, direction: "neutral" };
+  }
+  const signed = Number(changePercent);
+  if (!Number.isFinite(signed)) {
+    return { percent: null, direction: "neutral" };
+  }
+  if (signed === 0) return { percent: 0, direction: "neutral" };
+  return {
+    percent: Math.abs(signed),
+    direction: signed > 0 ? "up" : "down",
+  };
+}
+
 export class AdminMarketPriceService {
   constructor(private readonly db: DBService) {}
 
@@ -443,18 +461,14 @@ export class AdminMarketPriceService {
       const historyFromRow = rows.slice(index);
       const maxChange = calculateMarketPriceChange(historyFromRow, "maxPrice");
       const minChange = calculateMarketPriceChange(historyFromRow, "minPrice");
-      const isSupplyDemand = isSupplyDemandMarketPrice(row);
-      const change = isSupplyDemand
-        ? { percent: null, direction: "neutral" as const }
-        : {
-            percent: maxChange.percent == null ? null : Math.abs(maxChange.percent),
-            direction:
-              maxChange.percent == null || maxChange.percent === 0
-                ? ("neutral" as const)
-                : maxChange.percent > 0
-                  ? ("up" as const)
-                  : ("down" as const),
-          };
+      const change = {
+        percent: maxChange.percent == null ? null : Math.abs(maxChange.percent),
+        direction: maxChange.percent == null || maxChange.percent === 0
+          ? "neutral" as const
+          : maxChange.percent > 0
+            ? "up" as const
+            : "down" as const,
+      };
       const price = resolveComparablePrice(row);
 
       return {
@@ -469,7 +483,7 @@ export class AdminMarketPriceService {
         basisStatus: maxChange.basisStatus,
         basisDate: maxChange.basisDate,
         weeksDistance: maxChange.weeksDistance,
-        isSupplyDemand,
+        isSupplyDemand: isSupplyDemandMarketPrice(row),
       };
     });
 
