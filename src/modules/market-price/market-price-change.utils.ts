@@ -108,9 +108,10 @@ export function calculateMarketPriceChange(
       : null;
 
   const directlyPrevious = previousRows[0] === baseline;
+  const isWeekly = directlyPrevious && (weeksDistance == null || weeksDistance <= 1);
   return {
     percent,
-    type: directlyPrevious ? "weekly" : "latest-official",
+    type: isWeekly ? "weekly" : "latest-official",
     basisStatus: "valid",
     basisDate,
     currentDate,
