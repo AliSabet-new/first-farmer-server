@@ -22,6 +22,7 @@ import {
   type ImportTemplateRow,
   type ParsedImportRow,
 } from "@modules/admin/market-prices/admin-market-price.import.utils";
+import { isSupplyDemandMarketPrice } from "@modules/market-price/market-price-change.utils";
 
 export type ImportMarketPricesOptions = {
   hubId?: number;
@@ -173,10 +174,10 @@ export class AdminMarketPriceImportService {
 
     const existing = await this.findExistingSnapshot(row.hubId, row.commodityId, variantId, effectiveDate);
     const incoming = {
-      minPrice: row.minPrice,
-      maxPrice: row.maxPrice,
-      referencePrice: row.referencePrice ?? null,
-      changePercent: row.changePercent ?? null,
+      minPrice: row.isSupplyDemand ? 0 : row.minPrice,
+      maxPrice: row.isSupplyDemand ? 0 : row.maxPrice,
+      referencePrice: row.isSupplyDemand ? null : (row.referencePrice ?? null),
+      changePercent: row.isSupplyDemand ? null : (row.changePercent ?? null),
     };
 
     // Skip only when this item's snapshot for the Excel date already matches.
@@ -189,10 +190,10 @@ export class AdminMarketPriceImportService {
         hubId: row.hubId,
         commodityId: row.commodityId,
         variantId,
-        minPrice: row.minPrice,
-        maxPrice: row.maxPrice,
-        referencePrice: row.referencePrice ?? null,
-        changePercent: row.changePercent ?? null,
+        minPrice: row.isSupplyDemand ? 0 : row.minPrice,
+        maxPrice: row.isSupplyDemand ? 0 : row.maxPrice,
+        referencePrice: row.isSupplyDemand ? null : (row.referencePrice ?? null),
+        changePercent: row.isSupplyDemand ? null : (row.changePercent ?? null),
         effectiveDate,
         source: "IMPORT",
         note: null,
@@ -329,6 +330,7 @@ export class AdminMarketPriceImportService {
       if (!hubIds.includes(item.hubId)) continue;
       const key = trackedItemKey(item.hubId, item.commodityId, item.variantId);
       const latest = latestMap.get(key);
+      const supplyDemand = latest ? isSupplyDemandMarketPrice(latest) : false;
 
       rows.push({
         hubId: item.hubId,
@@ -336,10 +338,13 @@ export class AdminMarketPriceImportService {
         commodityId: item.commodityId,
         commodityName: item.commodityName,
         variantId: item.variantId ?? "",
-        minPrice: latest ? Number(latest.minPrice) : "",
-        maxPrice: latest ? Number(latest.maxPrice) : "",
-        referencePrice: latest?.referencePrice != null ? Number(latest.referencePrice) : "",
-        changePercent: latest?.changePercent != null ? Number(latest.changePercent) : "",
+        minPrice: latest && !supplyDemand ? Number(latest.minPrice) : "",
+        maxPrice: latest && !supplyDemand ? Number(latest.maxPrice) : "",
+        referencePrice:
+          latest && !supplyDemand && latest.referencePrice != null ? Number(latest.referencePrice) : "",
+        changePercent:
+          latest && !supplyDemand && latest.changePercent != null ? Number(latest.changePercent) : "",
+        isSupplyDemand: supplyDemand ? true : "",
         effectiveDate: today,
       });
     }

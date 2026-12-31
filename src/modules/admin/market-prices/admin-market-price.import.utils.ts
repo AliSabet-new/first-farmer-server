@@ -11,6 +11,7 @@ export const IMPORT_COLUMNS = [
   "maxPrice",
   "referencePrice",
   "changePercent",
+  "isSupplyDemand",
   "effectiveDate",
 ] as const;
 
@@ -41,6 +42,10 @@ const HEADER_ALIASES: Record<string, ImportColumnKey> = {
   "قیمت مرجع": "referencePrice",
   changepercent: "changePercent",
   "درصد تغییر": "changePercent",
+  issupplydemand: "isSupplyDemand",
+  supplydemand: "isSupplyDemand",
+  "عرضه و تقاضا": "isSupplyDemand",
+  عرضهوتقاضا: "isSupplyDemand",
   effectivedate: "effectiveDate",
   "تاریخ اعمال": "effectiveDate",
 };
@@ -55,6 +60,7 @@ export type ImportTemplateRow = {
   maxPrice: number | "";
   referencePrice: number | "";
   changePercent: number | "";
+  isSupplyDemand: boolean | "";
   effectiveDate: string;
 };
 
@@ -67,6 +73,7 @@ export type ParsedImportRow = {
   maxPrice: number;
   referencePrice?: number | null;
   changePercent?: number | null;
+  isSupplyDemand: boolean;
   effectiveDate: Date;
 };
 
@@ -126,6 +133,40 @@ const parseOptionalSignedChangePercent = (value: unknown): number | null | undef
   return n;
 };
 
+const SUPPLY_DEMAND_TRUE = new Set([
+  "true",
+  "1",
+  "yes",
+  "on",
+  "بله",
+  "آری",
+  "عرضه و تقاضا",
+  "عرضهوتقاضا",
+]);
+const SUPPLY_DEMAND_FALSE = new Set(["false", "0", "no", "off", "خیر", "نه"]);
+
+const isSupplyDemandPhrase = (value: unknown): boolean => {
+  if (emptyCell(value)) return false;
+  const normalized = String(value).trim().replace(/\s+/g, " ");
+  return SUPPLY_DEMAND_TRUE.has(normalized.toLowerCase()) || SUPPLY_DEMAND_TRUE.has(normalized);
+};
+
+/** Empty → false. Invalid → undefined. */
+const parseOptionalSupplyDemand = (value: unknown): boolean | undefined => {
+  if (emptyCell(value)) return false;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (value === 1) return true;
+    if (value === 0) return false;
+    return undefined;
+  }
+  const normalized = String(value).trim().replace(/\s+/g, " ");
+  const lower = normalized.toLowerCase();
+  if (SUPPLY_DEMAND_TRUE.has(lower) || SUPPLY_DEMAND_TRUE.has(normalized)) return true;
+  if (SUPPLY_DEMAND_FALSE.has(lower) || SUPPLY_DEMAND_FALSE.has(normalized)) return false;
+  return undefined;
+};
+
 const parseRequiredPositiveInt = (value: unknown): number | undefined => {
   if (emptyCell(value)) return undefined;
   const n = Number(value);
@@ -174,9 +215,11 @@ const ImportRowSchema = z
     maxPrice: z.number().nonnegative(),
     referencePrice: z.number().nonnegative().nullable().optional(),
     changePercent: z.number().min(-1000).max(1000).nullable().optional(),
+    isSupplyDemand: z.boolean(),
     effectiveDate: z.date(),
   })
   .superRefine((data, ctx) => {
+    if (data.isSupplyDemand) return;
     if (data.minPrice > data.maxPrice) {
       ctx.addIssue({
         code: "custom",
@@ -198,7 +241,7 @@ export const mapSheetRows = (sheet: XLSX.WorkSheet): Record<ImportColumnKey, unk
     if (key) columnIndex.set(key, index);
   });
 
-  const requiredKeys: ImportColumnKey[] = ["hubId", "commodityId", "minPrice", "maxPrice"];
+  const requiredKeys: ImportColumnKey[] = ["hubId", "commodityId"];
   for (const key of requiredKeys) {
     if (!columnIndex.has(key)) {
       throw new Error(`ستون «${key}» در فایل یافت نشد. از قالب اکسل استفاده کنید.`);
@@ -219,18 +262,29 @@ export const parseImportRow = (
   row: Record<ImportColumnKey, unknown>,
   rowNumber: number,
 ): { ok: true; data: ParsedImportRow } | { ok: false; error: ImportRowError } => {
-  if (emptyCell(row.minPrice) && emptyCell(row.maxPrice)) {
+  const parsedSupplyDemand = parseOptionalSupplyDemand(row.isSupplyDemand);
+  const phraseSupplyDemand =
+    isSupplyDemandPhrase(row.minPrice) ||
+    isSupplyDemandPhrase(row.maxPrice) ||
+    isSupplyDemandPhrase(row.referencePrice);
+  const isSupplyDemand = parsedSupplyDemand === true || phraseSupplyDemand;
+
+  if (!isSupplyDemand && emptyCell(row.minPrice) && emptyCell(row.maxPrice)) {
     return { ok: false, error: { rowNumber, message: "ردیف خالی — رد شد" } };
   }
 
   const hubId = parseRequiredPositiveInt(row.hubId);
   const commodityId = parseRequiredPositiveInt(row.commodityId);
   const variantId = parseOptionalPositiveInt(row.variantId);
-  const minPrice = parseOptionalNumber(row.minPrice);
-  const maxPrice = parseOptionalNumber(row.maxPrice);
-  const referencePrice = parseOptionalNumber(row.referencePrice);
-  const changePercent = parseOptionalSignedChangePercent(row.changePercent);
+  const minPrice = isSupplyDemand ? 0 : parseOptionalNumber(row.minPrice);
+  const maxPrice = isSupplyDemand ? 0 : parseOptionalNumber(row.maxPrice);
+  const referencePrice = isSupplyDemand ? null : parseOptionalNumber(row.referencePrice);
+  const changePercent = isSupplyDemand ? null : parseOptionalSignedChangePercent(row.changePercent);
   const effectiveDate = parseEffectiveDate(row.effectiveDate);
+
+  if (parsedSupplyDemand === undefined && !phraseSupplyDemand) {
+    return { ok: false, error: { rowNumber, message: "مقدار عرضه و تقاضا نامعتبر است" } };
+  }
 
   if (hubId == null) {
     return { ok: false, error: { rowNumber, message: "شناسه هاب نامعتبر است" } };
@@ -265,6 +319,7 @@ export const parseImportRow = (
     maxPrice,
     referencePrice,
     changePercent,
+    isSupplyDemand,
     effectiveDate,
   });
 
@@ -299,7 +354,11 @@ export const parseSpreadsheetBuffer = (buffer: Buffer): ParseSpreadsheetResult =
   rows.forEach((row, index) => {
     const rowNumber = index + 2;
     const allIdentityEmpty =
-      emptyCell(row.hubId) && emptyCell(row.commodityId) && emptyCell(row.minPrice) && emptyCell(row.maxPrice);
+      emptyCell(row.hubId) &&
+      emptyCell(row.commodityId) &&
+      emptyCell(row.minPrice) &&
+      emptyCell(row.maxPrice) &&
+      emptyCell(row.isSupplyDemand);
     if (allIdentityEmpty) return;
 
     const result = parseImportRow(row, rowNumber);
@@ -317,7 +376,7 @@ export const parseSpreadsheetBuffer = (buffer: Buffer): ParseSpreadsheetResult =
   });
 
   if (parsed.length === 0 && errors.length === 0 && skippedRows.length === 0) {
-    throw new Error("هیچ ردیف معتبری برای وارد کردن یافت نشد. حداقل و حداکثر قیمت را پر کنید.");
+    throw new Error("هیچ ردیف معتبری برای وارد کردن یافت نشد. حداقل و حداکثر قیمت یا عرضه و تقاضا را پر کنید.");
   }
 
   return { rows: parsed, errors, skipped: skippedRows.length, skippedRows };
@@ -335,6 +394,7 @@ export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => 
     "maxPrice",
     "referencePrice",
     "changePercent",
+    "isSupplyDemand",
     "effectiveDate",
   ];
 
@@ -350,6 +410,7 @@ export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => 
       row.maxPrice,
       row.referencePrice,
       row.changePercent,
+      row.isSupplyDemand === true ? "1" : "",
       // Keep as text so Excel doesn't convert to serial and shift the day.
       String(row.effectiveDate),
     ]),
@@ -357,9 +418,9 @@ export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => 
 
   const sheet = XLSX.utils.aoa_to_sheet(data);
 
-  // Force effectiveDate column (J) as text.
+  // Force effectiveDate column (K) as text.
   for (let index = 1; index <= sortedRows.length; index += 1) {
-    const cell = sheet[`J${index + 1}`];
+    const cell = sheet[`K${index + 1}`];
     if (cell) {
       cell.t = "s";
       cell.z = "@";
@@ -377,6 +438,7 @@ export const buildImportWorkbookBuffer = (rows: ImportTemplateRow[]): Buffer => 
     { wch: 14 },
     { wch: 14 },
     { wch: 14 },
+    { wch: 16 },
     { wch: 14 },
   ];
 
