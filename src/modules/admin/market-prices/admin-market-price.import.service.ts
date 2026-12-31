@@ -60,12 +60,6 @@ const snapshotPricesEqual = (left: SnapshotPriceFields, right: SnapshotPriceFiel
 const trackedItemKey = (hubId: number, commodityId: number, variantId: number | null | undefined) =>
   `${hubId}:${commodityId}:${variantId ?? ""}`;
 
-const importEffectiveDate = () => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return today;
-};
-
 export class AdminMarketPriceImportService {
   constructor(
     private readonly db: DBService,
@@ -124,7 +118,7 @@ export class AdminMarketPriceImportService {
           skippedRows.push({
             rowNumber: row.rowNumber,
             reason: "unchanged",
-            message: "قیمت‌ها برای امروز تغییری نکرده‌اند",
+            message: "قیمت‌ها برای این تاریخ تغییری نکرده‌اند",
           });
         }
       } catch (error) {
@@ -175,7 +169,7 @@ export class AdminMarketPriceImportService {
     userId?: number,
   ): Promise<"created" | "updated" | "skipped"> {
     const variantId = row.variantId ?? null;
-    const effectiveDate = importEffectiveDate();
+    const effectiveDate = row.effectiveDate;
 
     const existing = await this.findExistingSnapshot(row.hubId, row.commodityId, variantId, effectiveDate);
     const incoming = {
@@ -185,7 +179,7 @@ export class AdminMarketPriceImportService {
       changePercent: row.changePercent ?? null,
     };
 
-    // Skip only when today's snapshot already has the same prices.
+    // Skip only when this item's snapshot for the Excel date already matches.
     if (existing && snapshotPricesEqual(existing, incoming)) {
       return "skipped";
     }

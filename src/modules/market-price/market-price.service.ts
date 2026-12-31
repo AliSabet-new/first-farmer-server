@@ -54,15 +54,6 @@ function toPositivePrice(value: string | number | null | undefined): number | nu
   return numeric;
 }
 
-/** Manual signed change % from snapshot; null when unset. */
-function resolveStoredChangePercent(
-  value: string | number | null | undefined,
-): number | null {
-  if (value == null || value === "") return null;
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? Number(numeric.toFixed(2)) : null;
-}
-
 const publicTrackedItemFilters = () =>
   and(
     eq(marketHubTrackedItems.isActive, true),
@@ -282,6 +273,7 @@ export class MarketPriceService {
           const history = matchingSnapshots(snapshots, key);
           const maxChange = calculateMarketPriceChange(history, "maxPrice");
           const minChange = calculateMarketPriceChange(history, "minPrice");
+          const isSupplyDemand = isSupplyDemandMarketPrice(latest);
 
           const priceHistory = (baseline?.history ?? [latest]).slice(0, 2).map((entry) => ({
             minPrice: entry.minPrice,
@@ -305,14 +297,14 @@ export class MarketPriceService {
             maxPrice: latest.maxPrice,
             referencePrice: latest.referencePrice,
             effectiveDate: normalizeDate(latest.effectiveDate),
-            changePercent: maxChange.percent,
-            minChangePercent: minChange.percent,
-            maxChangePercent: maxChange.percent,
+            changePercent: isSupplyDemand ? null : maxChange.percent,
+            minChangePercent: isSupplyDemand ? null : minChange.percent,
+            maxChangePercent: isSupplyDemand ? null : maxChange.percent,
             changeType: maxChange.type,
             basisStatus: maxChange.basisStatus,
             basisDate: maxChange.basisDate,
             weeksDistance: maxChange.weeksDistance,
-            isSupplyDemand: isSupplyDemandMarketPrice(latest),
+            isSupplyDemand,
             priceHistory,
           };
 
@@ -428,6 +420,7 @@ export class MarketPriceService {
       const history = matchingSnapshots(snapshots, key);
       const maxChange = calculateMarketPriceChange(history, "maxPrice");
       const minChange = calculateMarketPriceChange(history, "minPrice");
+      const isSupplyDemand = isSupplyDemandMarketPrice(latest);
 
       items.push({
         id: key,
@@ -444,14 +437,14 @@ export class MarketPriceService {
         maxPrice: latest.maxPrice,
         referencePrice: latest.referencePrice,
         effectiveDate: normalizeDate(latest.effectiveDate),
-        changePercent: maxChange.percent,
-        minChangePercent: minChange.percent,
-        maxChangePercent: maxChange.percent,
+        changePercent: isSupplyDemand ? null : maxChange.percent,
+        minChangePercent: isSupplyDemand ? null : minChange.percent,
+        maxChangePercent: isSupplyDemand ? null : maxChange.percent,
         changeType: maxChange.type,
         basisStatus: maxChange.basisStatus,
         basisDate: maxChange.basisDate,
         weeksDistance: maxChange.weeksDistance,
-        isSupplyDemand: isSupplyDemandMarketPrice(latest),
+        isSupplyDemand,
         priceHistory,
       });
     }
