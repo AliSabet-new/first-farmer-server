@@ -281,7 +281,10 @@ export class MarketPriceService {
 
           const history = matchingSnapshots(snapshots, key);
           const maxChange = calculateMarketPriceChange(history, "maxPrice");
-          const minChange = calculateMarketPriceChange(history, "minPrice");
+          const isSupplyDemand = isSupplyDemandMarketPrice(latest);
+          const storedChangePercent = isSupplyDemand
+            ? null
+            : resolveStoredChangePercent(latest.changePercent);
 
           const priceHistory = (baseline?.history ?? [latest]).slice(0, 2).map((entry) => ({
             minPrice: entry.minPrice,
@@ -305,14 +308,14 @@ export class MarketPriceService {
             maxPrice: latest.maxPrice,
             referencePrice: latest.referencePrice,
             effectiveDate: normalizeDate(latest.effectiveDate),
-            changePercent: maxChange.percent,
-            minChangePercent: minChange.percent,
-            maxChangePercent: maxChange.percent,
+            changePercent: storedChangePercent,
+            minChangePercent: storedChangePercent,
+            maxChangePercent: storedChangePercent,
             changeType: maxChange.type,
             basisStatus: maxChange.basisStatus,
             basisDate: maxChange.basisDate,
             weeksDistance: maxChange.weeksDistance,
-            isSupplyDemand: isSupplyDemandMarketPrice(latest),
+            isSupplyDemand,
             priceHistory,
           };
 
@@ -427,7 +430,10 @@ export class MarketPriceService {
 
       const history = matchingSnapshots(snapshots, key);
       const maxChange = calculateMarketPriceChange(history, "maxPrice");
-      const minChange = calculateMarketPriceChange(history, "minPrice");
+      const isSupplyDemand = isSupplyDemandMarketPrice(latest);
+      const storedChangePercent = isSupplyDemand
+        ? null
+        : resolveStoredChangePercent(latest.changePercent);
 
       items.push({
         id: key,
@@ -444,14 +450,14 @@ export class MarketPriceService {
         maxPrice: latest.maxPrice,
         referencePrice: latest.referencePrice,
         effectiveDate: normalizeDate(latest.effectiveDate),
-        changePercent: maxChange.percent,
-        minChangePercent: minChange.percent,
-        maxChangePercent: maxChange.percent,
+        changePercent: storedChangePercent,
+        minChangePercent: storedChangePercent,
+        maxChangePercent: storedChangePercent,
         changeType: maxChange.type,
         basisStatus: maxChange.basisStatus,
         basisDate: maxChange.basisDate,
         weeksDistance: maxChange.weeksDistance,
-        isSupplyDemand: isSupplyDemandMarketPrice(latest),
+        isSupplyDemand,
         priceHistory,
       });
     }

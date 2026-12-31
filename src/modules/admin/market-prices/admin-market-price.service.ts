@@ -460,30 +460,33 @@ export class AdminMarketPriceService {
     const entries = rows.map((row, index) => {
       const historyFromRow = rows.slice(index);
       const maxChange = calculateMarketPriceChange(historyFromRow, "maxPrice");
-      const minChange = calculateMarketPriceChange(historyFromRow, "minPrice");
-      const change = {
-        percent: maxChange.percent == null ? null : Math.abs(maxChange.percent),
-        direction: maxChange.percent == null || maxChange.percent === 0
-          ? "neutral" as const
-          : maxChange.percent > 0
-            ? "up" as const
-            : "down" as const,
-      };
+      const isSupplyDemand = isSupplyDemandMarketPrice(row);
+      const storedChange = isSupplyDemand
+        ? { percent: null, direction: "neutral" as const }
+        : resolveStoredChange(row.changePercent);
+      const signedPercent =
+        row.changePercent == null || row.changePercent === ""
+          ? null
+          : Number(row.changePercent);
+      const storedSigned =
+        isSupplyDemand || signedPercent == null || !Number.isFinite(signedPercent)
+          ? null
+          : Number(signedPercent.toFixed(2));
       const price = resolveComparablePrice(row);
 
       return {
         ...row,
         isActive: index === 0,
         comparablePrice: price != null ? String(price) : null,
-        changePercent: change.percent,
-        changeDirection: change.direction,
-        minChangePercent: minChange.percent,
-        maxChangePercent: maxChange.percent,
+        changePercent: storedChange.percent,
+        changeDirection: storedChange.direction,
+        minChangePercent: storedSigned,
+        maxChangePercent: storedSigned,
         changeType: maxChange.type,
         basisStatus: maxChange.basisStatus,
         basisDate: maxChange.basisDate,
         weeksDistance: maxChange.weeksDistance,
-        isSupplyDemand: isSupplyDemandMarketPrice(row),
+        isSupplyDemand,
       };
     });
 
