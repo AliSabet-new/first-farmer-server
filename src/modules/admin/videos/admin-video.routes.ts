@@ -28,6 +28,11 @@ router.get(
   validate({ params: VideoPublicIdParamSchema }),
   videoControllerInstance.adminGetStatus,
 );
+router.get(
+  "/:publicId/download",
+  validate({ params: VideoPublicIdParamSchema }),
+  videoControllerInstance.adminDownload,
+);
 router.patch(
   "/:publicId",
   validate({ params: VideoPublicIdParamSchema, body: UpdateVideoMetadataSchema }),

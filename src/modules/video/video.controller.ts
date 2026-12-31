@@ -97,6 +97,38 @@ export class VideoController {
     res.json(ApiResponse.success(result));
   });
 
+  adminDownload = catchAsync(async (req, res) => {
+    const payload = await this.service.getAdminDownload(req.userId!, req.params.publicId);
+    if (!/^https?:\/\//i.test(payload.sourceUrl)) {
+      throw new AppError("فایل دانلود این ویدیو در دسترس نیست.", 404);
+    }
+
+    let upstream: Response;
+    try {
+      upstream = await fetch(payload.sourceUrl, {
+        redirect: "follow",
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch {
+      throw new AppError("دانلود ویدیو ناموفق بود.", 502);
+    }
+
+    if (!upstream.ok) {
+      throw new AppError("دانلود ویدیو ناموفق بود.", 502);
+    }
+
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    const asciiName = payload.filename.replace(/[^\x20-\x7E]/g, "_").replace(/"/g, "");
+    res.setHeader("Content-Type", upstream.headers.get("content-type") || "video/mp4");
+    res.setHeader("Content-Length", String(buffer.length));
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(payload.filename)}`,
+    );
+    res.setHeader("Cache-Control", "no-store");
+    res.send(buffer);
+  });
+
   remove = catchAsync(async (req, res) => {
     const data = await this.service.remove(req.params.publicId, {
       userId: req.userId!,

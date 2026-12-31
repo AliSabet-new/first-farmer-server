@@ -684,6 +684,26 @@ export class VideoService {
     });
   }
 
+  /** Admin review/download: any non-deleted video, including unpublished user uploads. */
+  async getAdminDownload(userId: number, publicId: string) {
+    const row = await this.requireOwnedOrAdmin(publicId, { userId, isAdmin: true });
+    const ready = await this.ensurePlaybackUrls(await this.reconcile(row));
+    if (ready.status !== "ready") {
+      throw new AppError("ویدیو هنوز آماده دانلود نیست.", 409);
+    }
+
+    const sourceUrl = ready.mp4Url?.trim() || "";
+    if (!sourceUrl) {
+      throw new AppError("فایل دانلود این ویدیو در دسترس نیست.", 404);
+    }
+
+    const safeTitle = (ready.title?.trim() || ready.publicId).replace(/[\\/:*?"<>|]+/g, "-").slice(0, 80);
+    return {
+      sourceUrl,
+      filename: `${safeTitle || ready.publicId}.mp4`,
+    };
+  }
+
   private async list(
     query: ListVideosQuerySchemaType & {
       userId?: number;
